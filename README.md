@@ -1,6 +1,6 @@
 # Coach LMU
 
-Coach di guida per Le Mans Ultimate basato sulla tua telemetria (Windows). Stato: Fase 1 (fondamenta).
+Coach di guida per Le Mans Ultimate basato sulla tua telemetria (Windows). Stato: Fase 2 (acquisizione live) — in attesa della prova sul PC Windows. Istruzioni: [`docs/SETUP.md`](docs/SETUP.md).
 
 ## Sviluppo
 Richiede Python 3.12.

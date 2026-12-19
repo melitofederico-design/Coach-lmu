@@ -127,8 +127,10 @@ class TelemetrySource(ABC):
 
     Contract:
     - ``open()`` acquires resources; it must not block for long.
-    - ``read()`` is non-blocking: it returns the events available now
-      (possibly an empty list). It is called from a dedicated thread.
+    - ``read()`` returns promptly with the events available now (possibly
+      an empty list). A source may wait a few milliseconds for the game's
+      next frame (LmuNativeSource: <= 5 ms), never longer. It is called from
+      a dedicated thread.
     - ``state`` reflects the last emitted SourceStatus.
     - A finite source emits ``SourceStatus(ENDED)`` once and then returns [].
     - ``close()`` is idempotent.

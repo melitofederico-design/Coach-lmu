@@ -28,13 +28,15 @@ TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (work
 ## Struttura del repository
 ```
 coach_lmu/
-  sources/   base.py (TelemetrySource, tipi), lmu_layout.py, lmu_native.py, replay.py, synthetic.py
+  sources/   base.py (TelemetrySource, tipi), runner.py (thread di acquisizione), lmu_layout.py (struct),
+             lmu_reader.py (copie coerenti, indipendente dall'OS), win32_shm.py (solo Win32, sola lettura),
+             lmu_native.py, replay.py, synthetic.py
   core/      resample.py, lap_builder.py, lap_filter.py, corners.py, metrics.py,
              reference.py, ideal_lap.py, trajectory.py, braking_margin.py, live.py
   coaching/  rules.py, priority.py, messages_it.py, session_plan.py
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
   ui/        overlay.py, hud_widgets.py, audio.py, report_html.py
-  config.py  cli.py
+  config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
 docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/
@@ -43,7 +45,8 @@ docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (
 ## CLI
 `coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | diagnose | live`
 (in sviluppo: `python -m coach_lmu …`; `sessions` elenca le sessioni nel database).
-- `diagnose`: apre `LMU_Data` in sola lettura, stampa dimensione mappatura vs attesa, `gameVersion`, frequenze misurate di telemetria e scoring, pista/auto/sessione e 10 campioni; non scrive nulla tranne, a richiesta, un dump su file.
+- `diagnose`: apre `LMU_Data` in sola lettura, stampa dimensione mappatura vs attesa, presenza degli eventi di frame, `gameVersion`, frequenze misurate di telemetria e scoring (orologio PC e orologio di gioco), ritentativi della lettura testimone, pista/auto/sessione/indici del giocatore, 10 campioni, controlli di plausibilità e le convenzioni degli assi (Q4). Salva il report in un file e, con `--dump`, una copia del buffer ripulita dai dati personali.
+- I test di `LmuNativeSource` e `diagnose` girano su qualsiasi OS: `tests/lmu_fake.py` scrive i campioni sintetici nello stesso layout binario di `LMU_Data`.
 
 ## Algoritmi principali (sintesi)
 - **Curve**: sul giro di riferimento, curvatura da `mPos` (lisciata) + minimi locali di velocità + |sterzo|; unione se < 50 m; numerazione stabile ancorata alla lap distance del centro curva e salvata per pista/layout (rinominabili).

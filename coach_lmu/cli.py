@@ -50,13 +50,21 @@ def print_summary(summary: SessionSummary, out=None) -> None:
 
 
 def _make_source(args, config) -> TelemetrySource | None:
+    if args.source == "lmu":
+        if sys.platform != "win32":
+            print("La lettura live da LMU funziona solo su Windows (usa --source synthetic).", file=sys.stderr)
+            return None
+        from coach_lmu.sources.lmu_native import LmuNativeSource
+        acq = config["acquisition"]
+        return LmuNativeSource(stale_timeout_s=acq["stale_timeout_s"],
+                               reconnect_interval_s=acq["reconnect_interval_s"],
+                               max_retries=acq["read_retries"])
     if args.source == "synthetic":
         laps = ("out",) + ("flying",) * args.laps + ("in",)
         scenario = SyntheticScenario(laps=laps, seed=args.seed if args.seed is not None else config["synthetic"]["seed"],
                                      rate_hz=config["synthetic"]["rate_hz"],
                                      scoring_rate_hz=config["synthetic"]["scoring_rate_hz"])
         return SyntheticSource(scenario, speed=1.0 if args.realtime else None)
-    print("La lettura live da LMU arriva in Fase 2 (LmuNativeSource).", file=sys.stderr)
     return None
 
 
@@ -74,20 +82,32 @@ def cmd_record(args) -> int:
     acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"])
     recorder.start()
     acq.start()
+    if source.name == "lmu":
+        print(f"Registrazione in corso su {out}. Premi Ctrl+C per terminare.")
+    last_state = None
     try:
         while acq.is_alive():
             acq.join(0.2)
+            if source.name == "lmu" and source.state != last_state:
+                last_state = source.state
+                print(f"  stato: {last_state.value}")
     except KeyboardInterrupt:
         print("Interrotto: chiudo la registrazione…", file=sys.stderr)
         acq.stop()
         acq.join()
         recorder.stop()
     recorder.join()
+    if acq.dropped[0]:
+        print(f"Attenzione: {acq.dropped[0]} eventi persi in registrazione.", file=sys.stderr)
     if acq.error or recorder.error:
         print(f"Errore: {acq.error or recorder.error}", file=sys.stderr)
         return 1
     info, events = read_all(out)
     summary = summarize(events)
+    if not summary.sessions:
+        print(f"Registrazione salvata: {out}, ma non contiene una sessione (LMU non era in pista):"
+              " non la aggiungo al database.")
+        return 0
     db = Database(paths.database_path())
     session_id = db.add_session(out.resolve(), summary, info.truncated)
     db.close()
@@ -111,6 +131,37 @@ def cmd_replay(args) -> int:
     print(f"Replay di {path}" + (" (file troncato: letti i record validi)" if truncated else ""))
     print_summary(summarize(events))
     return 0
+
+
+def cmd_diagnose(args) -> int:
+    import io
+    from coach_lmu.diagnose import run_diagnose
+    if sys.platform != "win32":
+        print("diagnose legge la memoria condivisa di LMU: va lanciato su Windows con il gioco aperto.",
+              file=sys.stderr)
+        return 1
+    from coach_lmu.sources import lmu_layout as L
+    from coach_lmu.sources.win32_shm import Win32FrameWaiter, Win32MappedView
+    paths.ensure_dirs()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dump = paths.data_dir() / f"diagnose-{stamp}.bin" if args.dump else None
+
+    class Tee(io.TextIOBase):
+        def __init__(self):
+            self.parts = []
+        def write(self, s):
+            sys.stdout.write(s)
+            self.parts.append(s)
+            return len(s)
+
+    tee = Tee()
+    res = run_diagnose(lambda: Win32MappedView(L.MAPPING_NAME),
+                       lambda: Win32FrameWaiter(L.HOLD_EVENT_NAME, L.DATA_EVENT_NAME),
+                       seconds=args.seconds, out=tee, dump_path=dump)
+    report = paths.data_dir() / f"diagnose-{stamp}.txt"
+    report.write_text("".join(tee.parts), encoding="utf-8")
+    print(f"\nReport salvato in: {report}")
+    return 0 if res.ok else 1
 
 
 def cmd_sessions(args) -> int:
@@ -161,8 +212,11 @@ def build_parser() -> argparse.ArgumentParser:
     rep = sub.add_parser("report", help="report HTML di una sessione")
     rep.add_argument("session")
     rep.set_defaults(func=_not_yet(3, "report"))
-    d = sub.add_parser("diagnose", help="verifica la connessione a LMU")
-    d.set_defaults(func=_not_yet(2, "diagnose"))
+    d = sub.add_parser("diagnose", help="verifica la connessione a LMU (Windows, gioco aperto)")
+    d.add_argument("--seconds", type=float, default=10.0, help="durata del campionamento")
+    d.add_argument("--dump", action="store_true",
+                   help="salva anche una copia del buffer, senza nomi, Steam ID, server e percorsi")
+    d.set_defaults(func=cmd_diagnose)
     lv = sub.add_parser("live", help="avvia l'overlay")
     lv.set_defaults(func=_not_yet(5, "live"))
     return p
