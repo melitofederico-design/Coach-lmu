@@ -1,0 +1,59 @@
+# Coach LMU — Architettura (Fase 0, proposta)
+
+Decisioni motivate in `docs/adr/`. Campi di telemetria in `TELEMETRY_FIELDS.md`. Dubbi in `OPEN_QUESTIONS.md`.
+
+## Principi
+1. Sola lettura dalle interfacce previste (shared memory `LMU_Data`; REST locale opzionale ≤ 1 req/s). Mai injection, lettura del processo, input al gioco, modifica di file di gioco.
+2. Il core di analisi è puro (numpy, niente I/O né Qt): tutto è testabile su Linux con `SyntheticSource` e `ReplaySource`.
+3. "Ottimale" = il meglio che **tu** hai dimostrato (miglior giro valido + giro ideale ricomposto); i margini sono sempre etichettati "stima".
+4. Tutte le soglie in `config/default.toml` (letto con `tomllib`, stdlib), sovrascrivibili in `%APPDATA%\CoachLMU\config.toml`.
+
+## Pipeline
+```
+TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (worker) ──Q3──▶ Coach ──Q4──▶ UI (HUD/audio)
+   (thread acq.)   │      (thread)                                     ▲
+                   │                        LiveTracker (stesso thread di LapBuilder) ──Q4──┘
+                   └──▶ Recorder (.clmu, append)
+```
+- **TelemetrySource** (`sources/`): emette `Sample` (telemetria, ~100 Hz), `ScoringSample` (~5 Hz), `SessionInfo`, `SourceStatus`.
+  - `LmuNativeSource` (Windows, ADR-0001/2/3), `ReplaySource` (file `.clmu`, tempo reale o massima velocità), `SyntheticSource` (pista e giri generati con curve, staccate, Vmin e rumore noti).
+- **LapBuilder** (`core/lap_builder.py`): ricostruisce lap distance a 100 Hz (ADR-0004), segmenta i giri, marca out/in lap, box, invalidità, cambio sessione.
+- **LiveTracker** (`core/live.py`): per ogni campione calcola delta live e prossima curva contro il riferimento corrente; O(1) per campione.
+- **LapAnalyzer** (`core/`): ricampionamento a 1 m, esclusioni (non valido, box, testacoda, < 95% campioni), curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile.
+- **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione.
+- **UI** (`ui/`): overlay PySide6 trasparente/click-through, audio `QSoundEffect`, modalità solo audio; report HTML autonomo.
+- **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, riferimenti, curve, metriche).
+
+## Struttura del repository
+```
+coach_lmu/
+  sources/   base.py (TelemetrySource, tipi), lmu_layout.py, lmu_native.py, replay.py, synthetic.py
+  core/      resample.py, lap_builder.py, lap_filter.py, corners.py, metrics.py,
+             reference.py, ideal_lap.py, trajectory.py, braking_margin.py, live.py
+  coaching/  rules.py, priority.py, messages_it.py, session_plan.py
+  storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
+  ui/        overlay.py, hud_widgets.py, audio.py, report_html.py
+  config.py  cli.py
+config/default.toml
+tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
+docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/
+```
+
+## CLI
+`coach-lmu record | replay <file> | analyze <sessione> | report <sessione> | diagnose | live`
+- `diagnose`: apre `LMU_Data` in sola lettura, stampa dimensione mappatura vs attesa, `gameVersion`, frequenze misurate di telemetria e scoring, pista/auto/sessione e 10 campioni; non scrive nulla tranne, a richiesta, un dump su file.
+
+## Algoritmi principali (sintesi)
+- **Curve**: sul giro di riferimento, curvatura da `mPos` (lisciata) + minimi locali di velocità + |sterzo|; unione se < 50 m; numerazione stabile ancorata alla lap distance del centro curva e salvata per pista/layout (rinominabili).
+- **Metriche per curva**: staccata (freno > 5% per ≥ 100 ms), picco, distanza e durata frenata, trail braking, inserimento, Vmin e apex, marcia minima, ritorno gas (> 10% stabile), gas pieno, velocità d'uscita a distanza fissa dopo l'apex, tempo del tratto, delta vs riferimento e ideale, deviazione standard su N giri.
+- **Giro ideale**: migliori tratti curva-per-curva, raccordo accettato se |Δv| < 3 km/h, altrimenti tratto continuo migliore.
+- **Traiettoria**: scostamento laterale con segno rispetto alla linea del riferimento; larghezza utile = inviluppo dei giri.
+- **Margine staccata (stima)**: decelerazione max che hai raggiunto in quella curva con quell'auto; spostamento proposto ≤ 5 m.
+- **Confidenza**: funzione di numero di giri validi (≥ 3 per consigliare) e dispersione.
+
+## Prestazioni e test
+- Latenza campione→stato HUD misurata con `perf_counter_ns` (timestamp di lettura → emissione del segnale Qt); test in replay a 100 Hz, soglia 50 ms.
+- Determinismo: report da replay confrontato byte-per-byte (hash) tra due esecuzioni; nessun `random` senza seed, nessuna data corrente nel report da replay.
+
+## Dati
+Solo locale: `%APPDATA%\CoachLMU\` (`recordings\*.clmu`, `coach.db`, `reports\*.html`, `config.toml`). Su Linux (sviluppo/test) `~/.local/share/CoachLMU`.

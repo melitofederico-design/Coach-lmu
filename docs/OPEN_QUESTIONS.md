@@ -1,0 +1,16 @@
+# Domande aperte
+
+Ogni punto è non verificato e **non** verrà usato come fatto finché non lo chiudiamo.
+
+| # | Domanda | Perché serve | Come si chiude |
+|---|---|---|---|
+| Q1 | Puoi incollarmi `SharedMemoryInterface.hpp` (e `InternalsPlugin.hpp` se presente) dalla cartella del gioco `Support\SharedMemoryInterface`? | È la fonte autorevole del layout (ADR-0002). | File dal tuo PC. |
+| Q2 | Le dimensioni (324 820 byte totali) e i campi coincidono con la tua versione di LMU? | Il layout cambia con gli aggiornamenti (es. 1.3). | `diagnose` in Fase 2. |
+| Q3 | Esiste un campo che identifica il layout della pista? Due layout dello stesso circuito hanno `mTrackName` diversi? | Chiave dei riferimenti (ADR-0006). | `diagnose` su due layout dello stesso circuito. |
+| Q4 | Segno e assi di `mLocalAccel`/`mLocalVel` (longitudinale = z? positivo in avanti o indietro? laterale = x verso sinistra?) | Accelerazioni e decelerazione max. | 10 campioni in frenata e in curva da `diagnose`. |
+| Q5 | Schema reale della REST (`/swagger-schema.json`) e host raggiungibile (`localhost` o nome host). | Solo se vorrai la REST opzionale. | Ti darò un comando che salva lo schema su file. |
+| Q6 | Frequenze effettive di telemetria e scoring sul tuo PC (dichiarate ~100 Hz / ~5 Hz). | Ricostruzione della lap distance, test di latenza. | `diagnose` le misura. |
+| Q7 | Vuoi i consigli vocali? `QtTextToSpeech` è dentro PySide6 (nessun pacchetto pip in più) ma usa le voci di Windows. | Il brief richiede di chiedere prima. | Tua risposta (può aspettare la Fase 5). |
+| Q8 | `mLapInvalidated` e `mCountLapFlag`: quando passano a invalido (taglio, track limits, ingresso box)? | Esclusione giri. | Un giro volutamente invalidato in registrazione. |
+| Q9 | LMU espone `LMU_Data` anche con *Enable Plugins* disattivato? | Istruzioni di SETUP.md. | Prova di `diagnose` con l'opzione ON e OFF. |
+| Q10 | Preferisci che le struct siano trascritte da me (default) o vendorizzate da pyLMUSharedMemory (MIT)? | ADR-0002. | Tua risposta. |

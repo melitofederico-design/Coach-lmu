@@ -1,0 +1,98 @@
+# Campi di telemetria — Fase 0
+
+Stato: **verificato su fonti open source, non ancora sul tuo PC**. Ogni riga marcata
+`[D]` va confermata dall'output di `diagnose` (Fase 2) prima di essere usata.
+
+## Fonti consultate (ricognizione del 2026-12-19)
+
+| Sigla | Fonte | Versione letta | Note |
+|---|---|---|---|
+| **H** | `SharedMemoryInterface.hpp` + `InternalsPlugin.hpp` distribuiti da S397 nella cartella del gioco `Support\SharedMemoryInterface` | non accessibile da qui | **Fonte autorevole.** Le altre due la trascrivono. |
+| **P** | [TinyPedal/pyLMUSharedMemory](https://github.com/TinyPedal/pyLMUSharedMemory) (MIT), `lmu_data.py` | commit `8d6d46e`, 2026-12-11 | Trascrizione ctypes di H; usata da TinyPedal (overlay mantenuto). |
+| **R** | [Swizzjack/lmu-pitwall](https://github.com/Swizzjack/lmu-pitwall), `bridge/src/shared_memory/lmu_data.rs`, `types.rs`, `reader.rs`, `tools/lmu-probe` | commit `a171b80`, 2026-08-03 | Trascrizione Rust di H con `assert` sulle dimensioni; dichiara verifica su LMU 1.4 in esecuzione. |
+| **S** | [TheIronWolfModding/rF2SharedMemoryMapPlugin](https://github.com/TheIronWolfModding/rF2SharedMemoryMapPlugin), `README.md`, `Include/rF2State.h` | commit `48aa12d`, 2024-12-31 | Plugin rF2, alternativa. |
+| **T** | [TinyPedal/TinyPedal](https://github.com/TinyPedal/TinyPedal), `adapter/lmu_reader.py`, `docs/changelog.txt` | commit `ab13649`, 2026-12-13 | Uso pratico dei campi, endpoint REST. |
+
+Il codice scaricato è stato solo letto, mai eseguito né copiato nel repository.
+
+## Buffer `LMU_Data` (fonte primaria)
+
+- Nome della mappatura Windows: `LMU_Data` (senza `$…$`). [P, R]
+- Si abilita in gioco: *Impostazioni → Gameplay → Enable Plugins = ON*. [R] `[D]`
+- Struttura radice `SharedMemoryObjectOut` = `generic` + `paths` + `scoring` + `telemetry`, `#pragma pack(4)`. [P, R]
+- Dimensioni attese (da `assert` in R, coerenti con la definizione di P):
+
+| Struct | Byte |
+|---|---|
+| `SharedMemoryObjectOut` (intero buffer) | **324 820** |
+| `SharedMemoryGeneric` | 332 |
+| `SharedMemoryPathData` | 1 300 |
+| `SharedMemoryScoringData` | 126 832 |
+| `SharedMemoryTelemtryData` (sic) | 196 356 |
+| `ScoringInfoV01` | 548 |
+| `VehicleScoringInfoV01` | 584 |
+| `TelemInfoV01` | 1 888 |
+| `TelemWheelV01` | 260 |
+
+- Slot veicolo: **104** (non 128 come nel plugin). [P, R]
+- **Nessun contatore di versione** (`mVersionUpdateBegin/End` esiste solo nel plugin). [R, S] → vedi ADR-0003.
+- Frequenze dichiarate: telemetria ~100 Hz, scoring ~5 Hz. [R] `[D]` (misurate da `diagnose`).
+- Versione gioco: `generic.gameVersion` (`int32`). [P, R] `[D]` formato del numero.
+- Eventi: `generic.events.SME_UPDATE_TELEMETRY`, `SME_UPDATE_SCORING`, `SME_START_SESSION`, `SME_END_SESSION`, `SME_ENTER/EXIT_REALTIME`… (16 × `uint32`). [P, R]
+- Indice del giocatore: `telemetry.playerVehicleIdx` (`uint8`), `telemetry.playerHasVehicle` (`bool`); in scoring `vehScoringInfo[i].mIsPlayer`. L'indice di telemetria può differire da quello di scoring: abbinare con `mID`. [P, T]
+
+## Mappatura dei campi richiesti dal brief
+
+`Tel` = `telemetry.telemInfo[player]` (`TelemInfoV01`, ~100 Hz). `VS` = `scoring.vehScoringInfo[player]` (~5 Hz). `SI` = `scoring.scoringInfo` (~5 Hz).
+
+### Per campione
+
+| Campo Coach LMU | Sorgente | Tipo | Note |
+|---|---|---|---|
+| timestamp | `Tel.mElapsedTime` | double s | clock fisico di sessione. Più `time.perf_counter_ns()` locale per la latenza. |
+| numero giro | `Tel.mLapNumber` | int32 | |
+| lap distance | `VS.mLapDist` | double m | **solo nello scoring (5 Hz)**: a 100 Hz va ricostruita → ADR-0004. Lunghezza giro: `SI.mLapDist`. |
+| posizione mondo x,y,z | `Tel.mPos` | 3×double m | |
+| velocità | `Tel.mLocalVel` | 3×double m/s | velocità = modulo del vettore [T]. |
+| acc. longitudinale | `Tel.mLocalAccel.z` | double m/s² | **segno da verificare** `[D]` (convenzione rF2: asse z verso il retro). |
+| acc. laterale | `Tel.mLocalAccel.x` | double m/s² | **segno da verificare** `[D]`. |
+| gas / freno / frizione | `Tel.mUnfilteredThrottle/Brake/Clutch` | double 0–1 | Uso gli *unfiltered* (input del pilota); i *filtered* includono aiuti. |
+| sterzo | `Tel.mUnfilteredSteering` | double −1…1 | angolo volante = valore × `mPhysicalSteeringWheelRange`/2 `[D]`. |
+| marcia | `Tel.mGear` | int32 | −1 R, 0 N. |
+| rpm | `Tel.mEngineRPM` | double | |
+| imbardata (testacoda) | `Tel.mLocalRot.y` | double rad/s | per il rilevamento testacoda. |
+| settore / pit lane | `Tel.mCurrentSector` | int32 | bit di segno = in pit lane. |
+| giro invalidato | `Tel.mLapInvalidated` | bool | campo nativo LMU. `[D]` comportamento al taglio. |
+
+### Per giro
+
+| Campo | Sorgente | Note |
+|---|---|---|
+| tempo giro | `VS.mLastLapTime` | letto quando cambia `mTotalLaps`. |
+| settori | `VS.mLastSector1`, `VS.mLastSector2` (cumulativo S1+S2) | S3 = giro − S2. Ordine indici `mSector`: 0=S3, 1=S1, 2=S2 [T]. |
+| validità | `Tel.mLapInvalidated` + `VS.mCountLapFlag` | `[D]` semantica esatta di `mCountLapFlag` in LMU. |
+| box | `VS.mInPits`, `VS.mPitState`, `VS.mInGarageStall`, segno di `Tel.mCurrentSector` | |
+
+### Per sessione
+
+| Campo | Sorgente | Note |
+|---|---|---|
+| pista | `SI.mTrackName` (char[64]) | |
+| layout | — | **nessun campo dedicato trovato** → chiave = nome pista + lunghezza giro arrotondata (ADR-0006). `[D]` |
+| auto | `Tel.mVehicleName` (char[64]), `Tel.mVehicleModel` (char[30]) | |
+| classe | `VS.mVehicleClass` (char[32]) | in `Tel` è un enum `uint8`. |
+| meteo | `SI.mRaining`, `SI.mDarkCloud`, `SI.mAmbientTemp`, `SI.mTrackTemp`, `SI.mCloudCoverage` | |
+| condizioni pista | `SI.mAvgPathWetness`, `SI.mMinPathWetness`, `SI.mMaxPathWetness`, `SI.mTrackGripLevel` | asciutto/bagnato da `mAvgPathWetness` (soglia in config). |
+| mescola | `Tel.mFrontTireCompoundName`, `Tel.mRearTireCompoundName` (char[18]) | |
+| tipo sessione | `SI.mSession`, `SI.mGamePhase` | cambio sessione = cambio di `mSession` o evento `SME_START_SESSION`. |
+
+## Plugin rF2 (alternativa, non adottata)
+
+Buffer `$rFactor2SMMP_Telemetry$`, `$rFactor2SMMP_Scoring$`, … con `mVersionUpdateBegin/End`;
+telemetria a **50 FPS** dichiarati, 128 slot [S]. Ultimo commit dic. 2024. Vedi ADR-0001.
+
+## REST locale `localhost:6397` (solo metadati)
+
+Endpoint osservati in T e R (nessuna documentazione ufficiale): `/rest/sessions`,
+`/rest/sessions/weather`, `/rest/race/car`. Dopo l'aggiornamento LMU 1.3.3 `localhost`
+può non risolvere e serve il nome host locale [T]. Non necessaria per il v1 → ADR-0005.
