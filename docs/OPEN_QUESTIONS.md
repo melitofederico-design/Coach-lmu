@@ -12,7 +12,7 @@ Ogni punto è non verificato e **non** verrà usato come fatto finché non lo ch
 | Q6 | Frequenze effettive di telemetria e scoring sul tuo PC (dichiarate ~100 Hz / ~5 Hz). | Ricostruzione della lap distance, test di latenza. | `diagnose` sezione [4]. |
 | Q7 | Vuoi i consigli vocali? `QtTextToSpeech` è dentro PySide6 (nessun pacchetto pip in più) ma usa le voci di Windows. | Il brief richiede di chiedere prima. | Tua risposta (può aspettare la Fase 5). |
 | Q8 | `mLapInvalidated` e `mCountLapFlag`: quando passano a invalido (taglio, track limits, ingresso box)? | Esclusione giri. | Un giro volutamente invalidato in registrazione. |
-| Q9 | LMU espone `LMU_Data` anche con *Enable Plugins* disattivato? | Istruzioni di SETUP.md. | Prova di `diagnose` con l'opzione ON e OFF. |
+| Q9 | LMU espone `LMU_Data` anche con *Enable Plugins* disattivato? | Istruzioni di SETUP.md. | L'utente ha *Enable Plugins* sempre attivo: basta così per il v1. La prova OFF richiederebbe di chiudere TinyPedal, che tiene in vita il buffer. |
 | Q10 | ~~Trascrizione propria o vendorizzata?~~ **Chiusa**: trascrizione propria (default, nessuna dipendenza), verificata sugli header ufficiali. | ADR-0002. | — |
 | Q11 | Usare anche il lock ufficiale (opzione B di ADR-0003) o restare in sola lettura pura con eventi di frame + lettura testimone (opzione A, raccomandata)? | Il lock richiede di scrivere in una mappatura condivisa con il gioco. | Tua risposta prima della Fase 2. |
-| Q12 | La dimensione della mappatura è 324 820 o 324 824 byte? | Padding finale (vedi TELEMETRY_FIELDS). | `diagnose`. |
+| Q12 | La dimensione della mappatura è 324 820 o 324 824 byte? | Padding finale (vedi TELEMETRY_FIELDS). | Regione osservata 327 680 byte (80 pagine): compatibile con entrambi; ininfluente per la lettura, che non va oltre 324 820. |

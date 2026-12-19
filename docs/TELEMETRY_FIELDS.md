@@ -39,8 +39,16 @@ Il codice scaricato è stato solo letto, mai eseguito né copiato nel repository
 - **Allineamento** [H]: le struct rF2 (`ScoringInfoV01`, …) sono in `pack(4)` (da `InternalsPlugin.hpp`, da confermare), mentre i contenitori di `SharedMemoryInterface.hpp` usano l'allineamento naturale: `scoringStreamSize` è un `size_t` (8 byte) preceduto da 4 byte di padding, il che spiega i "12 byte" di P ed R. Ne segue che `sizeof(SharedMemoryLayout)` con MSVC x64 dovrebbe essere **324 824** (324 820 + 4 di padding finale): gli offset non cambiano, `diagnose` verificherà la dimensione reale della mappatura. `gameVersion` è `long` (4 byte su Windows).
 - Frequenze dichiarate: telemetria ~100 Hz, scoring ~5 Hz. [R] `[D]` (misurate da `diagnose`).
 - Versione gioco: `generic.gameVersion` (`int32`). [P, R] `[D]` formato del numero.
-- Eventi: `generic.events.SME_UPDATE_TELEMETRY`, `SME_UPDATE_SCORING`, `SME_START_SESSION`, `SME_END_SESSION`, `SME_ENTER/EXIT_REALTIME`… (16 × `uint32`). [P, R]
+- Eventi: `generic.events` è una **coda** di 16 valori `SharedMemoryEvent` (`SME_UPDATE_TELEMETRY`=11, `SME_UPDATE_SCORING`=10, `SME_UNINIT_APPLICATION`=13, …), con gli slot vuoti a `SME_MAX`=16 [H, osservato]. P la modella come 16 flag: interpretazione non coerente con l'header. Coach LMU non la usa per leggere, solo per la diagnostica.
 - Indice del giocatore: `telemetry.playerVehicleIdx` (`uint8`), `telemetry.playerHasVehicle` (`bool`); in scoring `vehScoringInfo[i].mIsPlayer`. L'indice di telemetria può differire da quello di scoring: abbinare con `mID`. [P, T]
+
+## Osservato sul PC dell'utente (2026-12-19, LMU chiuso, `diagnose` reale su Windows 11)
+
+- `LMU_Data` apribile in sola lettura anche **a gioco chiuso**: lo teneva in vita TinyPedal, che usa `mmap.mmap(-1, size, "LMU_Data")` e quindi crea/mantiene la mappatura. Con TinyPedal aperto "gioco chiuso" si presenta come buffer fermo, non come buffer assente.
+- Regione mappata: 327 680 byte = 80 pagine da 4 KB (compatibile con 324 820 e 324 824; non distingue i due, Q12 resta aperta).
+- `gameVersion` = 15000. Coda eventi = `[SME_UNINIT_APPLICATION]`. Eventi di frame `LMU_Data_HoldEvent`/`DataEvent` assenti (normale a gioco chiuso).
+- Layout ctypes su Windows reale: dimensioni come attese (test passati con Python 3.12.10 x64, `c_long` = 4 byte).
+- **Ancora da verificare con il gioco in pista**: frequenze, campi, assi (Q2–Q4, Q6, Q8).
 
 ## Mappatura dei campi richiesti dal brief
 

@@ -186,6 +186,18 @@ def test_no_player_vehicle_goes_stale_with_reason():
     assert ev[-1].state == SourceState.STALE and "nessuna auto" in ev[-1].message
 
 
+def test_game_closed_with_buffer_held_open_says_so():
+    fake, clock = FakeLmu(), Clock()
+    syn = SyntheticSource(SyntheticScenario(laps=("flying",), abrupt_end_after_s=1.0))
+    src = make_source([fake.view()], clock, stale_timeout_s=1.0)
+    src.read()
+    fake.write_telemetry(next(e for e in syn.events if isinstance(e, TelemetrySample))); src.read()
+    fake.set_events("SME_UNINIT_APPLICATION")
+    clock.t = 1.5
+    ev = src.read()
+    assert ev[-1].state == SourceState.STALE and "LMU si è chiuso" in ev[-1].message
+
+
 def test_session_change_emits_new_session_info():
     fake, clock = FakeLmu(), Clock()
     syn = SyntheticSource(SyntheticScenario(laps=("flying",), abrupt_end_after_s=1.0))

@@ -55,6 +55,22 @@ def test_diagnose_without_game_explains_what_to_do():
     assert not res.ok and "Enable Plugins" in buf.getvalue()
 
 
+def test_diagnose_game_closed_but_buffer_held_open():
+    """State observed on the user's PC: LMU closed, TinyPedal keeping LMU_Data alive."""
+    fake = FakeLmu(game_version=15000)
+    fake.obj.telemetry.playerHasVehicle = False
+    fake.set_events("SME_UNINIT_APPLICATION")
+    t = [0.0]
+    def sleep(dt):
+        t[0] += 0.01
+    buf = io.StringIO()
+    res = run_diagnose(lambda: fake.view(), None, seconds=1.0, out=buf, monotonic=lambda: t[0], sleep=sleep)
+    text = buf.getvalue()
+    assert not res.ok
+    assert "il gioco si è chiuso" in text and "TinyPedal" in text
+    assert "coda eventi = ['SME_UNINIT_APPLICATION']" in text
+
+
 def test_sanitized_dump_has_no_personal_data():
     fake = FakeLmu()
     si = fake.obj.scoring.scoringInfo

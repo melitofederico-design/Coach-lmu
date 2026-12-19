@@ -37,6 +37,18 @@ SME_NAMES = (
 SME_MAX = len(SME_NAMES)
 SME_UPDATE_SCORING = SME_NAMES.index("SME_UPDATE_SCORING")
 SME_UPDATE_TELEMETRY = SME_NAMES.index("SME_UPDATE_TELEMETRY")
+SME_UNINIT_APPLICATION = SME_NAMES.index("SME_UNINIT_APPLICATION")
+SME_SHUTDOWN = SME_NAMES.index("SME_SHUTDOWN")
+
+
+def event_names(events) -> list[str]:
+    """Decode ``generic.events``.
+
+    The header calls it a "queue of events": each slot holds a
+    SharedMemoryEvent value; unused slots hold SME_MAX (16). Observed on the
+    user's PC with LMU closed: [13, 16, 16, ...] = [SME_UNINIT_APPLICATION].
+    """
+    return [SME_NAMES[e] if 0 <= e < SME_MAX else f"?{e}" for e in events if e != SME_MAX]
 
 d, f, i32, u32, i16, u16, i8, u8, b, ch, u64 = (
     C.c_double, C.c_float, C.c_int32, C.c_uint32, C.c_int16, C.c_uint16,

@@ -36,6 +36,7 @@ class FakeLmu:
         self.buf = bytearray(L.LAYOUT_SIZE)
         self.obj = L.SharedMemoryObjectOut.from_buffer(self.buf)
         self.obj.generic.gameVersion = game_version
+        self.set_events()
         tel = self.obj.telemetry
         tel.activeVehicles = 2
         tel.playerVehicleIdx = PLAYER_TELEM_IDX
@@ -48,6 +49,12 @@ class FakeLmu:
         sc.vehScoringInfo[1].mID = 11
         sc.vehScoringInfo[PLAYER_SCORING_IDX].mID = PLAYER_ID
         sc.vehScoringInfo[PLAYER_SCORING_IDX].mIsPlayer = True
+
+    def set_events(self, *names: str) -> None:
+        """generic.events is a queue of SharedMemoryEvent values padded with SME_MAX."""
+        values = [L.SME_NAMES.index(n) for n in names] + [L.SME_MAX] * (L.SME_MAX - len(names))
+        for i, v in enumerate(values):
+            self.obj.generic.events[i] = v
 
     @property
     def player_telem(self) -> L.TelemInfoV01:
@@ -90,7 +97,7 @@ class FakeLmu:
         t.mEngineRPM = s.rpm
         t.mCurrentSector = s.current_sector
         t.mLapInvalidated = s.lap_invalidated
-        self.obj.generic.events[L.SME_UPDATE_TELEMETRY] = 1
+        self.set_events("SME_UPDATE_TELEMETRY")
 
     def write_scoring(self, s: ScoringSample) -> None:
         si = self.obj.scoring.scoringInfo
@@ -113,4 +120,4 @@ class FakeLmu:
         v.mLastSector2 = s.last_sector2
         v.mBestLapTime = s.best_lap_time
         v.mLapStartET = s.lap_start_et
-        self.obj.generic.events[L.SME_UPDATE_SCORING] = 1
+        self.set_events("SME_UPDATE_SCORING")

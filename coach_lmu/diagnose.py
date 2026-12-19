@@ -163,9 +163,16 @@ def run_diagnose(
         say("  Nessuna lettura coerente: il gioco sta scrivendo? Rilancia dentro una sessione.")
         return res
     last = rows[-1].snap
+    events = L.event_names(last.events)
+    if not tel_rows:
+        if events and events[-1] in ("SME_UNINIT_APPLICATION", "SME_SHUTDOWN"):
+            say("  LMU_Data esiste ma LMU non sta scrivendo: l'ultimo evento dice che il gioco si è chiuso."
+                " Un altro programma (es. TinyPedal) tiene aperto il buffer. Avvia LMU, entra in pista e rilancia.")
+        else:
+            say("  Nessun campione nuovo: sei in pista? Nei menu e in pausa LMU non aggiorna la telemetria.")
     si, v, t = last.scoring_info, last.vehicle, last.telem
     say("\n[5] Sessione e giocatore")
-    say(f"  gameVersion = {last.game_version} · eventi = {list(last.events)}")
+    say(f"  gameVersion = {last.game_version} · coda eventi = {events or '(vuota)'} · grezzi = {list(last.events)}")
     say(f"  pista (mTrackName) = '{L.cstr(si.mTrackName)}' · lunghezza giro (mLapDist) = {_f(si.mLapDist, 1)} m")
     say(f"  sessione (mSession) = {si.mSession} · fase (mGamePhase) = {si.mGamePhase} · in realtime = {bool(si.mInRealtime)}")
     say(f"  meteo: mRaining = {_f(si.mRaining)} · mDarkCloud = {_f(si.mDarkCloud)} · aria {_f(si.mAmbientTemp, 1)} °C"

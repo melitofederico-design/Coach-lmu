@@ -35,6 +35,13 @@ def test_events_enum():
     assert L.SME_UPDATE_SCORING == 10 and L.SME_UPDATE_TELEMETRY == 11
 
 
+def test_event_queue_decoding_as_seen_on_user_pc():
+    # LMU closed, buffer kept open by another app: [13, 16, 16, ...]
+    assert L.event_names([13] + [16] * 15) == ["SME_UNINIT_APPLICATION"]
+    assert L.event_names([16] * 16) == []
+    assert L.event_names([11, 10, 16]) == ["SME_UPDATE_TELEMETRY", "SME_UPDATE_SCORING"]
+
+
 def test_cstr_decoding():
     assert L.cstr(b"Le Mans\0garbage") == "Le Mans"
     assert L.cstr(b"N\xfcrburgring\0") == "Nürburgring"    # cp1252 fallback

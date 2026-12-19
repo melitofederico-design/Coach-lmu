@@ -197,8 +197,12 @@ class LmuNativeSource(TelemetrySource):
             if self.state == SourceState.STALE:
                 out.insert(0, self._status(SourceState.CONNECTED, "dati di nuovo in arrivo", host_ns))
         elif self.state == SourceState.CONNECTED and now - self._last_new_sample > self.stale_timeout_s:
-            reason = "nessuna auto del giocatore in pista" if snap is not None and not snap.player_has_vehicle \
-                else "LMU non aggiorna più i dati (pausa, menu o gioco chiuso)"
+            if snap is not None and L.event_names(snap.events)[-1:] in (["SME_UNINIT_APPLICATION"], ["SME_SHUTDOWN"]):
+                reason = "LMU si è chiuso (il buffer resta aperto da un altro programma, es. TinyPedal)"
+            elif snap is not None and not snap.player_has_vehicle:
+                reason = "nessuna auto del giocatore in pista"
+            else:
+                reason = "LMU non aggiorna più i dati (pausa, menu o gioco chiuso)"
             out.append(self._status(SourceState.STALE, reason, host_ns))
             self._last_check = now
         elif self.state == SourceState.STALE and now - self._last_check >= self.reconnect_interval_s:

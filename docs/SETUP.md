@@ -91,6 +91,7 @@ Una registrazione occupa circa 65 MB all'ora.
 | Messaggio | Cosa fare |
 |---|---|
 | `NON TROVATO` / `LMU_Data non trovato` | LMU non è avviato, *Enable Plugins* è disattivato oppure il gioco va riavviato. |
+| `LMU_Data esiste ma LMU non sta scrivendo` | Il gioco è chiuso e un altro programma (es. TinyPedal) tiene aperto il buffer: è normale. Avvia LMU ed entra in pista. TinyPedal e Coach LMU possono restare aperti insieme. |
 | `TROPPO PICCOLA` o `ERRORE layout` | La tua versione di LMU ha un layout diverso: mandami il report, non usare le registrazioni. |
 | `stato: stale` durante `record` | Sei nei menu, in pausa o il gioco si è chiuso; riprende da solo quando torni in pista. |
 | `py` non trovato | Reinstalla Python 3.12 spuntando "Add python.exe to PATH". |
