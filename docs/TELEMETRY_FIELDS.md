@@ -7,7 +7,7 @@ Stato: **verificato su fonti open source, non ancora sul tuo PC**. Ogni riga mar
 
 | Sigla | Fonte | Versione letta | Note |
 |---|---|---|---|
-| **H** | `SharedMemoryInterface.hpp` + `InternalsPlugin.hpp` distribuiti da S397 nella cartella del gioco `Support\SharedMemoryInterface` | non accessibile da qui | **Fonte autorevole.** Le altre due la trascrivono. |
+| **H** | `SharedMemoryInterface.hpp` (© 2025 S397) fornito dall'utente; `InternalsPlugin.hpp` **non ancora** | file del 2026-12-19 | **Fonte autorevole.** Non incluso nel repo (licenza: no ridistribuzione). |
 | **P** | [TinyPedal/pyLMUSharedMemory](https://github.com/TinyPedal/pyLMUSharedMemory) (MIT), `lmu_data.py` | commit `8d6d46e`, 2026-12-11 | Trascrizione ctypes di H; usata da TinyPedal (overlay mantenuto). |
 | **R** | [Swizzjack/lmu-pitwall](https://github.com/Swizzjack/lmu-pitwall), `bridge/src/shared_memory/lmu_data.rs`, `types.rs`, `reader.rs`, `tools/lmu-probe` | commit `a171b80`, 2026-08-03 | Trascrizione Rust di H con `assert` sulle dimensioni; dichiara verifica su LMU 1.4 in esecuzione. |
 | **S** | [TheIronWolfModding/rF2SharedMemoryMapPlugin](https://github.com/TheIronWolfModding/rF2SharedMemoryMapPlugin), `README.md`, `Include/rF2State.h` | commit `48aa12d`, 2024-12-31 | Plugin rF2, alternativa. |
@@ -35,7 +35,8 @@ Il codice scaricato è stato solo letto, mai eseguito né copiato nel repository
 | `TelemWheelV01` | 260 |
 
 - Slot veicolo: **104** (non 128 come nel plugin). [P, R]
-- **Nessun contatore di versione** (`mVersionUpdateBegin/End` esiste solo nel plugin). [R, S] → vedi ADR-0003.
+- **Nessun contatore di versione** (`mVersionUpdateBegin/End` esiste solo nel plugin). [H, R, S] Ci sono però eventi di frame `LMU_Data_HoldEvent`/`LMU_Data_DataEvent` e un lock `LMU_SharedMemoryLockData` [H] → ADR-0003.
+- **Allineamento** [H]: le struct rF2 (`ScoringInfoV01`, …) sono in `pack(4)` (da `InternalsPlugin.hpp`, da confermare), mentre i contenitori di `SharedMemoryInterface.hpp` usano l'allineamento naturale: `scoringStreamSize` è un `size_t` (8 byte) preceduto da 4 byte di padding, il che spiega i "12 byte" di P ed R. Ne segue che `sizeof(SharedMemoryLayout)` con MSVC x64 dovrebbe essere **324 824** (324 820 + 4 di padding finale): gli offset non cambiano, `diagnose` verificherà la dimensione reale della mappatura. `gameVersion` è `long` (4 byte su Windows).
 - Frequenze dichiarate: telemetria ~100 Hz, scoring ~5 Hz. [R] `[D]` (misurate da `diagnose`).
 - Versione gioco: `generic.gameVersion` (`int32`). [P, R] `[D]` formato del numero.
 - Eventi: `generic.events.SME_UPDATE_TELEMETRY`, `SME_UPDATE_SCORING`, `SME_START_SESSION`, `SME_END_SESSION`, `SME_ENTER/EXIT_REALTIME`… (16 × `uint32`). [P, R]

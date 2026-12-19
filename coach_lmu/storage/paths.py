@@ -1,0 +1,41 @@
+"""Local data locations. Everything stays on this machine."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+ENV_OVERRIDE = "COACH_LMU_DATA_DIR"
+
+
+def data_dir() -> Path:
+    override = os.environ.get(ENV_OVERRIDE)
+    if override:
+        base = Path(override)
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "CoachLMU"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "CoachLMU"
+    return base
+
+
+def recordings_dir() -> Path:
+    return data_dir() / "recordings"
+
+
+def reports_dir() -> Path:
+    return data_dir() / "reports"
+
+
+def database_path() -> Path:
+    return data_dir() / "coach.db"
+
+
+def user_config_path() -> Path:
+    return data_dir() / "config.toml"
+
+
+def ensure_dirs() -> None:
+    for d in (data_dir(), recordings_dir(), reports_dir()):
+        d.mkdir(parents=True, exist_ok=True)

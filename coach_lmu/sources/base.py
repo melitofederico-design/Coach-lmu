@@ -1,0 +1,169 @@
+"""Source-independent event types and the TelemetrySource interface.
+
+Every source (live LMU shared memory, replay of a recording, synthetic
+generator) produces the same stream of events. Downstream stages never know
+which source they are fed by.
+"""
+
+from __future__ import annotations
+
+import enum
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field, fields
+from typing import ClassVar, Iterator, Union
+
+
+class SourceState(enum.Enum):
+    CONNECTING = "connecting"    # waiting for the game / buffer
+    CONNECTED = "connected"      # samples are flowing
+    STALE = "stale"              # buffer open but no new samples (game paused/closed?)
+    DISCONNECTED = "disconnected"
+    ENDED = "ended"              # finite source exhausted (replay, synthetic)
+    ERROR = "error"              # unrecoverable (e.g. layout/version mismatch)
+
+
+@dataclass(slots=True)
+class TelemetrySample:
+    """One physics frame of the player's car (~100 Hz in LMU).
+
+    Coordinates and units follow the game: metres, m/s, m/s^2, rad/s.
+    Lap distance is NOT part of the native telemetry block; it is
+    reconstructed downstream (ADR-0004).
+    """
+
+    elapsed_time: float          # game session clock (s)
+    lap_number: int
+    pos_x: float
+    pos_y: float
+    pos_z: float
+    vel_x: float                 # local vehicle coordinates
+    vel_y: float
+    vel_z: float
+    accel_x: float               # local vehicle coordinates
+    accel_y: float
+    accel_z: float
+    yaw_rate: float              # local rotation about the vertical axis (rad/s)
+    throttle: float              # 0..1, unfiltered (driver input)
+    brake: float                 # 0..1
+    clutch: float                # 0..1
+    steering: float              # -1..1
+    gear: int                    # -1 reverse, 0 neutral
+    rpm: float
+    current_sector: int          # raw mCurrentSector (sign bit = pit lane)
+    lap_invalidated: bool
+    host_ns: int = 0             # perf_counter_ns() when read (latency only)
+
+    @property
+    def speed(self) -> float:
+        return (self.vel_x**2 + self.vel_y**2 + self.vel_z**2) ** 0.5
+
+    @property
+    def in_pit_lane(self) -> bool:
+        return self.current_sector < 0
+
+
+@dataclass(slots=True)
+class ScoringSample:
+    """Player scoring row plus session-wide scoring info (~5 Hz in LMU)."""
+
+    current_et: float            # scoring clock (s), same timebase as elapsed_time
+    lap_dist: float              # distance into lap (m)
+    track_length: float          # full lap length (m)
+    total_laps: int              # completed laps
+    sector: int                  # raw mSector (0 = S3, 1 = S1, 2 = S2)
+    in_pits: bool
+    pit_state: int
+    in_garage: bool
+    count_lap_flag: int
+    last_lap_time: float
+    last_sector1: float
+    last_sector2: float          # cumulative S1 + S2
+    best_lap_time: float
+    lap_start_et: float
+    session: int
+    game_phase: int
+    raining: float
+    avg_path_wetness: float
+    host_ns: int = 0
+
+
+@dataclass(slots=True)
+class SessionInfo:
+    """Emitted on connect and whenever the session changes."""
+
+    source: str                  # "lmu", "replay", "synthetic"
+    track_name: str
+    track_length: float
+    vehicle_name: str
+    vehicle_model: str
+    vehicle_class: str
+    session: int
+    front_compound: str = ""
+    rear_compound: str = ""
+    ambient_temp: float = 0.0
+    track_temp: float = 0.0
+    raining: float = 0.0
+    avg_path_wetness: float = 0.0
+    game_version: int = 0
+    host_ns: int = 0
+
+
+@dataclass(slots=True)
+class SourceStatus:
+    state: SourceState
+    message: str = ""
+    host_ns: int = 0
+
+
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus]
+
+
+def as_dict(event: Event) -> dict:
+    return {f.name: getattr(event, f.name) for f in fields(event)}
+
+
+class TelemetrySource(ABC):
+    """A producer of Events.
+
+    Contract:
+    - ``open()`` acquires resources; it must not block for long.
+    - ``read()`` is non-blocking: it returns the events available now
+      (possibly an empty list). It is called from a dedicated thread.
+    - ``state`` reflects the last emitted SourceStatus.
+    - A finite source emits ``SourceStatus(ENDED)`` once and then returns [].
+    - ``close()`` is idempotent.
+    """
+
+    name: ClassVar[str] = "abstract"
+
+    def __init__(self) -> None:
+        self.state = SourceState.DISCONNECTED
+
+    @abstractmethod
+    def open(self) -> None: ...
+
+    @abstractmethod
+    def read(self) -> list[Event]: ...
+
+    @abstractmethod
+    def close(self) -> None: ...
+
+    @property
+    def finished(self) -> bool:
+        return self.state in (SourceState.ENDED, SourceState.ERROR)
+
+    def _status(self, state: SourceState, message: str = "", host_ns: int = 0) -> SourceStatus:
+        self.state = state
+        return SourceStatus(state, message, host_ns)
+
+    def __enter__(self) -> "TelemetrySource":
+        self.open()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def iter_all(self) -> Iterator[Event]:
+        """Drain a finite source synchronously (tests, offline tools)."""
+        while not self.finished:
+            yield from self.read()

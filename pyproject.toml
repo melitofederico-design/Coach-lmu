@@ -1,0 +1,14 @@
+[project]
+name = "coach-lmu"
+version = "0.1.0"
+description = "Telemetry-based driving coach for Le Mans Ultimate"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy>=2.0", "PySide6>=6.7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

@@ -1,6 +1,6 @@
 # ADR-0007 — Runtime, concorrenza, versione Python
 
-Stato: proposta
+Stato: accettata (Fase 0)
 
 ## Decisione
 - **Python 3.12** come da brief (`requires-python = ">=3.12,<3.13"` nel `pyproject.toml`). I test girano con `python3.12` (presente in questo ambiente accanto al 3.13).

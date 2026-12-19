@@ -6,7 +6,7 @@ Decisioni motivate in `docs/adr/`. Campi di telemetria in `TELEMETRY_FIELDS.md`.
 1. Sola lettura dalle interfacce previste (shared memory `LMU_Data`; REST locale opzionale ≤ 1 req/s). Mai injection, lettura del processo, input al gioco, modifica di file di gioco.
 2. Il core di analisi è puro (numpy, niente I/O né Qt): tutto è testabile su Linux con `SyntheticSource` e `ReplaySource`.
 3. "Ottimale" = il meglio che **tu** hai dimostrato (miglior giro valido + giro ideale ricomposto); i margini sono sempre etichettati "stima".
-4. Tutte le soglie in `config/default.toml` (letto con `tomllib`, stdlib), sovrascrivibili in `%APPDATA%\CoachLMU\config.toml`.
+4. Tutte le soglie in `coach_lmu/default_config.toml` (letto con `tomllib`, stdlib), sovrascrivibili in `%APPDATA%\CoachLMU\config.toml`; chiavi sconosciute o di tipo sbagliato sono un errore.
 
 ## Pipeline
 ```
@@ -15,6 +15,7 @@ TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (work
                    │                        LiveTracker (stesso thread di LapBuilder) ──Q4──┘
                    └──▶ Recorder (.clmu, append)
 ```
+- **Code**: `AcquisitionThread` non si blocca mai. Le code limitate (HUD) perdono campioni se piene e li contano; gli eventi di stato non vengono mai persi. La coda del registratore è illimitata (senza perdite).
 - **TelemetrySource** (`sources/`): emette `Sample` (telemetria, ~100 Hz), `ScoringSample` (~5 Hz), `SessionInfo`, `SourceStatus`.
   - `LmuNativeSource` (Windows, ADR-0001/2/3), `ReplaySource` (file `.clmu`, tempo reale o massima velocità), `SyntheticSource` (pista e giri generati con curve, staccate, Vmin e rumore noti).
 - **LapBuilder** (`core/lap_builder.py`): ricostruisce lap distance a 100 Hz (ADR-0004), segmenta i giri, marca out/in lap, box, invalidità, cambio sessione.
@@ -34,13 +35,14 @@ coach_lmu/
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
   ui/        overlay.py, hud_widgets.py, audio.py, report_html.py
   config.py  cli.py
-config/default.toml
+coach_lmu/default_config.toml
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
 docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/
 ```
 
 ## CLI
-`coach-lmu record | replay <file> | analyze <sessione> | report <sessione> | diagnose | live`
+`coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | diagnose | live`
+(in sviluppo: `python -m coach_lmu …`; `sessions` elenca le sessioni nel database).
 - `diagnose`: apre `LMU_Data` in sola lettura, stampa dimensione mappatura vs attesa, `gameVersion`, frequenze misurate di telemetria e scoring, pista/auto/sessione e 10 campioni; non scrive nulla tranne, a richiesta, un dump su file.
 
 ## Algoritmi principali (sintesi)

@@ -1,13 +1,22 @@
-# ADR-0003 — Lettura in sola lettura e coerenza senza contatore di versione
+# ADR-0003 — Sincronizzazione e coerenza della lettura di `LMU_Data`
 
-Stato: proposta
+Stato: accettata per l'opzione A salvo diversa risposta a Q11; **rivista dopo l'header ufficiale** (`SharedMemoryInterface.hpp`, © 2025 S397, fornito dall'utente il 2026-12-19; non incluso nel repository perché la licenza ne vieta la ridistribuzione).
 
-## Decisione
-1. **Apertura**: `OpenFileMappingW(FILE_MAP_READ, …, "LMU_Data")` + `MapViewOfFile(FILE_MAP_READ)` via `ctypes` (stdlib). Non uso `mmap.mmap(-1, size, tagname)` perché su Windows *crea* la mappatura se assente: non distinguerei "gioco chiuso/opzione disattivata" da "buffer vuoto" e terrei in vita un oggetto con il nome del gioco. Con `OpenFileMappingW` un buffer assente è un errore esplicito.
-2. **Copia parziale**: copio solo `generic`, `scoringInfo`, la riga scoring e la riga telemetria del giocatore (~3 KB), non i 325 KB.
-3. **Testimone**: prima e dopo la copia leggo `Tel.mElapsedTime` del giocatore, `SI.mCurrentET`, `activeVehicles`, `mNumVehicles`. Se cambiano, ritento (max 5); altrimenti la copia è coerente. È la tecnica documentata da lmu-pitwall (che ha misurato incoerenze solo durante l'ingresso di auto).
-4. **Nuovo campione** = `mElapsedTime` cambiato rispetto all'ultimo emesso; polling a 500 Hz su thread dedicato (`time.sleep` + spin breve), nessun duplicato emesso.
-5. Gioco chiuso a metà: la vista resta valida ma i clock si fermano → dopo un timeout configurabile la sorgente emette `SourceStatus.STALE` e poi chiude e riprova ad aprire.
+## Cosa dice l'header ufficiale
+- `LMU_Data` non ha contatori di versione (confermato).
+- Esistono due **eventi Windows con nome** aperti solo con diritto `SYNCHRONIZE`: `LMU_Data_HoldEvent` e `LMU_Data_DataEvent`. `WaitForNextFrame` attende Hold poi Data: segnala un nuovo frame. Se gli eventi non si aprono, il gioco non è avviato o è una build che precede l'interfaccia.
+- Esiste un **lock condiviso** `SharedMemoryLock`: mappatura `LMU_SharedMemoryLockData` (8 byte: `waiters`, `busy`) scritta con `InterlockedCompareExchange`, più l'evento `LMU_SharedMemoryLockEvent`. L'esempio ufficiale copia il buffer tra `Lock()` e `Unlock()`.
+- `CopySharedMemoryObj` copia scoring/telemetria solo se l'array `generic.events` contiene `SME_UPDATE_SCORING`/`SME_UPDATE_TELEMETRY`.
+- L'esempio apre `LMU_Data` con `FILE_MAP_ALL_ACCESS`; a noi basta `FILE_MAP_READ`.
+
+## Decisione proposta (opzione A, raccomandata)
+1. Apertura con `OpenFileMappingW(FILE_MAP_READ)` + `MapViewOfFile(FILE_MAP_READ)`: un buffer assente è un errore esplicito, mai creato da noi.
+2. Ritmo dei frame con `SharedMemoryUpdateWaiter` (eventi Hold/Data, solo `SYNCHRONIZE`): nessun polling a vuoto, nessuna scrittura. Se gli eventi non esistono si ripiega sul polling a 500 Hz.
+3. Coerenza con **lettura testimone**: prima e dopo la copia parziale (generic + scoringInfo + riga scoring + riga telemetria del giocatore) si confrontano `Tel.mElapsedTime`, `SI.mCurrentET`, `activeVehicles`, `mNumVehicles`; se cambiano si ritenta (max 5).
+4. **Non** si usa il lock: prenderlo significa scrivere in una mappatura condivisa con il gioco; se Coach LMU si bloccasse o venisse chiuso tenendo `busy=1`, il processo del gioco che usa lo stesso lock potrebbe restare in attesa.
+
+## Opzione B (in attesa della tua scelta, Q11)
+Usare anche il lock ufficiale con `TryLockSpin` (mai `Lock` bloccante) e la copia dentro una sola chiamata ctypes. Coerenza garantita dal protocollo ufficiale, al prezzo di scrivere 4 byte di stato di sincronizzazione condiviso con il gioco.
 
 ## Conseguenze
-Garanzia più debole di un contatore di versione (un'intera scrittura dentro la nostra copia non è rilevabile), ma con copia di microsecondi e scritture ogni 10 ms il rischio è trascurabile; i valori fuori range vengono comunque scartati dai controlli di plausibilità.
+Opzione A resta strettamente in sola lettura; la garanzia di coerenza è più debole del lock ma sufficiente (copia di microsecondi, frame ogni ~10 ms) e i valori implausibili vengono scartati.

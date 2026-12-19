@@ -1,6 +1,6 @@
 # ADR-0001 — Fonte primaria: shared memory nativa `LMU_Data`
 
-Stato: proposta (in attesa di approvazione)
+Stato: accettata (Fase 0)
 
 ## Contesto
 Tre fonti possibili: `LMU_Data` nativa, plugin rF2 (`$rFactor2SMMP_*$`), REST locale.

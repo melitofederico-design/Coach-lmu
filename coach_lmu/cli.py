@@ -1,0 +1,173 @@
+"""Command line interface. User-facing text is Italian."""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import sys
+import time
+from pathlib import Path
+
+from coach_lmu import __version__
+from coach_lmu.config import load_config
+from coach_lmu.core.session_summary import SessionSummary, summarize
+from coach_lmu.sources.base import TelemetrySource
+from coach_lmu.sources.replay import ReplaySource
+from coach_lmu.sources.runner import AcquisitionThread
+from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
+from coach_lmu.storage import paths
+from coach_lmu.storage.db import Database
+from coach_lmu.storage.recorder import RecorderThread
+from coach_lmu.storage.recording import RecordingError, RecordingWriter, read_all
+
+NOT_YET = 2
+
+
+def _fmt_time(seconds: float) -> str:
+    if seconds is None or seconds <= 0:
+        return "--:--.---"
+    m, s = divmod(seconds, 60.0)
+    return f"{int(m)}:{s:06.3f}"
+
+
+def print_summary(summary: SessionSummary, out=None) -> None:
+    out = out or sys.stdout
+    for info in summary.sessions:
+        print(f"Sessione {info.session} · fonte {info.source} · pista {info.track_name} "
+              f"({info.track_length:.0f} m) · auto {info.vehicle_name} [{info.vehicle_class}]", file=out)
+    print(f"Campioni telemetria: {summary.telemetry_count} a {summary.telemetry_hz:.1f} Hz · "
+          f"scoring: {summary.scoring_count} a {summary.scoring_hz:.1f} Hz · "
+          f"durata {summary.duration_s:.1f} s · velocità max {summary.max_speed_kmh:.1f} km/h", file=out)
+    if not summary.laps:
+        print("Nessun giro completato.", file=out)
+    for lap in summary.laps:
+        flag = " (non valido)" if lap.invalidated else ""
+        print(f"  S{lap.session} giro {lap.lap_number:>2}: {_fmt_time(lap.lap_time)}  "
+              f"settori {lap.sector1:6.3f} / {lap.sector2 - lap.sector1:6.3f} / {lap.sector3:6.3f}{flag}",
+              file=out)
+    if summary.statuses:
+        print("Stati sorgente: " + " → ".join(summary.statuses), file=out)
+
+
+def _make_source(args, config) -> TelemetrySource | None:
+    if args.source == "synthetic":
+        laps = ("out",) + ("flying",) * args.laps + ("in",)
+        scenario = SyntheticScenario(laps=laps, seed=args.seed if args.seed is not None else config["synthetic"]["seed"],
+                                     rate_hz=config["synthetic"]["rate_hz"],
+                                     scoring_rate_hz=config["synthetic"]["scoring_rate_hz"])
+        return SyntheticSource(scenario, speed=1.0 if args.realtime else None)
+    print("La lettura live da LMU arriva in Fase 2 (LmuNativeSource).", file=sys.stderr)
+    return None
+
+
+def cmd_record(args) -> int:
+    config = load_config(paths.user_config_path())
+    source = _make_source(args, config)
+    if source is None:
+        return NOT_YET
+    paths.ensure_dirs()
+    out = Path(args.out) if args.out else paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu")
+    header = {"app": "coach-lmu", "app_version": __version__, "source": source.name}
+    q: queue.Queue = queue.Queue()  # recorder queue is lossless
+    writer = RecordingWriter(out, header, config["recording"]["flush_interval_s"])
+    recorder = RecorderThread(q, writer)
+    acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"])
+    recorder.start()
+    acq.start()
+    try:
+        while acq.is_alive():
+            acq.join(0.2)
+    except KeyboardInterrupt:
+        print("Interrotto: chiudo la registrazione…", file=sys.stderr)
+        acq.stop()
+        acq.join()
+        recorder.stop()
+    recorder.join()
+    if acq.error or recorder.error:
+        print(f"Errore: {acq.error or recorder.error}", file=sys.stderr)
+        return 1
+    info, events = read_all(out)
+    summary = summarize(events)
+    db = Database(paths.database_path())
+    session_id = db.add_session(out.resolve(), summary, info.truncated)
+    db.close()
+    print(f"Registrazione salvata: {out} (sessione #{session_id}, {writer.records} record, "
+          f"eventi persi: {sum(acq.dropped)})")
+    print_summary(summary)
+    return 0
+
+
+def cmd_replay(args) -> int:
+    path = Path(args.file)
+    try:
+        source = ReplaySource(path, speed=args.speed)
+        source.open()
+    except (OSError, RecordingError) as exc:
+        print(f"Impossibile aprire {path}: {exc}", file=sys.stderr)
+        return 1
+    events = list(source.iter_all())
+    truncated = source.truncated
+    source.close()
+    print(f"Replay di {path}" + (" (file troncato: letti i record validi)" if truncated else ""))
+    print_summary(summarize(events))
+    return 0
+
+
+def cmd_sessions(args) -> int:
+    db = Database(paths.database_path())
+    rows = db.sessions()
+    if not rows:
+        print("Nessuna sessione registrata.")
+    for row in rows:
+        laps = db.laps(row["id"])
+        best = min((lap["lap_time"] for lap in laps if not lap["invalidated"] and lap["lap_time"] > 0), default=0)
+        print(f"#{row['id']} {row['recorded_at']} {row['track_name']} · {row['vehicle_name']} · "
+              f"{len(laps)} giri · migliore {_fmt_time(best)} · {row['recording_path']}")
+    db.close()
+    return 0
+
+
+def _not_yet(phase: int, what: str):
+    def run(args) -> int:
+        print(f"'{what}' non è ancora disponibile: arriva in Fase {phase}.", file=sys.stderr)
+        return NOT_YET
+    return run
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="coach-lmu", description="Coach di guida per Le Mans Ultimate")
+    p.add_argument("--version", action="version", version=f"coach-lmu {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    r = sub.add_parser("record", help="registra una sessione")
+    r.add_argument("--source", choices=["synthetic", "lmu"], default="lmu" if sys.platform == "win32" else "synthetic")
+    r.add_argument("--out", help="file .clmu di destinazione")
+    r.add_argument("--laps", type=int, default=4, help="(sintetico) giri lanciati tra out lap e in lap")
+    r.add_argument("--seed", type=int, help="(sintetico) seme del generatore")
+    r.add_argument("--realtime", action="store_true", help="(sintetico) a velocità reale invece che massima")
+    r.set_defaults(func=cmd_record)
+
+    rp = sub.add_parser("replay", help="rilegge una registrazione")
+    rp.add_argument("file")
+    rp.add_argument("--speed", type=float, default=None, help="1.0 = tempo reale; omesso = massima velocità")
+    rp.set_defaults(func=cmd_replay)
+
+    s = sub.add_parser("sessions", help="elenca le sessioni registrate")
+    s.set_defaults(func=cmd_sessions)
+
+    a = sub.add_parser("analyze", help="analizza una sessione")
+    a.add_argument("session")
+    a.set_defaults(func=_not_yet(3, "analyze"))
+    rep = sub.add_parser("report", help="report HTML di una sessione")
+    rep.add_argument("session")
+    rep.set_defaults(func=_not_yet(3, "report"))
+    d = sub.add_parser("diagnose", help="verifica la connessione a LMU")
+    d.set_defaults(func=_not_yet(2, "diagnose"))
+    lv = sub.add_parser("live", help="avvia l'overlay")
+    lv.set_defaults(func=_not_yet(5, "live"))
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)

@@ -1,6 +1,6 @@
 # ADR-0004 — Lap distance a frequenza di telemetria
 
-Stato: proposta
+Stato: accettata (Fase 0)
 
 ## Contesto
 `mLapDist` esiste solo nello scoring (~5 Hz). Il brief chiede griglia a 1 m e staccate entro ±5 m: a 70 m/s, 200 ms di scoring sono 14 m.

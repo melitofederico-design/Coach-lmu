@@ -1,0 +1,71 @@
+# Coach LMU default configuration. Every analysis/coaching threshold lives here.
+# Override any key in the user file (<data dir>/config.toml).
+
+[acquisition]
+poll_interval_s = 0.002          # source polling period (500 Hz)
+stale_timeout_s = 2.0            # no new sample for this long -> STALE
+reconnect_interval_s = 2.0
+queue_max_events = 20000         # live queues drop (and count) beyond this
+read_retries = 5                 # LMU_Data witness re-read attempts
+
+[recording]
+flush_interval_s = 1.0
+
+[rest]
+enabled = false
+max_requests_per_s = 1.0
+timeout_s = 0.5
+
+[resample]
+step_m = 1.0
+
+[lap_filter]
+min_sample_fraction = 0.95       # of expected samples
+spin_speed_drop_kmh = 60.0       # speed loss ...
+spin_speed_drop_window_s = 1.0   # ... within this window
+spin_yaw_rate_rad_s = 1.5        # |yaw rate| above this counts as a spin
+
+[conditions]
+wet_path_wetness = 0.1           # mAvgPathWetness above this -> "wet"
+wet_raining = 0.1
+
+[corners]
+merge_distance_m = 50.0
+min_curvature_1_m = 0.004
+speed_min_prominence_kmh = 8.0
+renumber_match_tolerance_m = 60.0
+
+[metrics]
+brake_on_threshold = 0.05
+brake_on_min_duration_s = 0.100
+throttle_on_threshold = 0.10
+throttle_on_min_duration_s = 0.100
+throttle_full_threshold = 0.98
+exit_speed_distance_m = 100.0
+consistency_last_n_laps = 5
+
+[reference]
+min_valid_laps = 3
+ideal_junction_max_dv_kmh = 3.0
+
+[braking_margin]
+max_shift_m = 5.0
+
+[coaching]
+inconsistent_brake_std_m = 8.0
+reinforcement_min_improvement_m = 3.0
+reinforcement_min_improvement_kmh = 2.0
+session_plan_corners = 3
+
+[hud]
+reaction_time_s = 0.2
+flash_duration_s = 1.5
+opacity = 0.85
+scale = 1.0
+audio_only = false
+max_latency_ms = 50.0
+
+[synthetic]
+seed = 397
+rate_hz = 100.0
+scoring_rate_hz = 5.0
