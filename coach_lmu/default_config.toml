@@ -85,6 +85,22 @@ opacity = 0.85
 scale = 1.0
 audio_only = false
 max_latency_ms = 50.0
+countdown_start_m = 250.0        # the braking countdown appears this far before the reference point
+projection_window_m = 25.0       # live lap distance: search the reference line this far around the estimate
+projection_max_lateral_m = 25.0  # farther than this from the reference line: use dead reckoning only
+flash_green_brake_m = 3.0        # post-corner flash colour: green within these ...
+flash_green_vmin_kmh = 2.0
+flash_yellow_brake_m = 8.0       # ... yellow within these, red beyond
+flash_yellow_vmin_kmh = 5.0
+beep_frequency_hz = 880.0
+beep_duration_s = 0.12
+beep_volume = 0.8
+voice_enabled = true
+voice_rate = 0.1                 # -1..1, Qt text-to-speech rate
+voice_chars_per_s = 14.0         # to convert a message into metres of straight it needs
+voice_repeat_laps = 3            # the same corner advice is spoken at most every N laps
+live_queue_size = 256         # samples buffered between acquisition and HUD (lossy when full)
+first_analysis_after_s = 2.0  # look for a reference from earlier sessions this long after the start
 
 [report]
 map_bin_m = 10.0                 # track-map colour resolution

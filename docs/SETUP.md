@@ -29,8 +29,10 @@ py -3.12 -m venv .venv
 ```
 
 ```powershell
-.venv\Scripts\python.exe -m pip install numpy pytest
+.venv\Scripts\python.exe -m pip install numpy pytest PySide6
 ```
+
+PySide6 (circa 200 MB) serve per l'overlay, il beep e la voce di `live`; il resto funziona anche senza.
 
 Verifica che tutto funzioni anche su Windows (deve finire con `passed`):
 
@@ -81,7 +83,28 @@ Facoltativo, utile per Q9: rilancia `diagnose` con *Enable Plugins* disattivato.
 
 Una registrazione occupa circa 65 MB all'ora.
 
-## 6. Cosa mandarmi
+## 6. Coach in tempo reale: `live`
+1. In LMU imposta la modalità video **finestra senza bordi**: lo schermo intero esclusivo nasconde l'overlay (il beep si sente comunque).
+2. Prima prova senza il gioco, con una sessione sintetica (deve comparire l'overlay e sentirsi il beep):
+
+```powershell
+.venv\Scripts\python.exe -m coach_lmu live --source synthetic --laps 3
+```
+
+3. Con LMU in pista:
+
+```powershell
+.venv\Scripts\python.exe -m coach_lmu live
+```
+
+- Si aprono l'overlay (in alto a sinistra) e la finestra **Coach LMU**. Spunta «Sposta overlay» per trascinarlo, poi togli la spunta: torna trasparente ai clic.
+- Il primo giro valido diventa il riferimento: da lì compaiono delta, conto alla rovescia della staccata, beep e flash dopo ogni curva. Con le sessioni salvate in precedenza il riferimento c'è già dal primo giro.
+- I consigli vocali partono con almeno 3 giri validi (di questa o delle sessioni precedenti), solo sui rettilinei.
+- In VR: `live --audio-only` (niente overlay, beep e voce, esito della curva detto a voce).
+- Finisci con «Termina sessione e analizza»: la sessione viene registrata e analizzata come con `record` + `analyze`.
+- In uscita stampa la latenza misurata dal campione all'HUD.
+
+## 7. Cosa mandarmi
 1. Il testo completo di `diagnose-<data>.txt`.
 2. Il file `prova-lmu.clmu` (e, se vuoi, `diagnose-<data>.bin`) allegati in chat.
 3. Pista, layout, auto e tempi sul giro che hai visto in gioco, per il confronto.
@@ -94,4 +117,6 @@ Una registrazione occupa circa 65 MB all'ora.
 | `LMU_Data esiste ma LMU non sta scrivendo` | Il gioco è chiuso e un altro programma (es. TinyPedal) tiene aperto il buffer: è normale. Avvia LMU ed entra in pista. TinyPedal e Coach LMU possono restare aperti insieme. |
 | `TROPPO PICCOLA` o `ERRORE layout` | La tua versione di LMU ha un layout diverso: mandami il report, non usare le registrazioni. |
 | `stato: stale` durante `record` | Sei nei menu, in pausa o il gioco si è chiuso; riprende da solo quando torni in pista. |
+| `voce non disponibile` nella finestra Coach LMU | Windows non ha un motore o una voce italiana: Impostazioni → Ora e lingua → Voce → aggiungi la voce italiana. Il beep funziona comunque. |
+| L'overlay non si vede in gioco | LMU è in schermo intero esclusivo: passa a «finestra senza bordi». |
 | `py` non trovato | Reinstalla Python 3.12 spuntando "Add python.exe to PATH". |

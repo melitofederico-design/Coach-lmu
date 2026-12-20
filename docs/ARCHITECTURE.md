@@ -10,11 +10,13 @@ Decisioni motivate in `docs/adr/`. Campi di telemetria in `TELEMETRY_FIELDS.md`.
 
 ## Pipeline
 ```
-TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (worker) ──Q3──▶ Coach ──Q4──▶ UI (HUD/audio)
-   (thread acq.)   │      (thread)                                     ▲
-                   │                        LiveTracker (stesso thread di LapBuilder) ──Q4──┘
-                   └──▶ Recorder (.clmu, append)
+TelemetrySource ─(thread acq.)─┬─ coda limitata ─▶ LiveWorker: LiveTracker + LiveCoach ─segnale Qt─▶ HUD / beep / voce
+                               │                      │  ▲ riferimento nuovo (scambio tra due campioni)
+                               │                      ▼  │
+                               │              AnalysisWorker: analisi completa + coaching (a inizio sessione e a ogni giro)
+                               └─ coda illimitata ─▶ Recorder (.clmu, append)
 ```
+Aggiornamento (Fase 5): la pipeline live è in `coach_lmu/live_pipeline.py` (senza Qt) e `ui/live_app.py` (ponte verso il thread grafico). L'analisi di fine giro gira nel suo thread su una copia degli eventi e tiene solo la richiesta più recente; il loop live non la aspetta mai.
 - **Code**: `AcquisitionThread` non si blocca mai. Le code limitate (HUD) perdono campioni se piene e li contano; gli eventi di stato non vengono mai persi. La coda del registratore è illimitata (senza perdite).
 - **TelemetrySource** (`sources/`): emette `Sample` (telemetria, ~100 Hz), `ScoringSample` (~5 Hz), `SessionInfo`, `SourceStatus`.
   - `LmuNativeSource` (Windows, ADR-0001/2/3), `ReplaySource` (file `.clmu`, tempo reale o massima velocità), `SyntheticSource` (pista e giri generati con curve, staccate, Vmin e rumore noti).
@@ -22,7 +24,7 @@ TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (work
 - **LiveTracker** (`core/live.py`): per ogni campione calcola delta live e prossima curva contro il riferimento corrente; O(1) per campione.
 - **LapAnalyzer** (`core/analysis.py` su `corners.py`, `metrics.py`, `reference.py`): curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile, stima di margine, confidenza. Definizioni esatte in [`ANALYSIS.md`](ANALYSIS.md).
 - **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione. Definizioni in [`COACHING.md`](COACHING.md).
-- **UI** (`ui/`): overlay PySide6 trasparente/click-through, audio `QSoundEffect`, modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
+- **UI** (`ui/`): overlay PySide6 trasparente/click-through (`overlay.py`, con finestra di controllo), beep `QSoundEffect` e voce `QTextToSpeech` (`audio.py`), modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
 - **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, giri validi ricampionati per chiave di riferimento, mappa delle curve per pista, consigli dati per sessione).
 
 ## Struttura del repository
@@ -33,12 +35,12 @@ coach_lmu/
              lmu_native.py, replay.py, synthetic.py
   core/      laps.py (giri, lap distance, ricampionamento), lap_filter.py, corners.py, metrics.py,
              reference.py (chiave, giro ideale, traiettoria, stima staccata, confidenza),
-             analysis.py (orchestrazione), session_summary.py, live.py (F5)
+             analysis.py (orchestrazione), session_summary.py, live.py (delta, countdown, beep, flash)
   coaching/  kinds.py, rules.py (regole e priorità), messages_it.py (testi), session_plan.py,
-             live_rules.py (finestre per i messaggi in guida)
+             live_rules.py (finestre per i messaggi in guida), live_coach.py (cosa dire e quando)
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
-  ui/        report.py (report HTML), overlay.py, hud_widgets.py, audio.py (F5)
-  config.py  cli.py  diagnose.py
+  ui/        report.py (report HTML), overlay.py, audio.py, live_app.py
+  live_pipeline.py (thread live e di analisi)  config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
 docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/

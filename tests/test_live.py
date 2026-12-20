@@ -1,0 +1,494 @@
+"""Phase 5: live tracking, braking beep accuracy, latency, voice rules, overlay/audio, CLI."""
+
+from __future__ import annotations
+
+import copy
+import queue
+import threading
+import time
+import wave
+
+import numpy as np
+import pytest
+
+from coach_lmu.coaching.kinds import AdviceKind as K
+from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, live_advice, target_met
+from coach_lmu.coaching.live_rules import can_deliver
+from coach_lmu.coaching.messages_it import flash_speech, speakable
+from coach_lmu.config import load_defaults
+from coach_lmu.core.analysis import analyze
+from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
+from coach_lmu.live_pipeline import AnalysisWorker, LiveSession, ReferenceBundle
+from coach_lmu.sources.base import ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.replay import ReplaySource
+from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
+from coach_lmu.storage.recording import RecordingWriter
+
+CFG = load_defaults()
+HUD, MCFG = CFG["hud"], CFG["metrics"]
+
+
+@pytest.fixture(scope="module")
+def reference() -> LiveReference:
+    """Reference built by the real analysis of the default synthetic session (seed 397)."""
+    ka = analyze(SyntheticSource(SyntheticScenario()).events, CFG).keys[0]
+    return LiveReference.build(ka.key.as_id(), ka.reference, ka.corners, [s.ref for s in ka.corner_summaries],
+                               MCFG["exit_speed_distance_m"])
+
+
+@pytest.fixture(scope="module")
+def other_session() -> SyntheticSource:
+    """A different session (other seed, other noise) driven against that reference."""
+    return SyntheticSource(SyntheticScenario(seed=5))
+
+
+def _drive(tracker: LiveTracker, src: SyntheticSource):
+    """Feed a synthetic session sample by sample; yield (true distance, state, events)."""
+    i = 0
+    for ev in src.events:
+        if isinstance(ev, SessionInfo):
+            tracker.on_session(ev)
+        elif isinstance(ev, ScoringSample):
+            tracker.on_scoring(ev)
+        elif isinstance(ev, TelemetrySample):
+            state, events = tracker.on_sample(ev)
+            yield src.sample_s[i], ev, state, events
+            i += 1
+
+
+# --------------------------------------------------------------------------- tracker accuracy (QA §7)
+
+
+def test_live_distance_follows_the_true_distance(reference, other_session):
+    errs = [abs(st.d - true_d) for true_d, s, st, _ in _drive(LiveTracker(HUD, MCFG, reference), other_session)
+            if s.lap_number in (1, 2, 3, 4) and 5.0 < true_d < reference.length - 5.0]
+    assert len(errs) > 10_000
+    assert max(errs) <= 2.0
+
+
+def test_beep_fires_at_the_reference_point_within_5_m(reference, other_session):
+    """Brief acceptance: the beep fires at the reference braking point (minus the reaction distance) ±5 m."""
+    beeps = []
+    for true_d, s, st, events in _drive(LiveTracker(HUD, MCFG, reference), other_session):
+        for e in events:
+            if isinstance(e, Beep):
+                c = next(c for c in reference.corners if c.number == e.corner)
+                intended = c.brake_point - HUD["reaction_time_s"] * s.speed
+                beeps.append((s.lap_number, e.corner, abs(true_d - intended)))
+    flying = [b for b in beeps if b[0] in (1, 2, 3, 4)]
+    braking_corners = [c for c in reference.corners if c.brake_point is not None]
+    assert len(flying) == 4 * len(braking_corners)          # one beep per corner per lap, none missed
+    assert max(err for *_, err in flying) <= 5.0
+
+
+def test_beep_is_anticipated_by_the_reaction_time(reference, other_session):
+    """0.2 s at the speed of the moment, i.e. tens of metres before the braking point."""
+    for _, s, st, events in _drive(LiveTracker(HUD, MCFG, reference), other_session):
+        for e in events:
+            if isinstance(e, Beep) and s.lap_number == 2:
+                c = next(c for c in reference.corners if c.number == e.corner)
+                lead = c.brake_point - e.trigger_d
+                assert lead == pytest.approx(HUD["reaction_time_s"] * s.speed, abs=1e-6)
+                assert 5.0 < lead < 20.0
+
+
+def test_countdown_reaches_zero_at_the_reference_braking_point(reference, other_session):
+    hits = {}
+    for true_d, s, st, _ in _drive(LiveTracker(HUD, MCFG, reference), other_session):
+        if s.lap_number == 2 and st.to_brake_m is not None and st.to_brake_m <= 0.0 and st.next_corner not in hits:
+            hits[st.next_corner] = true_d
+        if s.lap_number == 2 and st.countdown is not None:
+            assert 0.0 <= st.countdown <= 1.0
+    for c in reference.corners:
+        if c.brake_point is not None:
+            assert abs(hits[c.name] - c.brake_point) <= 5.0
+
+
+def test_flash_after_every_corner_with_colour_and_text(reference, other_session):
+    results = [e for _, s, _, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session)
+               for e in evs if isinstance(e, CornerResult) and s.lap_number == 2]
+    assert [r.corner for r in results] == [c.number for c in reference.corners]
+    for r in results:
+        assert r.color in ("green", "yellow", "red")
+        assert "Staccata" in r.text and "Vmin" in r.text
+
+
+def test_flash_lasts_flash_duration(reference, other_session):
+    shown = []
+    for _, s, st, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session):
+        if s.lap_number != 2:
+            continue
+        if any(isinstance(e, CornerResult) for e in evs):
+            shown.append([s.elapsed_time, None])
+        if st.flash is None and shown and shown[-1][1] is None:
+            shown[-1][1] = s.elapsed_time
+    for t0, t1 in shown:
+        assert t1 - t0 == pytest.approx(HUD["flash_duration_s"], abs=0.02)
+
+
+def test_flash_colour_follows_the_thresholds(reference):
+    tr = LiveTracker(HUD, MCFG, reference)
+    c = next(c for c in reference.corners if c.brake_point is not None)
+
+    def colour(brake_shift, vmin_diff):
+        from coach_lmu.core.live import _CornerLive, _Sustained
+        st = _CornerLive(_Sustained(0.05, 0.1), _Sustained(0.05, 0.1, above=False), _Sustained(0.1, 0.1))
+        st.brake.confirmed = c.brake_point + brake_shift
+        st.peak, st.vmin = 0.9, c.vmin_kmh + vmin_diff
+        return tr._result(c, st, 0.0)
+
+    assert colour(0.0, 0.0).color == "green" and colour(0.0, 0.0).text == "Staccata = rif. · Vmin = rif."
+    assert colour(-7.0, -4.0).color == "yellow" and colour(-7.0, -4.0).text == "Staccata 7 m prima · Vmin −4 km/h"
+    assert colour(-12.0, 0.0).color == "red"
+    assert colour(0.0, -6.0).color == "red"
+    assert colour(+10.0, +3.0).color == "green"           # later braking and more speed is not a mistake
+
+
+def test_no_reference_means_no_beep_but_still_a_hud(other_session):
+    states = [st for _, s, st, evs in _drive(LiveTracker(HUD, MCFG, None), other_session) if s.lap_number == 2]
+    assert states and all(not st.has_reference and st.delta is None and st.next_corner is None for st in states)
+
+
+def test_reference_swap_mid_lap_keeps_tracking(reference, other_session):
+    tr = LiveTracker(HUD, MCFG, None)
+    beeps = 0
+    for _, s, st, evs in _drive(tr, other_session):
+        if s.lap_number == 2 and tr.ref is None and st.d > 1000:
+            tr.set_reference(reference)                      # what the analysis worker does
+        beeps += sum(isinstance(e, Beep) for e in evs)
+    assert beeps > 0
+
+
+def test_new_reference_with_same_corners_keeps_the_corner_being_driven(reference, other_session):
+    tr = LiveTracker(HUD, MCFG, reference)
+    results, swapped = [], False
+    for _, s, st, evs in _drive(tr, other_session):
+        if s.lap_number == 2 and not swapped and st.d > reference.corners[3].target_d + 20:
+            tr.set_reference(reference)                      # analysis delivered mid-corner
+            swapped = True
+        results += [e for e in evs if isinstance(e, CornerResult) and s.lap_number == 2]
+    r4 = next(r for r in results if r.corner == reference.corners[3].number)
+    assert r4.brake_point is not None and abs(r4.brake_diff_m) < 8.0
+
+
+def test_lap_done_and_session_change():
+    src = SyntheticSource(SyntheticScenario(laps=("out", "flying", "flying"), session_change_after_lap=1))
+    tr = LiveTracker(HUD, MCFG, None)
+    rows = list(_drive(tr, src))
+    done = [e for *_, evs in rows for e in evs if isinstance(e, LapDone)]
+    assert [d.lap for d in done] == [0]                      # the lap cut by the session change is not "done"
+    restart = next(i for i, (_, s, _, _) in enumerate(rows) if i and s.elapsed_time < rows[i - 1][1].elapsed_time)
+    assert rows[restart][2].d < 5.0                          # distance restarts with the new session
+
+
+def test_tracker_is_fast_enough(reference, other_session):
+    tr = LiveTracker(HUD, MCFG, reference)
+    t0 = time.perf_counter()
+    n = sum(1 for _ in _drive(tr, other_session))
+    per_sample_ms = (time.perf_counter() - t0) / n * 1000
+    assert per_sample_ms < 0.5                               # the budget is 10 ms between two samples at 100 Hz
+
+
+# --------------------------------------------------------------------------- live coach (brief §4)
+
+
+def _coach(reference, advice, audio_only=False) -> LiveCoach:
+    co = LiveCoach(CFG["coaching"], HUD, audio_only=audio_only)
+    co.set_reference(reference, advice)
+    return co
+
+
+def test_spoken_messages_only_on_straights(reference, other_session):
+    names = {c.number: c.name for c in reference.corners}
+    advice = [LiveAdvice(n, names[n], K.VMIN, f"{names[n]}: +3 km/h a centro curva", 100.0, 1.0) for n in names]
+    co = _coach(reference, advice, audio_only=True)
+    said = []
+    for _, s, st, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session):
+        for say in co.update(st, evs):
+            metres = len(say.text) / HUD["voice_chars_per_s"] * max(st.speed_kmh / 3.6, 1.0)
+            assert can_deliver(st.d, metres, co.windows, reference.length)
+            for c in reference.corners:                      # never between braking and exit
+                assert not (c.target_d - CFG["coaching"]["message_gap_before_brake_m"] <= st.d <= c.exit_d)
+            said.append((s.lap_number, say))
+    assert said
+    assert any(say.reason == "advice" for _, say in said)
+    assert any(say.reason == "outcome" for _, say in said)   # audio-only: the flash is spoken
+
+
+def test_same_advice_is_not_repeated_every_lap(reference, other_session):
+    c = reference.corners[3]
+    co = _coach(reference, [LiveAdvice(c.number, c.name, K.VMIN, f"{c.name}: +3 km/h a centro curva", 999.0, 1.0)])
+    laps = [s.lap_number for _, s, st, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session)
+            for say in co.update(st, evs) if say.reason == "advice"]
+    assert laps and all(b - a >= HUD["voice_repeat_laps"] for a, b in zip(laps, laps[1:]))
+
+
+def test_praise_when_the_advice_target_is_met(reference, other_session):
+    c = reference.corners[3]
+    co = _coach(reference, [LiveAdvice(c.number, c.name, K.VMIN, "x", c.vmin_kmh - 5.0, 1.0)])
+    said = [say for *_, st, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session) for say in co.update(st, evs)]
+    assert any(say.reason == "praise" and say.text.startswith(c.name) for say in said)
+
+
+def test_target_met_rules():
+    r = CornerResult(1, "Curva 1", 2, brake_point=305.0, brake_peak=0.9, vmin_kmh=101.0, throttle_on=400.0,
+                     brake_diff_m=5.0, vmin_diff_kmh=1.0, color="green", text="")
+    a = lambda kind, target: LiveAdvice(1, "Curva 1", kind, "", target, 1.0)
+    assert target_met(a(K.BRAKE_LATER, 305.0), r) and not target_met(a(K.BRAKE_LATER, 310.0), r)
+    assert target_met(a(K.VMIN, 101.5), r) and not target_met(a(K.VMIN, 104.0), r)
+    assert target_met(a(K.THROTTLE_ON, 399.0), r) and not target_met(a(K.THROTTLE_ON, 390.0), r)
+    assert not target_met(a(K.VMIN, None), r)
+
+
+def test_live_advice_from_history_is_ranked_and_short():
+    hist = [{"corner": 2, "kind": "vmin", "short": "Curva 2: +3 km/h a centro curva", "target": 90.0, "priority": 0.1},
+            {"corner": 4, "kind": "brake_later", "short": "Curva 4: stacca 5 m dopo", "target": 300.0, "priority": 0.5},
+            {"corner": 9, "kind": "vmin", "short": "?", "target": 1.0, "priority": 9.0}]       # corner no longer there
+    out = live_advice(hist, {2: "Curva 2", 4: "Curva 4"}, top_n=3)
+    assert [a.corner for a in out] == [4, 2]
+
+
+def test_spoken_texts():
+    assert speakable("Curva 4: +5 km/h a centro curva") == "Curva 4: più 5 all'apice."
+    assert speakable("Curva 1: freno al 92%") == "Curva 1: freno al 92 per cento."
+    assert speakable("Curva 2: stacca 5 m dopo (stima)") == "Curva 2: stacca 5 metri dopo, stima."
+    assert flash_speech("Curva 3", -7.2, -4.1) == "Curva 3, staccata 7 metri prima, velocità meno 4."
+    assert flash_speech("Curva 3", 0.3, 0.2) == "Curva 3, staccata giusta, velocità giusta."
+
+
+# --------------------------------------------------------------------------- pipeline: replay, latency, worker
+
+
+def _record(path, events):
+    with RecordingWriter(path, {"app": "test"}) as w:
+        for e in events:
+            w.write(e)
+    return path
+
+
+def _bundle(reference):
+    return ReferenceBundle(reference, [], "Riferimento di prova")
+
+
+def test_replay_pipeline_gives_the_same_beeps_as_the_pure_tracker(tmp_path, reference, other_session):
+    """Replay -> acquisition thread -> live thread: nothing lost, same beeps, deterministic."""
+    pure = [(e.corner, round(e.d, 6)) for *_, evs in _drive(LiveTracker(HUD, MCFG, reference), other_session)
+            for e in evs if isinstance(e, Beep)]
+    path = _record(tmp_path / "s.clmu", other_session.events)
+    cfg = copy.deepcopy(CFG)
+    cfg["hud"]["live_queue_size"] = 10_000_000              # lossless for the comparison
+    ups = []
+    sess = LiveSession(ReplaySource(path), cfg, ups.append, None, None, analyze_fn=lambda ev: None)
+    sess.worker.tracker.set_reference(reference)
+    sess.worker.coach.set_reference(reference, [])
+    sess.start()
+    sess.acq.join(60)
+    sess.join(10)
+    got = [(b.corner, round(b.d, 6)) for u in ups for b in u.beeps]
+    assert got == pure
+    assert sess.acq.dropped[0] == 0
+
+
+def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, reference, other_session):
+    """Brief acceptance: replay at real time (100 Hz) through threads and the Qt GUI thread."""
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.audio import NullAudio
+    from coach_lmu.ui.live_app import LiveController
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+
+    tel = [e for e in other_session.events if isinstance(e, TelemetrySample) and e.lap_number == 2][:600]  # 6 s
+    t0, t1 = tel[0].elapsed_time, tel[-1].elapsed_time
+    info = next(e for e in other_session.events if isinstance(e, SessionInfo))
+    events = [info] + sorted([e for e in other_session.events if isinstance(e, ScoringSample)
+                              and t0 <= e.current_et <= t1] + tel,
+                             key=lambda e: e.current_et if isinstance(e, ScoringSample) else e.elapsed_time)
+    start = 1
+    path = _record(tmp_path / "lat.clmu", events)
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    settings = OverlaySettings()
+    holder = []
+    sess = LiveSession(ReplaySource(path, speed=1.0), CFG, lambda u: holder[0].post(u), None, None,
+                       analyze_fn=lambda ev: _bundle(reference))
+    overlay = Overlay(settings)
+    overlay.show()
+    ctl = LiveController(sess, overlay, None, NullAudio(), settings, None)
+    holder.append(ctl)
+    done = threading.Event()
+    ctl.finished.connect(done.set)
+    sess.start()
+    deadline = time.time() + 30
+    while not done.is_set() and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.001)
+    sess.stop()
+    sess.join(5)
+    lat = ctl.latency_ms()
+    assert lat["n"] >= 590
+    assert lat["p99"] < HUD["max_latency_ms"]
+    rate = lat["n"] / (events[-1].elapsed_time - events[start].elapsed_time)
+    assert rate == pytest.approx(100.0, rel=0.05)
+    overlay.close()
+
+
+def test_analysis_worker_keeps_only_the_newest_snapshot():
+    seen, gate = [], threading.Event()
+
+    def slow(ev):
+        gate.wait(5)
+        seen.append(len(ev))
+        return None
+
+    w = AnalysisWorker(slow, lambda b: None)
+    w.start()
+    w.submit([1])
+    time.sleep(0.05)
+    for n in (2, 3, 4):
+        w.submit([0] * n)
+    gate.set()
+    time.sleep(0.2)
+    w.stop()
+    w.join(2)
+    assert seen == [1, 4]
+
+
+def test_analysis_error_does_not_stop_the_live_session(tmp_path, other_session):
+    path = _record(tmp_path / "s.clmu", other_session.events[:3000])
+
+    def boom(ev):
+        raise ValueError("bad lap")
+
+    ups = []
+    sess = LiveSession(ReplaySource(path), CFG, ups.append, None, None, analyze_fn=boom)
+    sess.start()
+    sess.acq.join(30)
+    sess.join(5)
+    assert isinstance(sess.analysis.error, ValueError) or sess.analysis.runs == 0
+    assert sum(u.state is not None for u in ups) > 1000
+    assert sess.worker.error is None
+
+
+def test_live_session_records_the_raw_session(tmp_path, other_session):
+    path = _record(tmp_path / "in.clmu", other_session.events[:5000])
+    out = tmp_path / "rec.clmu"
+    sess = LiveSession(ReplaySource(path), CFG, lambda u: None, out, None, analyze_fn=lambda ev: None)
+    sess.start()
+    sess.acq.join(30)
+    sess.join(5)
+    from coach_lmu.storage.recording import read_all
+    _, events = read_all(out)
+    assert len([e for e in events if isinstance(e, TelemetrySample)]) == \
+        len([e for e in other_session.events[:5000] if isinstance(e, TelemetrySample)])
+
+
+def test_real_analysis_gives_a_reference_after_valid_laps(other_session):
+    from coach_lmu.live_pipeline import make_analyze_fn
+    fn = make_analyze_fn(CFG, None)
+    early = fn(other_session.events[:2000])
+    assert early is not None and early.ref is None
+    later = fn(other_session.events)
+    assert later.ref is not None and later.ref.corners and later.text.startswith("Riferimento")
+    assert later.advice and all(a.short for a in later.advice)
+
+
+# --------------------------------------------------------------------------- UI pieces
+
+
+def test_beep_wav_is_a_short_mono_tone(tmp_path):
+    from coach_lmu.ui.audio import write_beep_wav
+    p = write_beep_wav(tmp_path / "b.wav", 880.0, 0.12, 0.8)
+    with wave.open(str(p)) as w:
+        assert w.getnchannels() == 1 and w.getframerate() == 44100
+        assert w.getnframes() == int(44100 * 0.12)
+
+
+def test_audio_without_voice_engine_keeps_the_beep(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtTextToSpeech")
+    from PySide6.QtTextToSpeech import QTextToSpeech
+    from PySide6.QtWidgets import QApplication
+    from coach_lmu.ui.audio import QtAudio
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QTextToSpeech, "availableEngines", staticmethod(lambda: []))
+    a = QtAudio(HUD, tmp_path, voice=True)
+    assert not a.voice_available and "nessun motore" in a.voice_status
+    a.beep()
+    a.say("niente")                                          # silently ignored
+    assert list(tmp_path.glob("beep-*.wav"))
+
+
+def test_overlay_settings_roundtrip_and_bad_file(tmp_path):
+    pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.overlay import OverlaySettings, fmt_delta
+    p = tmp_path / "o.json"
+    OverlaySettings(x=10, y=20, opacity=0.5, scale=1.4, voice=False, audio_only=True).save(p)
+    s = OverlaySettings.load(p, OverlaySettings())
+    assert (s.x, s.y, s.opacity, s.scale, s.voice, s.audio_only) == (10, 20, 0.5, 1.4, False, True)
+    p.write_text("{rotto")
+    assert OverlaySettings.load(p, OverlaySettings(x=1)).x == 1
+    assert fmt_delta(-0.184) == "−0.18" and fmt_delta(0.3) == "+0.30" and fmt_delta(None) == "–"
+
+
+def test_overlay_is_click_through_on_top_and_draggable_when_unlocked():
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import Qt
+    from coach_lmu.ui.overlay import BASE_W, Overlay, OverlaySettings
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    o = Overlay(OverlaySettings(opacity=0.6, scale=1.5))
+    f = o.windowFlags()
+    assert f & Qt.WindowType.WindowStaysOnTopHint and f & Qt.WindowType.FramelessWindowHint
+    assert f & Qt.WindowType.WindowTransparentForInput
+    assert o.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert o.width() == int(BASE_W * 1.5) and o.windowOpacity() == pytest.approx(0.6, abs=0.01)
+    o.set_locked(False)
+    assert not (o.windowFlags() & Qt.WindowType.WindowTransparentForInput)
+    o.show_state(HudState(0, 1.0, 2, 100.0, 200.0, -0.2, "Curva 1", 80.0, 0.3, 90.0, 3, None, True))
+    assert not o.grab().isNull()
+
+
+def test_audio_only_hides_the_overlay_and_speaks_outcomes(tmp_path, reference):
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.audio import NullAudio
+    from coach_lmu.ui.live_app import LiveController
+    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    settings = OverlaySettings(audio_only=True)
+    sess = LiveSession(SyntheticSource(SyntheticScenario(laps=("out",))), CFG, lambda u: None, None, None,
+                       analyze_fn=lambda ev: None)
+    overlay, panel = Overlay(settings), ControlPanel(settings, "voce finta")
+    ctl = LiveController(sess, overlay, panel, NullAudio(), settings, tmp_path / "o.json")
+    assert not overlay.isVisible() and sess.worker.coach.audio_only
+    panel.audio_only.setChecked(False)
+    assert overlay.isVisible() and not sess.worker.coach.audio_only
+    assert "audio_only" in (tmp_path / "o.json").read_text()
+
+
+def test_cli_live_end_to_end_on_synthetic(capsys):
+    pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.cli import main
+    assert main(["live", "--source", "synthetic", "--laps", "3", "--speed", "40", "--no-voice"]) == 0
+    out = capsys.readouterr().out
+    assert "Segnali di staccata:" in out and "Latenza campione→HUD" in out
+    assert "Registrazione salvata" in out and "Consigli prioritari" in out
+
+
+def test_closing_the_panel_ends_the_session(tmp_path):
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.audio import NullAudio
+    from coach_lmu.ui.live_app import LiveController
+    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    settings = OverlaySettings()
+    sess = LiveSession(SyntheticSource(SyntheticScenario(laps=("out",)), speed=1.0), CFG, lambda u: None,
+                       None, None, analyze_fn=lambda ev: None)
+    overlay, panel = Overlay(settings), ControlPanel(settings, "voce finta")
+    ctl = LiveController(sess, overlay, panel, NullAudio(), settings, None)
+    ended = []
+    ctl.finished.connect(lambda: ended.append(1))
+    sess.start()
+    panel.show()
+    panel.close()
+    for _ in range(50):
+        app.processEvents()
+        time.sleep(0.01)
+    sess.join(5)
+    assert ended and not sess.acq.is_alive()

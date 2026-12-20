@@ -89,3 +89,36 @@ NO_ADVICE = "Nessuna correzione: in questa curva sei già vicino al tuo meglio."
 NO_CLEAR_CAUSE = ("Qui perdi tempo, ma staccata, freno, velocità minima e gas sono vicini al tuo giro migliore: "
                   "guarda nel report il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
 NO_ADVICE_ANY = "Nessuna correzione: in tutte le curve sei già vicino al tuo meglio."
+
+
+# --------------------------------------------------------------------------- live (spoken)
+
+
+def live_praise(name: str) -> str:
+    return f"{name}: bravo, così."
+
+
+def flash_speech(name: str, brake_diff_m: float | None, vmin_diff_kmh: float) -> str:
+    """Post-corner outcome read aloud (audio-only mode), with units spelled out."""
+    parts = [name]
+    if brake_diff_m is not None:
+        if abs(brake_diff_m) < 1.0:
+            parts.append("staccata giusta")
+        else:
+            parts.append(f"staccata {abs(brake_diff_m):.0f} metri {'prima' if brake_diff_m < 0 else 'dopo'}")
+    v = round(vmin_diff_kmh)
+    if v == 0:
+        parts.append("velocità giusta")
+    else:
+        parts.append(f"velocità {'più' if v > 0 else 'meno'} {abs(v)}")
+    return ", ".join(parts) + "."
+
+
+def speakable(short: str) -> str:
+    """HUD short text -> a sentence short enough for a straight ("+5 km/h a centro curva" -> "più 5 all'apice")."""
+    import re
+    text = re.sub(r"\+(\d+) km/h a centro curva", r"più \1 all'apice", short)
+    text = re.sub(r"(\d+) km/h", r"\1 chilometri orari", text)
+    text = re.sub(r"(\d+) m\b", r"\1 metri", text)
+    text = re.sub(r"(\d+)%", r"\1 per cento", text)
+    return text.replace(" (stima)", ", stima") + "."

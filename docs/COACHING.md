@@ -38,9 +38,19 @@ I consigli dati vengono salvati per sessione (tabella `advice_history`). All'ana
 
 compare un messaggio "bravo / ottimo" con il numero del miglioramento.
 
-## Messaggi durante la guida (usati dalla Fase 5)
+## Messaggi durante la guida
 `live_rules.py` divide il giro in:
 - **zone di silenzio**, da `message_gap_before_brake_m` prima della staccata di riferimento a `message_gap_after_exit_m` dopo il gas pieno;
 - **finestre** libere sui rettilinei, anche a cavallo del traguardo.
 
-Un messaggio lungo parte solo se finisce dentro la stessa finestra: la sua durata sarà convertita in metri alla velocità del momento. Il segnale acustico della staccata non è un messaggio e non segue questa regola.
+Un messaggio lungo parte solo se finisce dentro la stessa finestra: la sua durata (caratteri ÷ `voice_chars_per_s`) è convertita in metri alla velocità del momento. Il segnale acustico della staccata non è un messaggio e non segue questa regola.
+
+### Cosa dice la voce (`live_coach.py`, Fase 5)
+- **Consiglio della curva**: le `session_plan_corners` curve con priorità più alta, con la frase breve del consiglio resa parlabile (es. «Curva 4: più 3 all'apice.»). Viene detto sul rettilineo prima della curva o, se la frase non ci sta, su quello prima ancora (la curva è sempre nominata). La stessa curva al massimo ogni `voice_repeat_laps` giri.
+- **Da dove vengono i consigli**: dal coaching della sessione in corso appena ci sono 3 giri validi (contando le sessioni precedenti), altrimenti dai consigli salvati nella sessione precedente.
+- **Rinforzo**: se in una curva raggiungi l'obiettivo del consiglio (es. Vmin ≥ obiettivo − 1 km/h, staccata entro 1 m dal punto proposto), alla finestra successiva: «Curva 4: bravo, così.».
+- **Solo audio (VR)**: l'esito del flash viene detto a voce alla finestra successiva («Curva 3, staccata 7 metri prima, velocità meno 4.»).
+- Al massimo 3 messaggi in attesa: quelli vecchi vengono scartati, mai accodati all'infinito.
+
+### Flash dopo la curva
+Verde se la staccata non è più di `flash_green_brake_m` prima del riferimento e la Vmin non è più di `flash_green_vmin_kmh` sotto; giallo entro `flash_yellow_*`; rosso oltre. Staccare più tardi o portare più velocità non è un errore: resta verde. Dura `flash_duration_s` (1,5 s).

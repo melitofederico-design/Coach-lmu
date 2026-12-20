@@ -51,12 +51,6 @@ def test_cli_record_replay_sessions(tmp_path, capsys):
     assert "#1" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("cmd", [["live"]])
-def test_later_phase_commands_say_so(cmd, capsys):
-    assert main(cmd) == 2
-    assert "Fase" in capsys.readouterr().err
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="non-Windows behaviour")
 @pytest.mark.parametrize("cmd", [["diagnose"], ["record", "--source", "lmu"]])
 def test_live_commands_explain_windows_only(cmd, capsys):

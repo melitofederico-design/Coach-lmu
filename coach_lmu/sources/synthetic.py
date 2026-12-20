@@ -478,6 +478,7 @@ class SyntheticSource(TelemetrySource):
         self._clock = clock
         self._clock_ns = clock_ns
         self.truth: list[LapTruth] = []
+        self.sample_s: list[float] = []      # true lap distance of each telemetry sample, in order
         self._events: list[Event] = self._generate()
         self._pos = 0
         self._t0_wall = 0.0
@@ -546,6 +547,7 @@ class SyntheticSource(TelemetrySource):
                 sector_idx = 0 if s < L / 3 else (1 if s < 2 * L / 3 else 2)
                 invalid = truth.invalid_from is not None and s >= truth.invalid_from
                 noise = rng.normal(0, sc.pedal_noise, 3)
+                self.sample_s.append(s)
                 events.append(
                     TelemetrySample(
                         elapsed_time=round(t, 6),

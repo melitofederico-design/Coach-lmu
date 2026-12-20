@@ -30,7 +30,8 @@ class Coaching:
     def history(self) -> list[dict]:
         """What to remember for the next session's reinforcement."""
         return [{"corner": a.corner, "kind": a.kind.value, "metric": a.metric, "baseline": a.baseline,
-                 "direction": a.direction, "text": a.text} for a in self.advice.values()]
+                 "direction": a.direction, "text": a.text, "short": a.short, "target": a.target,
+                 "priority": a.priority} for a in self.advice.values()]
 
 
 def coach(ka: KeyAnalysis, cfg: dict, previous: list[dict] | None = None) -> Coaching:

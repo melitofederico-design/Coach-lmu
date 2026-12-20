@@ -83,6 +83,12 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (session_id, key_id, corner)
     );
     """,
+    # v4 (Phase 5): what the live coach needs to say and check
+    """
+    ALTER TABLE advice_history ADD COLUMN short TEXT NOT NULL DEFAULT '';
+    ALTER TABLE advice_history ADD COLUMN target REAL;
+    ALTER TABLE advice_history ADD COLUMN priority REAL NOT NULL DEFAULT 0;
+    """,
 ]
 
 
@@ -213,10 +219,10 @@ class Database:
         with self.conn:
             self.conn.execute("DELETE FROM advice_history WHERE session_id = ? AND key_id = ?", (session_id, key_id))
             self.conn.executemany(
-                """INSERT INTO advice_history (session_id, key_id, corner, kind, metric, baseline, direction, text)
-                   VALUES (?,?,?,?,?,?,?,?)""",
+                """INSERT INTO advice_history (session_id, key_id, corner, kind, metric, baseline, direction, text,
+                   short, target, priority) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 [(session_id, key_id, a["corner"], a["kind"], a["metric"], a["baseline"], a["direction"],
-                  a.get("text", "")) for a in advice],
+                  a.get("text", ""), a.get("short", ""), a.get("target"), a.get("priority", 0.0)) for a in advice],
             )
 
     def previous_advice(self, key_id: str, before_session_id: int) -> list[dict]:
@@ -229,7 +235,8 @@ class Database:
         rows = self.conn.execute(
             "SELECT * FROM advice_history WHERE key_id = ? AND session_id = ? ORDER BY corner",
             (key_id, row[0])).fetchall()
-        return [{k: r[k] for k in ("corner", "kind", "metric", "baseline", "direction", "text")} for r in rows]
+        return [{k: r[k] for k in ("corner", "kind", "metric", "baseline", "direction", "text", "short", "target",
+                                   "priority")} for r in rows]
 
     def close(self) -> None:
         self.conn.close()

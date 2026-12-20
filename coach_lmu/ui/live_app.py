@@ -1,0 +1,117 @@
+"""Qt glue for ``coach-lmu live``: LiveSession -> signal -> overlay/audio on the GUI thread."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+
+from coach_lmu.live_pipeline import LiveSession, LiveUpdate
+from coach_lmu.sources.base import SourceState
+
+STATE_TEXT = {
+    SourceState.CONNECTING: "In attesa di LMU (gioco chiuso o memoria condivisa non attiva)",
+    SourceState.DISCONNECTED: "LMU chiuso: in attesa che riparta",
+    SourceState.CONNECTED: "Collegato a LMU",
+    SourceState.STALE: "LMU in pausa o nei menu",
+    SourceState.ENDED: "Sessione terminata",
+    SourceState.ERROR: "Errore della sorgente",
+}
+
+
+class Bridge(QObject):
+    update = Signal(object)
+
+
+class LiveController(QObject):
+    """Owns the overlay, the panel and the audio; receives updates on the GUI thread."""
+
+    finished = Signal()
+
+    def __init__(self, session: LiveSession, overlay, panel, audio, settings, settings_path: Path | None) -> None:
+        super().__init__()
+        self.session, self.overlay, self.panel, self.audio = session, overlay, panel, audio
+        self.settings, self.settings_path = settings, settings_path
+        self.bridge = Bridge()
+        self.bridge.update.connect(self.on_update, Qt.ConnectionType.QueuedConnection)
+        self.hud_latency_ns: list[int] = []
+        self.beeps = 0
+        self.spoken: list[str] = []
+        self._ended = False
+        if panel is not None:
+            panel.lock_changed.connect(overlay.set_locked)
+            panel.settings_changed.connect(self.on_settings)
+            panel.stop_requested.connect(self.stop)
+        if overlay is not None:
+            overlay.moved.connect(lambda *_: self.save_settings())
+        self._lat_timer = QTimer(self)
+        self._lat_timer.timeout.connect(self._show_latency)
+        self._lat_timer.start(1000)
+        self.on_settings()
+
+    # called on the live thread: only emit
+    def post(self, u: LiveUpdate) -> None:
+        self.bridge.update.emit(u)
+
+    def on_update(self, u: LiveUpdate) -> None:
+        for _ in u.beeps:
+            self.audio.beep()
+            self.beeps += 1
+        if self.settings.voice:
+            for say in u.says:
+                self.audio.say(say.text)
+                self.spoken.append(say.text)
+        if u.reference and self.panel is not None:
+            self.panel.reference.setText(u.reference)
+            self.overlay.set_status(u.reference)
+        if u.status is not None:
+            text = STATE_TEXT.get(u.status.state, u.status.state.value)
+            if u.status.message:
+                text += f" · {u.status.message}"
+            if self.panel is not None:
+                self.panel.status.setText(text)
+            if self.overlay is not None:
+                self.overlay.set_status(text)
+            if u.status.state in (SourceState.ENDED, SourceState.ERROR):
+                self._end()
+        if u.state is not None:
+            if self.overlay is not None and not self.settings.audio_only:
+                self.overlay.show_state(u.state)
+            if u.state.host_ns:
+                self.hud_latency_ns.append(time.perf_counter_ns() - u.state.host_ns)
+
+    def latency_ms(self) -> dict:
+        if not self.hud_latency_ns:
+            return {}
+        a = np.array(self.hud_latency_ns[-100_000:]) / 1e6
+        return {"n": len(a), "p50": float(np.percentile(a, 50)), "p99": float(np.percentile(a, 99)),
+                "max": float(a.max())}
+
+    def _show_latency(self) -> None:
+        lat = self.latency_ms()
+        if lat and self.panel is not None:
+            self.panel.latency.setText(f"Latenza campione→HUD: mediana {lat['p50']:.1f} ms, "
+                                       f"99% sotto {lat['p99']:.1f} ms")
+
+    def on_settings(self) -> None:
+        s = self.settings
+        if self.overlay is not None:
+            self.overlay.apply_settings()
+            self.overlay.setVisible(not s.audio_only)
+        self.session.worker.coach.audio_only = s.audio_only
+        self.save_settings()
+
+    def save_settings(self) -> None:
+        if self.settings_path is not None:
+            self.settings.save(self.settings_path)
+
+    def stop(self) -> None:
+        self.session.stop()
+        self._end()
+
+    def _end(self) -> None:
+        if not self._ended:
+            self._ended = True
+            QTimer.singleShot(0, self.finished.emit)

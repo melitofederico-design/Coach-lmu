@@ -326,11 +326,82 @@ def cmd_corners(args) -> int:
         db.close()
 
 
-def _not_yet(phase: int, what: str):
-    def run(args) -> int:
-        print(f"'{what}' non è ancora disponibile: arriva in Fase {phase}.", file=sys.stderr)
-        return NOT_YET
-    return run
+def cmd_live(args) -> int:
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:
+        print("Per l'overlay serve PySide6: .venv\\Scripts\\python.exe -m pip install PySide6 (vedi docs/SETUP.md).",
+              file=sys.stderr)
+        return 1
+    from coach_lmu.live_pipeline import LiveSession
+    from coach_lmu.ui.audio import QtAudio
+    from coach_lmu.ui.live_app import LiveController
+    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+
+    config = load_config(paths.user_config_path())
+    hud = config["hud"]
+    if args.replay:
+        try:
+            source = ReplaySource(Path(args.replay), speed=args.speed)
+        except (OSError, RecordingError) as exc:
+            print(f"Impossibile aprire {args.replay}: {exc}", file=sys.stderr)
+            return 1
+    else:
+        args.realtime = False
+        source = _make_source(args, config)
+        if source is None:
+            return NOT_YET
+        if args.source == "synthetic":
+            source.speed = args.speed
+    paths.ensure_dirs()
+    record = not args.no_record and not args.replay
+    out = paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu") if record else None
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    settings_path = paths.data_dir() / "overlay.json"
+    defaults = OverlaySettings(opacity=hud["opacity"], scale=hud["scale"], voice=hud["voice_enabled"],
+                               audio_only=hud["audio_only"])
+    settings = OverlaySettings.load(settings_path, defaults)
+    if args.audio_only:
+        settings.audio_only = True
+    if args.no_voice:
+        settings.voice = False
+    audio = QtAudio(hud, paths.data_dir(), voice=settings.voice)
+    if settings.voice and not audio.voice_available:
+        print(f"Attenzione: {audio.voice_status}. Resta il segnale acustico.", file=sys.stderr)
+    holder: list = []
+    session = LiveSession(source, config, lambda u: holder[0].post(u), out, paths.database_path(),
+                          audio_only=settings.audio_only)
+    overlay = Overlay(settings)
+    panel = ControlPanel(settings, audio.voice_status)
+    ctl = LiveController(session, overlay, panel, audio, settings, settings_path)
+    holder.append(ctl)
+    ctl.finished.connect(app.quit)
+    if not settings.audio_only:
+        overlay.show()
+    panel.show()
+    if args.max_seconds:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(int(args.max_seconds * 1000), ctl.stop)
+    print("Coach LMU live: chiudi con «Termina sessione e analizza» nella finestra Coach LMU.")
+    session.start()
+    app.exec()
+    session.stop()
+    session.join(10)
+    lat = ctl.latency_ms()
+    if lat:
+        print(f"Latenza campione→HUD su {lat['n']} campioni: mediana {lat['p50']:.1f} ms, "
+              f"99° percentile {lat['p99']:.1f} ms, massima {lat['max']:.1f} ms")
+    print(f"Segnali di staccata: {ctl.beeps} · messaggi vocali: {len(ctl.spoken)}")
+    if out is not None and out.exists():
+        info, events = read_all(out)
+        if not summarize(events).sessions:
+            print(f"Registrazione {out}: nessuna sessione in pista, non la aggiungo al database.")
+            return 0
+        print(f"Registrazione salvata: {out}")
+        args.session = str(out)
+        return cmd_analyze(args)
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -374,8 +445,17 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--dump", action="store_true",
                    help="salva anche una copia del buffer, senza nomi, Steam ID, server e percorsi")
     d.set_defaults(func=cmd_diagnose)
-    lv = sub.add_parser("live", help="avvia l'overlay")
-    lv.set_defaults(func=_not_yet(5, "live"))
+    lv = sub.add_parser("live", help="avvia l'overlay e il coach in tempo reale")
+    lv.add_argument("--source", choices=["synthetic", "lmu"], default="lmu" if sys.platform == "win32" else "synthetic")
+    lv.add_argument("--replay", metavar="FILE", help="usa una registrazione .clmu al posto del gioco")
+    lv.add_argument("--speed", type=float, default=1.0, help="(replay/sintetico) 1.0 = tempo reale")
+    lv.add_argument("--laps", type=int, default=4, help="(sintetico) giri lanciati")
+    lv.add_argument("--seed", type=int, help="(sintetico) seme del generatore")
+    lv.add_argument("--audio-only", action="store_true", help="modalità solo audio (VR): niente overlay")
+    lv.add_argument("--no-voice", action="store_true", help="niente consigli vocali, solo il segnale acustico")
+    lv.add_argument("--no-record", action="store_true", help="non registrare la sessione")
+    lv.add_argument("--max-seconds", type=float, help="termina da solo dopo questi secondi (prove)")
+    lv.set_defaults(func=cmd_live)
     return p
 
 
