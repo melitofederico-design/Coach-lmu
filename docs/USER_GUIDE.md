@@ -1,0 +1,125 @@
+# Coach LMU — guida per il pilota
+
+Coach LMU ti allena usando **la tua** guida in Le Mans Ultimate. Impara dai tuoi giri migliori e ti dice, curva per curva, dove staccare, che velocità tenere a centro curva, quando tornare sul gas e dove perdi tempo. Lo fa in due modi:
+- **mentre guidi**, con un piccolo HUD sopra il gioco, un segnale acustico al punto di staccata e, se vuoi, consigli a voce;
+- **a fine sessione**, con un report HTML e un piano di esercizi per la sessione successiva.
+
+Il riferimento è sempre il meglio che **tu** hai già fatto con quella auto, su quella pista e in quelle condizioni: il tuo giro migliore valido e il «giro ideale» ricomposto dai tuoi tratti migliori. Coach LMU non calcola una traiettoria perfetta teorica. Quando propone qualcosa che non hai ancora fatto (per esempio staccare un po' più tardi), lo scrive sempre come **stima** e non chiede mai più di 5 m per volta.
+
+## Cosa fa e cosa non fa
+- Legge **soltanto** la memoria condivisa che LMU pubblica da sé (`LMU_Data`). Non installa DLL, non legge la memoria del gioco, non invia comandi al gioco e non modifica i suoi file.
+- Tutti i dati restano sul tuo PC, in `%APPDATA%\CoachLMU`. Non serve internet e nessun dato viene inviato in rete.
+- Non dà consigli di setup e non ti confronta con altri piloti.
+
+## Prima di iniziare
+1. In LMU tieni attiva l'opzione **Enable Plugins** (Impostazioni → Gameplay).
+2. Imposta la modalità video **finestra senza bordi**: in schermo intero esclusivo l'overlay non si vede (il segnale acustico invece funziona sempre).
+3. L'installazione e la prima prova di connessione sono descritte in [`SETUP.md`](SETUP.md).
+
+Nei comandi qui sotto, `coach-lmu` sta per l'eseguibile di Coach LMU. Se usi la versione Python, scrivi al suo posto `.venv\Scripts\python.exe -m coach_lmu` dalla cartella del progetto.
+
+## Una sessione tipica
+1. Avvia LMU ed entra in pista (prova libera va benissimo).
+2. Lancia il coach:
+
+```powershell
+coach-lmu live
+```
+
+3. Guida. Il primo giro valido diventa il riferimento; se hai già guidato con quella auto su quella pista, il riferimento c'è già dal primo giro.
+4. Alla fine premi **«Termina sessione e analizza»** nella finestra Coach LMU (o chiudila). La sessione viene salvata e analizzata, e nel terminale vedi i consigli e il piano per la prossima volta.
+5. Apri il report:
+
+```powershell
+coach-lmu report <numero sessione>
+```
+
+Il numero della sessione lo trovi con `coach-lmu sessions`. Il report si apre con qualsiasi browser, anche senza internet.
+
+## L'HUD durante la guida
+| Elemento | Cosa ti dice |
+|---|---|
+| **Barra del delta** e numero grande | Quanto sei avanti (verde, −) o indietro (rosso, +) rispetto al riferimento, in questo punto del giro. |
+| **Prossima curva** | Nome della curva, metri che mancano al punto di staccata del riferimento, velocità minima obiettivo e marcia. |
+| **Barra del conto alla rovescia** | Compare a 250 m dalla staccata e si svuota fino al punto di riferimento; diventa arancione nell'ultimo tratto. |
+| **Flash dopo la curva** (1,5 s) | L'esito della curva, per esempio «Staccata 7 m prima · Vmin −4 km/h». Verde: in linea col riferimento; giallo: poco distante; rosso: lontano. Staccare più tardi o portare più velocità non conta come errore. |
+| **Riga in basso** | Stato della connessione e tempo del riferimento. |
+
+L'overlay ignora i clic, così non disturba il gioco. Per spostarlo, nella finestra Coach LMU spunta **«Sposta overlay»**, trascinalo dove vuoi e togli la spunta. Opacità e dimensione si regolano con i cursori; tutte le impostazioni vengono ricordate.
+
+## Il segnale acustico
+Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo del tuo tempo di reazione (0,2 s di default, convertiti in metri alla velocità del momento). Così, se freni quando lo senti, inizi a frenare proprio nel punto di riferimento.
+
+## I consigli a voce
+- Arrivano **solo sui rettilinei**, mai in frenata o in curva, e solo se la frase finisce prima della frenata successiva.
+- Riguardano le curve dove perdi più tempo, una cosa alla volta e sempre con un numero, per esempio «Curva 4: più 3 all'apice» o «Curva 2: stacca 5 metri dopo».
+- La stessa curva viene ripetuta al massimo ogni 3 giri.
+- Quando raggiungi l'obiettivo di un consiglio, senti «Curva 4: bravo, così».
+- Partono quando ci sono almeno 3 giri validi per quella auto e pista (anche di sessioni precedenti).
+
+Per toglierli usa la casella **«Consigli vocali»** o lancia `coach-lmu live --no-voice`. Se la finestra Coach LMU dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
+
+## Guida in VR: modalità solo audio
+In VR l'overlay non si vede. Usa:
+
+```powershell
+coach-lmu live --audio-only
+```
+
+Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
+
+## Il report di fine sessione
+- **Mappa della pista** colorata dove guadagni o perdi tempo rispetto al riferimento.
+- **Grafici** di velocità, delta, freno, gas e sterzo sovrapposti al riferimento.
+- **Tabella per curva**: punto di staccata, pressione di picco, distanza e durata della frenata, trail braking, inserimento, velocità minima e apice, marcia, ritorno sul gas e gas pieno, velocità d'uscita, tempo del tratto, delta, costanza.
+- **I consigli prioritari** e **le 3 curve dove perdi più tempo**, ognuna con un esercizio per la sessione successiva.
+- **Cosa è migliorato** rispetto alla sessione precedente.
+
+Ogni dato ha un indice di **confidenza**: con pochi giri, o se sei incostante, è basso. Con meno di 3 giri validi il report mostra le metriche ma niente stime né priorità.
+
+## Come leggere i consigli
+- Prima si sistema la frenata (punto e pressione), poi la velocità minima, poi l'uscita e il gas.
+- Se il tuo punto di staccata varia più di 8 m da un giro all'altro, il consiglio riguarda la **costanza**, non lo staccare più tardi: prima serve un riferimento fisso.
+- Le stime («stima») si basano sulla decelerazione più forte che hai già raggiunto in quella curva con quell'auto.
+
+## Quali giri contano
+Per il riferimento valgono solo i giri validi e completi. Sono esclusi: giri invalidati (track limits), out lap e in lap, giri con passaggio ai box, testacoda o incidenti, giri con dati mancanti. Asciutto e bagnato, auto, pista e mescola hanno riferimenti separati.
+
+## Altri comandi
+| Comando | A cosa serve |
+|---|---|
+| `coach-lmu record` | Registra una sessione senza HUD (Ctrl+C per finire). |
+| `coach-lmu sessions` | Elenca le sessioni salvate con il giro migliore. |
+| `coach-lmu analyze <sessione>` | Consigli e piano nel terminale. |
+| `coach-lmu report <sessione>` | Report HTML. |
+| `coach-lmu corners list` | Curve riconosciute per ogni pista. |
+| `coach-lmu corners rename <sessione> <numero> "<nome>"` | Dai un nome a una curva (es. «Tertre Rouge»); vale per tutte le sessioni su quella pista. |
+| `coach-lmu diagnose` | Controlla la connessione a LMU (gioco in pista). |
+| `coach-lmu replay <file>` | Rilegge una registrazione `.clmu`. |
+| `coach-lmu live --replay <file>` | Rivede una registrazione con HUD e audio, utile per provare l'overlay senza guidare. |
+
+`<sessione>` è il numero mostrato da `sessions` oppure il percorso di un file `.clmu`.
+
+## Personalizzare
+Tutte le soglie (tempo di reazione, durata del flash, distanza del conto alla rovescia, volumi, frequenza dei consigli…) sono nel file `coach_lmu/default_config.toml`. Per cambiarle crea `%APPDATA%\CoachLMU\config.toml` con solo le voci che vuoi modificare, per esempio:
+
+```toml
+[hud]
+reaction_time_s = 0.25
+voice_repeat_laps = 2
+```
+
+Una voce scritta male viene segnalata all'avvio.
+
+## Dove sono i miei dati
+In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i report HTML), `coach.db` (sessioni, giri e consigli), `overlay.json` (posizione e aspetto dell'HUD). Per ricominciare da zero basta chiudere Coach LMU e spostare altrove questa cartella.
+
+## Problemi comuni
+| Cosa succede | Cosa fare |
+|---|---|
+| «In attesa di LMU» | Il gioco non è in pista o *Enable Plugins* è spento. |
+| «LMU in pausa o nei menu» | Normale: riprende da solo quando torni in pista. |
+| L'overlay non si vede in gioco | LMU è in schermo intero esclusivo: passa a «finestra senza bordi». |
+| Niente delta né beep | Manca ancora un riferimento: completa un giro valido. |
+| Nessun consiglio a voce | Servono 3 giri validi; controlla anche la casella «Consigli vocali». |
+| «voce non disponibile» | Aggiungi la voce italiana in Windows; il beep funziona comunque. |
