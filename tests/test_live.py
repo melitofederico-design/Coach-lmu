@@ -504,3 +504,13 @@ def test_cli_output_survives_a_legacy_windows_code_page():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60)
     assert r.returncode == 0, r.stderr.decode(errors="replace")
     assert "Latenza campione".encode() in r.stdout
+
+
+def test_diagnose_rates_ignore_a_stale_sample_of_an_earlier_session():
+    """Real LMU report: the first sample came from an old session (game time 21871 s), then 11007 s..."""
+    from coach_lmu.diagnose import _rate
+    game = [21871.72] + [11007.46 + 0.01 * i for i in range(100)]
+    wall = [0.0] + [0.01 * (i + 1) for i in range(100)]
+    per_wall, per_game = _rate(game, wall)
+    assert per_game == pytest.approx(100.0, rel=0.01)
+    assert per_wall == pytest.approx(100.0, rel=0.02)

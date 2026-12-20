@@ -41,6 +41,7 @@ class MainWindow(QMainWindow):
         self.source_factory = source_factory
         self.run = None
         self.busy = False
+        self.diagnose_lead_s = 10.0          # time to switch back to the game before sampling
         self.setWindowTitle("Coach LMU")
         self.resize(820, 640)
         self.report_ready.connect(self._on_report, Qt.ConnectionType.QueuedConnection)
@@ -273,11 +274,15 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Coach LMU", "La verifica legge la memoria condivisa di LMU: "
                                                        "funziona solo su Windows.")
             return
-        seconds = 15.0
-        self._set_busy(True, f"Verifica in corso per {seconds:.0f} s: guida in pista con almeno una frenata forte…")
+        seconds, lead = 15.0, self.diagnose_lead_s
+        self._set_busy(True, f"Torna subito in LMU e guida: la verifica parte tra {lead:.0f} s e dura "
+                             f"{seconds:.0f} s (con LMU in secondo piano il gioco rallenta e i dati non sono "
+                             f"quelli veri). Fai almeno una frenata forte.")
 
         def job() -> None:
+            import time as _time
             from coach_lmu.cli import run_diagnose_to_file
+            _time.sleep(lead)
             try:
                 res = run_diagnose_to_file(seconds, dump=True)
             except Exception as exc:

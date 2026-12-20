@@ -38,7 +38,12 @@ def _f(x: float, nd: int = 2) -> str:
 
 
 def _rate(values: list[float], wall: list[float]) -> tuple[float, float]:
-    """(per wall second, per game second) of distinct consecutive values."""
+    """(per wall second, per game second) of distinct consecutive values.
+
+    Only the stretch after the last backwards jump of the game clock counts: the buffer can still
+    hold a sample of an earlier game session (e.g. kept alive by another app) when sampling starts."""
+    start = max((i for i in range(1, len(values)) if values[i] < values[i - 1]), default=0)
+    values, wall = values[start:], wall[start:]
     if len(values) < 2:
         return 0.0, 0.0
     span_wall = wall[-1] - wall[0]
@@ -213,8 +218,10 @@ def run_diagnose(
         ("marcia in [-1,10]", all(-1 <= x.mGear <= 10 for x in tels)),
         ("rpm in [0,25000]", all(0 <= x.mEngineRPM <= 25000 for x in tels)),
         ("velocità < 120 m/s", all(math.hypot(x.mLocalVel.x, x.mLocalVel.y, x.mLocalVel.z) < 120 for x in tels)),
-        ("lapdist in [0, lunghezza]", all(r.snap.vehicle is None or -1 <= r.snap.vehicle.mLapDist <= si.mLapDist + 1
-                                          for r in tel_rows)),
+        # in the pit lane before the line the lap distance is negative: normal (mInPits / sector sign bit)
+        ("lapdist in [0, lunghezza] (fuori dalla corsia box)",
+         all(r.snap.vehicle is None or r.snap.vehicle.mInPits or r.snap.telem.mCurrentSector < 0
+             or -1 <= r.snap.vehicle.mLapDist <= si.mLapDist + 1 for r in tel_rows)),
     ]
     for name, good in checks:
         say(f"  {'OK       ' if good else 'ANOMALIA '} {name}")
