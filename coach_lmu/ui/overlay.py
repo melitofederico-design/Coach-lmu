@@ -34,6 +34,7 @@ class OverlaySettings:
     scale: float = 1.0
     voice: bool = True
     audio_only: bool = False
+    reaction_time_s: float = 0.2
 
     @staticmethod
     def load(path: Path, defaults: "OverlaySettings") -> "OverlaySettings":

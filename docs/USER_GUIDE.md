@@ -14,31 +14,30 @@ Il riferimento è sempre il meglio che **tu** hai già fatto con quella auto, su
 ## Prima di iniziare
 1. In LMU tieni attiva l'opzione **Enable Plugins** (Impostazioni → Gameplay).
 2. Imposta la modalità video **finestra senza bordi**: in schermo intero esclusivo l'overlay non si vede (il segnale acustico invece funziona sempre).
-3. Installa Coach LMU in uno dei due modi:
-   - **Eseguibile (consigliato)**: su GitHub, nella scheda *Actions* del repository, apri l'ultima esecuzione riuscita di «Windows exe» e scarica l'artifact **CoachLMU-windows** (uno ZIP). Estrailo in una cartella, per esempio `C:\CoachLMU`. Il doppio clic su `CoachLMU.exe` avvia direttamente il coach live. Al primo avvio Windows può mostrare «PC protetto da Windows», perché l'eseguibile non è firmato: *Ulteriori informazioni → Esegui comunque*.
-   - **Python**: segui [`SETUP.md`](SETUP.md).
+3. Installa Coach LMU (vedi sotto).
 
-La prima prova di connessione (`diagnose`) è descritta in [`SETUP.md`](SETUP.md).
+## Installazione
+1. Su GitHub, nella scheda *Actions* del repository, apri l'ultima esecuzione riuscita di «Windows exe» e scarica l'artifact **CoachLMU-Setup** (uno ZIP che contiene `CoachLMU-Setup-<versione>.exe`).
+2. Estrai lo ZIP e fai doppio clic su `CoachLMU-Setup-<versione>.exe`. Non servono i permessi di amministratore: Coach LMU si installa solo per il tuo utente.
+3. Windows può mostrare «PC protetto da Windows», perché l'installer non è firmato: *Ulteriori informazioni → Esegui comunque*.
+4. Alla fine trovi **Coach LMU** nel menu Start (e sul desktop, se l'hai scelto).
 
-Nei comandi qui sotto, `coach-lmu` sta per l'eseguibile: in PowerShell, dalla cartella dove l'hai estratto, scrivi `.\CoachLMU.exe` (per esempio `.\CoachLMU.exe report 3`). Se usi la versione Python, scrivi al suo posto `.venv\Scripts\python.exe -m coach_lmu` dalla cartella del progetto.
+Per disinstallare: Impostazioni di Windows → App → Coach LMU → Disinstalla. Le tue sessioni in `%APPDATA%\CoachLMU` restano: se vuoi cancellarle, elimina quella cartella.
+
+Senza installare: l'artifact **CoachLMU-portable** contiene la stessa app in una cartella da estrarre dove vuoi. Chi sviluppa può usare la versione Python ([`SETUP.md`](SETUP.md)).
+
+## La finestra principale
+Apri **Coach LMU** dal menu Start.
+- **Avvia il coach live**: apre l'overlay sopra il gioco e la finestrella di controllo; la finestra principale si nasconde finché guidi.
+- **Verifica connessione a LMU**: con il gioco in pista, controlla per 15 secondi che Coach LMU legga i dati e salva un report da mandare se qualcosa non va.
+- **Sessioni**: tutte le sessioni salvate, la più recente in alto, con pista, auto, giri e giro migliore. Doppio clic (o «Apri il report») per il report nel browser.
+- **Impostazioni**: consigli vocali, modalità solo audio per la VR, anticipo del beep (il tuo tempo di reazione), opacità e dimensione dell'overlay. Vengono ricordate.
 
 ## Una sessione tipica
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
-2. Lancia il coach:
-
-```powershell
-coach-lmu live
-```
-
+2. Apri Coach LMU e premi **«Avvia il coach live»**.
 3. Guida. Il primo giro valido diventa il riferimento; se hai già guidato con quella auto su quella pista, il riferimento c'è già dal primo giro.
-4. Alla fine premi **«Termina sessione e analizza»** nella finestra Coach LMU (o chiudila). La sessione viene salvata e analizzata, e nel terminale vedi i consigli e il piano per la prossima volta.
-5. Apri il report:
-
-```powershell
-coach-lmu report <numero sessione>
-```
-
-Il numero della sessione lo trovi con `coach-lmu sessions`. Il report si apre con qualsiasi browser, anche senza internet.
+4. Alla fine premi **«Termina sessione e analizza»** nella finestrella Coach LMU (o chiudila). La sessione viene salvata e analizzata e ti viene proposto di aprire il report con i consigli e il piano per la prossima volta.
 
 ## L'HUD durante la guida
 | Elemento | Cosa ti dice |
@@ -61,16 +60,10 @@ Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo de
 - Quando raggiungi l'obiettivo di un consiglio, senti «Curva 4: bravo, così».
 - Partono quando ci sono almeno 3 giri validi per quella auto e pista (anche di sessioni precedenti).
 
-Per toglierli usa la casella **«Consigli vocali»** o lancia `coach-lmu live --no-voice`. Se la finestra Coach LMU dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
+Per toglierli togli la spunta a **«Consigli vocali»** nella finestra principale. Se la finestra Coach LMU dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
 
 ## Guida in VR: modalità solo audio
-In VR l'overlay non si vede. Usa:
-
-```powershell
-coach-lmu live --audio-only
-```
-
-Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
+In VR l'overlay non si vede: nella finestra principale spunta **«Solo audio, per la VR»** prima di avviare il coach. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
 
 ## Il report di fine sessione
 - **Mappa della pista** colorata dove guadagni o perdi tempo rispetto al riferimento.
@@ -89,9 +82,13 @@ Ogni dato ha un indice di **confidenza**: con pochi giri, o se sei incostante, �
 ## Quali giri contano
 Per il riferimento valgono solo i giri validi e completi. Sono esclusi: giri invalidati (track limits), out lap e in lap, giri con passaggio ai box, testacoda o incidenti, giri con dati mancanti. Asciutto e bagnato, auto, pista e mescola hanno riferimenti separati.
 
-## Altri comandi
+## Riga di comando (facoltativa)
+Tutto quello che fa la finestra principale si può fare anche da PowerShell con `CoachLMU-cli.exe`, nella cartella di installazione (di solito `%LOCALAPPDATA%\Programs\Coach LMU`). Nei comandi qui sotto `coach-lmu` sta per `CoachLMU-cli.exe` (oppure, nella versione Python, `.venv\Scripts\python.exe -m coach_lmu`).
+
+### Comandi
 | Comando | A cosa serve |
 |---|---|
+| `coach-lmu live` | Coach live senza passare dalla finestra principale (`--audio-only`, `--no-voice`). |
 | `coach-lmu record` | Registra una sessione senza HUD (Ctrl+C per finire). |
 | `coach-lmu sessions` | Elenca le sessioni salvate con il giro migliore. |
 | `coach-lmu analyze <sessione>` | Consigli e piano nel terminale. |
@@ -105,18 +102,18 @@ Per il riferimento valgono solo i giri validi e completi. Sono esclusi: giri inv
 `<sessione>` è il numero mostrato da `sessions` oppure il percorso di un file `.clmu`.
 
 ## Personalizzare
-Tutte le soglie (tempo di reazione, durata del flash, distanza del conto alla rovescia, volumi, frequenza dei consigli…) sono nel file `coach_lmu/default_config.toml`. Per cambiarle crea `%APPDATA%\CoachLMU\config.toml` con solo le voci che vuoi modificare, per esempio:
+Le impostazioni più comuni sono nella finestra principale. Tutte le altre soglie (durata del flash, distanza del conto alla rovescia, volumi, frequenza dei consigli…) sono descritte nel file `default_config.toml` del progetto. Per cambiarle crea `%APPDATA%\CoachLMU\config.toml` con solo le voci che vuoi modificare, per esempio:
 
 ```toml
 [hud]
-reaction_time_s = 0.25
+flash_duration_s = 2.0
 voice_repeat_laps = 2
 ```
 
 Una voce scritta male viene segnalata all'avvio.
 
 ## Dove sono i miei dati
-In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i report HTML), `coach.db` (sessioni, giri e consigli), `overlay.json` (posizione e aspetto dell'HUD). Per ricominciare da zero basta chiudere Coach LMU e spostare altrove questa cartella.
+In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i report HTML), `coach.db` (sessioni, giri e consigli), `overlay.json` (impostazioni della finestra principale e dell'HUD), `crash.log` (solo se qualcosa è andato storto). Per ricominciare da zero basta chiudere Coach LMU e spostare altrove questa cartella.
 
 ## Problemi comuni
 | Cosa succede | Cosa fare |

@@ -1,0 +1,86 @@
+"""Desktop app entry point: the main window (double-click on CoachLMU.exe)."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import traceback
+
+
+def _install_crash_handler() -> None:
+    """A windowed exe has no console: unhandled errors go to crash.log and a message box."""
+    from coach_lmu.ui.main_window import _log_error
+
+    def hook(exc_type, exc, tb) -> None:
+        path = _log_error("".join(traceback.format_exception(exc_type, exc, tb)))
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.critical(None, "Coach LMU — errore",
+                                 f"Si è verificato un errore: {exc}\n\nDettagli salvati in {path}.")
+        except Exception:
+            pass
+
+    sys.excepthook = hook
+
+
+def source_factory(kind: str, speed: float, config_loader):
+    from coach_lmu.cli import _make_source
+
+    def make():
+        config = config_loader()
+        ns = argparse.Namespace(source=kind, laps=4, seed=None, realtime=False)
+        source = _make_source(ns, config)
+        if source is not None and kind == "synthetic":
+            source.speed = speed
+        return source
+
+    return make
+
+
+def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> int:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from coach_lmu.cli import load_overlay_settings
+    from coach_lmu.config import load_config
+    from coach_lmu.storage import paths
+    from coach_lmu.ui.main_window import MainWindow
+    from coach_lmu.ui.theme import apply_theme
+
+    paths.ensure_dirs()
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationName("Coach LMU")
+    app.setQuitOnLastWindowClosed(False)            # the main window hides while the live coach runs
+    apply_theme(app)
+    if not selftest:
+        _install_crash_handler()
+    config_loader = lambda: load_config(paths.user_config_path())
+    settings_path = paths.data_dir() / "overlay.json"
+    settings = load_overlay_settings(config_loader(), settings_path)
+    win = MainWindow(config_loader, settings, settings_path, source_factory(source, speed, config_loader))
+    win.show()
+    if selftest:
+        # checks that a packaged build has everything: config, database, Qt multimedia and speech
+        from coach_lmu.ui.audio import QtAudio
+        audio = QtAudio(config_loader()["hud"], paths.data_dir(), voice=True)
+        report = paths.data_dir() / "selftest.txt"
+        report.write_text(f"ok\nsessioni: {win.table.rowCount()}\nvoce: {audio.voice_status}\n", encoding="utf-8")
+        QTimer.singleShot(500, app.quit)
+    rc = app.exec()
+    win.hide()
+    return rc
+
+
+def main(argv: list[str] | None = None) -> int:
+    from coach_lmu.cli import _utf8_streams
+    _utf8_streams()
+    p = argparse.ArgumentParser(prog="CoachLMU")
+    p.add_argument("--source", choices=["synthetic", "lmu"], default="lmu" if sys.platform == "win32" else "synthetic")
+    p.add_argument("--speed", type=float, default=1.0)
+    p.add_argument("--selftest", action="store_true")
+    args = p.parse_args(argv)
+    return run_gui(args.source, args.selftest, args.speed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

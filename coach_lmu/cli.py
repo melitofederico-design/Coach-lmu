@@ -133,35 +133,44 @@ def cmd_replay(args) -> int:
     return 0
 
 
-def cmd_diagnose(args) -> int:
+def run_diagnose_to_file(seconds: float, dump: bool, echo=None) -> tuple[bool, str, Path]:
+    """Windows only. Runs the diagnosis, saves the text report in the data folder."""
     import io
     from coach_lmu.diagnose import run_diagnose
-    if sys.platform != "win32":
-        print("diagnose legge la memoria condivisa di LMU: va lanciato su Windows con il gioco aperto.",
-              file=sys.stderr)
-        return 1
     from coach_lmu.sources import lmu_layout as L
     from coach_lmu.sources.win32_shm import Win32FrameWaiter, Win32MappedView
     paths.ensure_dirs()
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    dump = paths.data_dir() / f"diagnose-{stamp}.bin" if args.dump else None
+    dump_path = paths.data_dir() / f"diagnose-{stamp}.bin" if dump else None
 
     class Tee(io.TextIOBase):
         def __init__(self):
             self.parts = []
+
         def write(self, s):
-            sys.stdout.write(s)
+            if echo is not None:
+                echo(s)
             self.parts.append(s)
             return len(s)
 
     tee = Tee()
     res = run_diagnose(lambda: Win32MappedView(L.MAPPING_NAME),
                        lambda: Win32FrameWaiter(L.HOLD_EVENT_NAME, L.DATA_EVENT_NAME),
-                       seconds=args.seconds, out=tee, dump_path=dump)
+                       seconds=seconds, out=tee, dump_path=dump_path)
     report = paths.data_dir() / f"diagnose-{stamp}.txt"
-    report.write_text("".join(tee.parts), encoding="utf-8")
+    text = "".join(tee.parts)
+    report.write_text(text, encoding="utf-8")
+    return res.ok, text, report
+
+
+def cmd_diagnose(args) -> int:
+    if sys.platform != "win32":
+        print("diagnose legge la memoria condivisa di LMU: va lanciato su Windows con il gioco aperto.",
+              file=sys.stderr)
+        return 1
+    ok, _, report = run_diagnose_to_file(args.seconds, args.dump, echo=sys.stdout.write)
     print(f"\nReport salvato in: {report}")
-    return 0 if res.ok else 1
+    return 0 if ok else 1
 
 
 def cmd_sessions(args) -> int:
@@ -282,18 +291,26 @@ def cmd_analyze(args) -> int:
     return 0
 
 
-def cmd_report(args) -> int:
+def make_report(session_ref: str, out: Path | None = None) -> tuple[int, Path] | None:
+    """Analyze a session (id or .clmu path), save what the next sessions need, write the HTML report."""
     from coach_lmu.ui.report import render
-    res = _analyze_session(args.session)
+    res = _analyze_session(session_ref)
     if res is None:
-        return 1
+        return None
     sid, analysis, config, coachings = res
     first = analysis.keys[0].key if analysis.keys else None
     title = f"sessione #{sid}" + (f" · {first.track} · {first.vehicle}" if first else "")
     paths.ensure_dirs()
-    out = Path(args.out) if args.out else paths.reports_dir() / f"report-sessione-{sid}.html"
+    out = out or paths.reports_dir() / f"report-sessione-{sid}.html"
     out.write_text(render(analysis, config, title, coachings), encoding="utf-8")
-    print(f"Report salvato: {out}")
+    return sid, out
+
+
+def cmd_report(args) -> int:
+    res = make_report(args.session, Path(args.out) if args.out else None)
+    if res is None:
+        return 1
+    print(f"Report salvato: {res[1]}")
     return 0
 
 
@@ -333,13 +350,9 @@ def cmd_live(args) -> int:
         print("Per l'overlay serve PySide6: .venv\\Scripts\\python.exe -m pip install PySide6 (vedi docs/SETUP.md).",
               file=sys.stderr)
         return 1
-    from coach_lmu.live_pipeline import LiveSession
-    from coach_lmu.ui.audio import QtAudio
-    from coach_lmu.ui.live_app import LiveController
-    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+    from coach_lmu.ui.live_run import LiveRun
 
     config = load_config(paths.user_config_path())
-    hud = config["hud"]
     if args.replay:
         try:
             source = ReplaySource(Path(args.replay), speed=args.speed)
@@ -354,45 +367,33 @@ def cmd_live(args) -> int:
         if args.source == "synthetic":
             source.speed = args.speed
     paths.ensure_dirs()
-    record = not args.no_record and not args.replay
-    out = paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu") if record else None
-
+    from coach_lmu.ui.theme import apply_theme
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    apply_theme(app)
     settings_path = paths.data_dir() / "overlay.json"
-    defaults = OverlaySettings(opacity=hud["opacity"], scale=hud["scale"], voice=hud["voice_enabled"],
-                               audio_only=hud["audio_only"])
-    settings = OverlaySettings.load(settings_path, defaults)
+    settings = load_overlay_settings(config, settings_path)
     if args.audio_only:
         settings.audio_only = True
     if args.no_voice:
         settings.voice = False
-    audio = QtAudio(hud, paths.data_dir(), voice=settings.voice)
-    if settings.voice and not audio.voice_available:
-        print(f"Attenzione: {audio.voice_status}. Resta il segnale acustico.", file=sys.stderr)
-    holder: list = []
-    session = LiveSession(source, config, lambda u: holder[0].post(u), out, paths.database_path(),
-                          audio_only=settings.audio_only)
-    overlay = Overlay(settings)
-    panel = ControlPanel(settings, audio.voice_status)
-    ctl = LiveController(session, overlay, panel, audio, settings, settings_path)
-    holder.append(ctl)
-    ctl.finished.connect(app.quit)
-    if not settings.audio_only:
-        overlay.show()
-    panel.show()
+    run = LiveRun(config, source, settings, settings_path, record=not args.no_record and not args.replay)
+    if settings.voice and not run.audio.voice_available:
+        print(f"Attenzione: {run.audio.voice_status}. Resta il segnale acustico.", file=sys.stderr)
+    run.done.connect(app.quit)
     if args.max_seconds:
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(int(args.max_seconds * 1000), ctl.stop)
+        QTimer.singleShot(int(args.max_seconds * 1000), run.stop)
     print("Coach LMU live: chiudi con «Termina sessione e analizza» nella finestra Coach LMU.")
-    session.start()
-    app.exec()
-    session.stop()
-    session.join(10)
+    run.start()
+    if not run.finished:
+        app.exec()
+    ctl = run.controller
     lat = ctl.latency_ms()
     if lat:
         print(f"Latenza campione→HUD su {lat['n']} campioni: mediana {lat['p50']:.1f} ms, "
               f"99° percentile {lat['p99']:.1f} ms, massima {lat['max']:.1f} ms")
     print(f"Segnali di staccata: {ctl.beeps} · messaggi vocali: {len(ctl.spoken)}")
+    out = run.out
     if out is not None and out.exists():
         info, events = read_all(out)
         if not summarize(events).sessions:
@@ -402,6 +403,20 @@ def cmd_live(args) -> int:
         args.session = str(out)
         return cmd_analyze(args)
     return 0
+
+
+def load_overlay_settings(config, settings_path: Path):
+    """Saved HUD settings; the config file gives the defaults for a first start."""
+    from coach_lmu.ui.overlay import OverlaySettings
+    hud = config["hud"]
+    defaults = OverlaySettings(opacity=hud["opacity"], scale=hud["scale"], voice=hud["voice_enabled"],
+                               audio_only=hud["audio_only"], reaction_time_s=hud["reaction_time_s"])
+    return OverlaySettings.load(settings_path, defaults)
+
+
+def cmd_gui(args) -> int:
+    from coach_lmu.gui import run_gui
+    return run_gui(source=args.source, selftest=args.selftest, speed=args.speed)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -456,6 +471,11 @@ def build_parser() -> argparse.ArgumentParser:
     lv.add_argument("--no-record", action="store_true", help="non registrare la sessione")
     lv.add_argument("--max-seconds", type=float, help="termina da solo dopo questi secondi (prove)")
     lv.set_defaults(func=cmd_live)
+    g = sub.add_parser("gui", help="apre la finestra principale (come il doppio clic su CoachLMU.exe)")
+    g.add_argument("--source", choices=["synthetic", "lmu"], default="lmu" if sys.platform == "win32" else "synthetic")
+    g.add_argument("--speed", type=float, default=1.0, help="(sintetico) 1.0 = tempo reale")
+    g.add_argument("--selftest", action="store_true", help="apre e chiude la finestra (verifica dell'installazione)")
+    g.set_defaults(func=cmd_gui)
     return p
 
 

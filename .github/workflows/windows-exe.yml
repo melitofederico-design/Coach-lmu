@@ -1,5 +1,6 @@
-# Builds the Windows executable of Coach LMU (PyInstaller) and runs the tests on Windows.
-# Offline at run time: the executable never needs a network connection.
+# Builds the Windows app of Coach LMU and its installer, after running the tests on Windows.
+# PyInstaller (programs) + Inno Setup (installer); see docs/adr/0008 and 0009.
+# Offline at run time: the app never needs a network connection.
 name: Windows exe
 
 on:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
@@ -30,28 +31,60 @@ jobs:
       - name: Tests (Windows)
         run: python -m pytest
 
-      - name: Build CoachLMU.exe
-        working-directory: packaging
-        run: pyinstaller -y --distpath ../dist --workpath ../build CoachLMU.spec
+      - name: Build CoachLMU.exe and CoachLMU-cli.exe
+        run: |
+          python packaging/make_icon.py
+          cd packaging
+          pyinstaller -y --distpath ../dist --workpath ../build CoachLMU.spec
 
-      - name: Smoke test of the executable
+      - name: Smoke test of the programs
         shell: pwsh
         run: |
           $env:COACH_LMU_DATA_DIR = "$env:RUNNER_TEMP\coachlmu-data"
-          dist\CoachLMU\CoachLMU.exe --version
+          dist\CoachLMU\CoachLMU-cli.exe --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dist\CoachLMU\CoachLMU.exe live --source synthetic --laps 3 --speed 40 --no-voice
+          dist\CoachLMU\CoachLMU-cli.exe live --source synthetic --laps 3 --speed 40 --no-voice
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dist\CoachLMU\CoachLMU.exe report 1
+          dist\CoachLMU\CoachLMU-cli.exe report 1
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process dist\CoachLMU\CoachLMU.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Get-Content "$env:COACH_LMU_DATA_DIR\selftest.txt"
 
-      - name: Add the user guide
+      - name: Build the installer (Inno Setup)
         shell: pwsh
         run: |
-          Copy-Item docs\USER_GUIDE.md, docs\SETUP.md dist\CoachLMU\
+          choco install innosetup -y --no-progress
+          $version = python -c "import coach_lmu; print(coach_lmu.__version__)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Install, run and uninstall silently
+        shell: pwsh
+        run: |
+          $env:COACH_LMU_DATA_DIR = "$env:RUNNER_TEMP\coachlmu-setup-data"
+          $setup = Get-ChildItem dist-installer\CoachLMU-Setup-*.exe | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\CoachLMU-installed"
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          & "$dir\CoachLMU-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process "$dir\CoachLMU.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Coach LMU\Coach LMU.lnk")) { Write-Error "shortcut missing"; exit 1 }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\CoachLMU.exe") { Write-Error "uninstall left the program"; exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CoachLMU-windows
+          name: CoachLMU-Setup
+          path: dist-installer/CoachLMU-Setup-*.exe
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoachLMU-portable
           path: dist/CoachLMU
           retention-days: 30

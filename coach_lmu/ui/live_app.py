@@ -101,6 +101,7 @@ class LiveController(QObject):
             self.overlay.apply_settings()
             self.overlay.setVisible(not s.audio_only)
         self.session.worker.coach.audio_only = s.audio_only
+        self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
         self.save_settings()
 
     def save_settings(self) -> None:

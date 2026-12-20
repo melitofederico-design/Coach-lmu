@@ -6,3 +6,5 @@ __pycache__/
 !tests/data/*.clmu
 build/
 dist/
+packaging/coach_lmu.ico
+dist-installer/

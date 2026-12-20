@@ -39,17 +39,19 @@ coach_lmu/
   coaching/  kinds.py, rules.py (regole e priorità), messages_it.py (testi), session_plan.py,
              live_rules.py (finestre per i messaggi in guida), live_coach.py (cosa dire e quando)
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
-  ui/        report.py (report HTML), overlay.py, audio.py, live_app.py
+  ui/        report.py (report HTML), overlay.py, audio.py, live_app.py, live_run.py,
+             main_window.py (finestra principale), theme.py (tema scuro, icona)
+  gui.py     avvio della finestra principale (CoachLMU.exe)
   live_pipeline.py (thread live e di analisi)  config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml
-packaging/   CoachLMU.spec, coach_lmu_main.py (eseguibile Windows, ADR-0008)
-.github/workflows/windows-exe.yml   test su Windows + build dell'exe
+packaging/   CoachLMU.spec, entry point, make_icon.py, installer.iss (ADR-0008, ADR-0009)
+.github/workflows/windows-exe.yml   test su Windows, build, installer, prova di installazione
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
 docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/
 ```
 
 ## CLI
-`coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | corners list|rename | diagnose | live`
+`coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | corners list|rename | diagnose | live | gui`
 
 `<sessione>` è il numero mostrato da `sessions` oppure il percorso di un file `.clmu` (viene registrato nel database se nuovo).
 (in sviluppo: `python -m coach_lmu …`; `sessions` elenca le sessioni nel database).

@@ -1,6 +1,8 @@
 # ADR-0008 — Eseguibile Windows con PyInstaller, costruito su GitHub Actions
 
-Stato: accettata (Fase 6; strumento e luogo della build scelti dall'utente)
+Stato: accettata (Fase 6; strumento e luogo della build scelti dall'utente). Aggiornata da ADR-0009: ora i programmi sono due (finestra principale + riga di comando) e c'è un installer.
+
+Aggiornamento: i programmi sono diventati due e c'è un installer, vedi ADR-0009.
 
 ## Contesto
 Il brief chiede un eseguibile Windows e di chiedere prima lo strumento di packaging. Lo sviluppo avviene su Linux, dove non si può costruire un eseguibile Windows.
