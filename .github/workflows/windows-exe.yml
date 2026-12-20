@@ -1,0 +1,57 @@
+# Builds the Windows executable of Coach LMU (PyInstaller) and runs the tests on Windows.
+# Offline at run time: the executable never needs a network connection.
+name: Windows exe
+
+on:
+  push:
+    branches: ["claude/amazing-pasteur-cjnx1v", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install "numpy>=2.0" "PySide6>=6.7" "pytest>=8" "pyinstaller>=6.10"
+
+      - name: Tests (Windows)
+        run: python -m pytest
+
+      - name: Build CoachLMU.exe
+        working-directory: packaging
+        run: pyinstaller -y --distpath ../dist --workpath ../build CoachLMU.spec
+
+      - name: Smoke test of the executable
+        shell: pwsh
+        run: |
+          $env:COACH_LMU_DATA_DIR = "$env:RUNNER_TEMP\coachlmu-data"
+          dist\CoachLMU\CoachLMU.exe --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dist\CoachLMU\CoachLMU.exe live --source synthetic --laps 3 --speed 40 --no-voice
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dist\CoachLMU\CoachLMU.exe report 1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Add the user guide
+        shell: pwsh
+        run: |
+          Copy-Item docs\USER_GUIDE.md, docs\SETUP.md dist\CoachLMU\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoachLMU-windows
+          path: dist/CoachLMU
+          retention-days: 30

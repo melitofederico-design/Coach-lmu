@@ -42,6 +42,8 @@ coach_lmu/
   ui/        report.py (report HTML), overlay.py, audio.py, live_app.py
   live_pipeline.py (thread live e di analisi)  config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml
+packaging/   CoachLMU.spec, coach_lmu_main.py (eseguibile Windows, ADR-0008)
+.github/workflows/windows-exe.yml   test su Windows + build dell'exe
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
 docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (F2), USER_GUIDE.md (F6), adr/
 ```

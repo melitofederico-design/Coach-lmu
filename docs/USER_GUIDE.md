@@ -14,9 +14,13 @@ Il riferimento è sempre il meglio che **tu** hai già fatto con quella auto, su
 ## Prima di iniziare
 1. In LMU tieni attiva l'opzione **Enable Plugins** (Impostazioni → Gameplay).
 2. Imposta la modalità video **finestra senza bordi**: in schermo intero esclusivo l'overlay non si vede (il segnale acustico invece funziona sempre).
-3. L'installazione e la prima prova di connessione sono descritte in [`SETUP.md`](SETUP.md).
+3. Installa Coach LMU in uno dei due modi:
+   - **Eseguibile (consigliato)**: su GitHub, nella scheda *Actions* del repository, apri l'ultima esecuzione riuscita di «Windows exe» e scarica l'artifact **CoachLMU-windows** (uno ZIP). Estrailo in una cartella, per esempio `C:\CoachLMU`. Il doppio clic su `CoachLMU.exe` avvia direttamente il coach live. Al primo avvio Windows può mostrare «PC protetto da Windows», perché l'eseguibile non è firmato: *Ulteriori informazioni → Esegui comunque*.
+   - **Python**: segui [`SETUP.md`](SETUP.md).
 
-Nei comandi qui sotto, `coach-lmu` sta per l'eseguibile di Coach LMU. Se usi la versione Python, scrivi al suo posto `.venv\Scripts\python.exe -m coach_lmu` dalla cartella del progetto.
+La prima prova di connessione (`diagnose`) è descritta in [`SETUP.md`](SETUP.md).
+
+Nei comandi qui sotto, `coach-lmu` sta per l'eseguibile: in PowerShell, dalla cartella dove l'hai estratto, scrivi `.\CoachLMU.exe` (per esempio `.\CoachLMU.exe report 3`). Se usi la versione Python, scrivi al suo posto `.venv\Scripts\python.exe -m coach_lmu` dalla cartella del progetto.
 
 ## Una sessione tipica
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
