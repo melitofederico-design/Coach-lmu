@@ -69,6 +69,20 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (track_id, number)
     );
     """,
+    # v3 (Phase 4): advice given per session, for positive reinforcement next time
+    """
+    CREATE TABLE advice_history (
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        key_id TEXT NOT NULL,
+        corner INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        baseline REAL NOT NULL,
+        direction INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (session_id, key_id, corner)
+    );
+    """,
 ]
 
 
@@ -192,6 +206,30 @@ class Database:
 
     def corner_tracks(self) -> list[str]:
         return [r[0] for r in self.conn.execute("SELECT DISTINCT track_id FROM corner_maps ORDER BY track_id")]
+
+    # -- advice history (positive reinforcement) -------------------------------
+    def save_advice(self, session_id: int, key_id: str, advice: list[dict]) -> None:
+        """Replace the advice stored for this session and key."""
+        with self.conn:
+            self.conn.execute("DELETE FROM advice_history WHERE session_id = ? AND key_id = ?", (session_id, key_id))
+            self.conn.executemany(
+                """INSERT INTO advice_history (session_id, key_id, corner, kind, metric, baseline, direction, text)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                [(session_id, key_id, a["corner"], a["kind"], a["metric"], a["baseline"], a["direction"],
+                  a.get("text", "")) for a in advice],
+            )
+
+    def previous_advice(self, key_id: str, before_session_id: int) -> list[dict]:
+        """Advice of the latest earlier session that has any for this key."""
+        row = self.conn.execute(
+            "SELECT MAX(session_id) FROM advice_history WHERE key_id = ? AND session_id < ?",
+            (key_id, before_session_id)).fetchone()
+        if row[0] is None:
+            return []
+        rows = self.conn.execute(
+            "SELECT * FROM advice_history WHERE key_id = ? AND session_id = ? ORDER BY corner",
+            (key_id, row[0])).fetchall()
+        return [{k: r[k] for k in ("corner", "kind", "metric", "baseline", "direction", "text")} for r in rows]
 
     def close(self) -> None:
         self.conn.close()

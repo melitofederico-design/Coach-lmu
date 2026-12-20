@@ -83,7 +83,7 @@ Contenuto:
 - velocità, delta, freno, gas e sterzo sovrapposti al riferimento, a un giro di confronto (il miglior giro valido della sessione che non è il riferimento) e, tratteggiato, al giro ideale;
 - le tabelle per curva e il dettaglio di ogni giro.
 
-È deterministico: niente data corrente, ordine e formati fissi. I consigli e gli esercizi arrivano con la Fase 4.
+È deterministico: niente data corrente, ordine e formati fissi. I consigli, il rinforzo e il piano con gli esercizi sono descritti in [COACHING.md](COACHING.md).
 
 ## Limiti noti
 - Validato solo su dati sintetici: la registrazione reale (Fase 2) è rimandata.

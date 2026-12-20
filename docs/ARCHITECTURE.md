@@ -21,9 +21,9 @@ TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (work
 - **LapBuilder** (`core/laps.py`): segmenta i giri, ricostruisce la lap distance a 100 Hz (ADR-0004) e ricampiona a 1 m; `core/lap_filter.py` marca out/in lap, box, invalidità, testacoda, giri incompleti.
 - **LiveTracker** (`core/live.py`): per ogni campione calcola delta live e prossima curva contro il riferimento corrente; O(1) per campione.
 - **LapAnalyzer** (`core/analysis.py` su `corners.py`, `metrics.py`, `reference.py`): curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile, stima di margine, confidenza. Definizioni esatte in [`ANALYSIS.md`](ANALYSIS.md).
-- **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione.
+- **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione. Definizioni in [`COACHING.md`](COACHING.md).
 - **UI** (`ui/`): overlay PySide6 trasparente/click-through, audio `QSoundEffect`, modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
-- **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, giri validi ricampionati per chiave di riferimento, mappa delle curve per pista).
+- **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, giri validi ricampionati per chiave di riferimento, mappa delle curve per pista, consigli dati per sessione).
 
 ## Struttura del repository
 ```
@@ -34,7 +34,8 @@ coach_lmu/
   core/      laps.py (giri, lap distance, ricampionamento), lap_filter.py, corners.py, metrics.py,
              reference.py (chiave, giro ideale, traiettoria, stima staccata, confidenza),
              analysis.py (orchestrazione), session_summary.py, live.py (F5)
-  coaching/  rules.py, priority.py, messages_it.py, session_plan.py
+  coaching/  kinds.py, rules.py (regole e priorità), messages_it.py (testi), session_plan.py,
+             live_rules.py (finestre per i messaggi in guida)
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
   ui/        report.py (report HTML), overlay.py, hud_widgets.py, audio.py (F5)
   config.py  cli.py  diagnose.py

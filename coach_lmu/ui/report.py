@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+from coach_lmu.coaching.session_plan import Coaching
 from coach_lmu.core.analysis import KeyAnalysis, LapResult, SessionAnalysis
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.core.reference import delta_trace
@@ -201,7 +202,7 @@ def laps_table(ka: KeyAnalysis) -> str:
             + "".join(rows) + "</table>")
 
 
-def corner_tables(ka: KeyAnalysis) -> str:
+def corner_tables(ka: KeyAnalysis, co: Coaching | None = None) -> str:
     a = ['<table><tr><th class="l">Curva</th><th>Staccata (m)</th><th>Pressione max</th><th>Dist. frenata (m)</th>'
          '<th>Durata (s)</th><th>Trail braking (m)</th><th>Inserimento (m)</th><th>Vmin (km/h)</th>'
          '<th>Apice (m)</th><th>Marcia min</th><th>Gas &gt;10% (m)</th><th>Gas pieno (m)</th>'
@@ -209,7 +210,7 @@ def corner_tables(ka: KeyAnalysis) -> str:
     b = ['<table><tr><th class="l">Curva</th><th>Tempo tratto rif. (s)</th><th>Tratto ideale (s)</th>'
          '<th>Perdita media vs rif.</th><th>vs ideale</th><th>σ staccata (m)</th><th>σ Vmin (km/h)</th>'
          '<th>Vmin migliore</th><th>Al centro curva vs rif. (m)</th><th>Confidenza</th>'
-         '<th class="l">Margine staccata <span class="est">(stima)</span></th></tr>']
+         '<th class="l">Margine staccata <span class="est">(stima)</span></th><th class="l">Consiglio</th></tr>']
     for s in ka.corner_summaries:
         r = s.ref
         name = f"{s.corner.number} · {_e(s.corner.name)}" if s.corner.name != f"Curva {s.corner.number}" \
@@ -231,7 +232,8 @@ def corner_tables(ka: KeyAnalysis) -> str:
         b.append(f'<tr><td class="l">{name}</td><td>{_f(r.segment_time, 3)}</td><td>{_f(s.ideal_segment_time, 3)}</td>'
                  f'<td>{_signed(s.loss_vs_ref)}</td><td>{_signed(s.loss_vs_ideal)}</td>'
                  f'<td>{_f(s.brake_point_std, 1)}</td><td>{_f(s.vmin_std, 1)}</td><td>{_f(s.vmin_best, 1)}</td>'
-                 f'<td>{inside}</td><td>{s.confidence:.2f}</td><td class="l">{est}</td></tr>')
+                 f'<td>{inside}</td><td>{s.confidence:.2f}</td><td class="l">{est}</td>'
+                 f'<td class="l">{_advice_cell(co, s.corner.number)}</td></tr>')
     a.append("</table>")
     b.append("</table>")
     return ('<h3>Frenata, ingresso e uscita (giro di riferimento)</h3><div class="scroll">' + "".join(a)
@@ -262,6 +264,44 @@ def lap_detail(ka: KeyAnalysis) -> str:
     return "".join(out)
 
 
+def _advice_cell(co: Coaching | None, number: int) -> str:
+    if co is None or not co.enough_laps:
+        return '<span class="muted">–</span>'
+    a = co.advice.get(number)
+    if a is None:
+        return '<span class="muted">nessuna correzione</span>'
+    return f'<span class="est">{_e(a.short)}</span>' if a.estimate else _e(a.short)
+
+
+def coaching_section(ka: KeyAnalysis, co: Coaching | None) -> str:
+    if co is None:
+        return ""
+    if not co.enough_laps:
+        return f'<div class="note">{_e(co.note)}</div>'
+    out = []
+    if co.reinforcements:
+        out.append("<h3>Cosa è migliorato</h3>")
+        out += [f'<div class="top good">★ {_e(r.text)}</div>' for r in co.reinforcements]
+    out.append(f"<h3>I {len(co.priorities)} consigli prioritari</h3>" if co.priorities else "")
+    for i, a in enumerate(co.priorities, start=1):
+        cls = ' class="est"' if a.estimate else ""
+        out.append(f'<div class="top"><b>{i}.</b> <span{cls}>{_e(a.text)}</span><br><span class="muted">perdi in media '
+                   f'{a.loss_s:+.3f} s a giro in questa curva · priorità {a.priority:.3f} '
+                   f'(tempo perso × costanza {a.consistency:.2f}) · confidenza {a.confidence:.2f}</span></div>')
+    if co.note:
+        out.append(f'<p class="muted">{_e(co.note)}</p>')
+    if co.plan:
+        out.append(f"<h3>Piano per la prossima sessione: le {len(co.plan)} curve dove perdi più tempo</h3><ol>")
+        by_no = {s.corner.number: s for s in ka.corner_summaries}
+        for item in co.plan:
+            s = by_no[item.corner]
+            out.append(f"<li><b>{_e(item.name)}</b> — perdi in media {_signed(s.loss_vs_ref)} a giro rispetto al "
+                       f"riferimento ({_signed(s.loss_vs_ideal)} rispetto al giro ideale).<br>"
+                       f"<b>Esercizio:</b> {_e(item.exercise)}</li>")
+        out.append("</ol>")
+    return "".join(out)
+
+
 def top_section(ka: KeyAnalysis) -> str:
     if not ka.enough_laps:
         return (f'<div class="note">Servono almeno 3 giri validi con questa auto, pista e condizioni per '
@@ -275,14 +315,13 @@ def top_section(ka: KeyAnalysis) -> str:
         out.append(f'<div class="top"><b>{rank}. {_e(s.corner.name)}</b> — perdi in media '
                    f'{_signed(s.loss_vs_ref)} rispetto al riferimento e {_signed(s.loss_vs_ideal)} rispetto al '
                    f'giro ideale · σ staccata {_f(s.brake_point_std, 1)} m · confidenza {s.confidence:.2f}</div>')
-    out.append('<p class="muted">I consigli e gli esercizi per la prossima sessione arrivano con la Fase 4.</p>')
     return "".join(out)
 
 
 # --------------------------------------------------------------------------- page
 
 
-def key_section(ka: KeyAnalysis, cfg: dict) -> str:
+def key_section(ka: KeyAnalysis, cfg: dict, co: Coaching | None = None) -> str:
     rcfg = cfg["report"]
     head = f"<h2>{_e(ka.key.as_text())}</h2>"
     if ka.reference is None:
@@ -303,7 +342,8 @@ def key_section(ka: KeyAnalysis, cfg: dict) -> str:
     if not ka.enough_laps:
         parts.append(f'<div class="note">Con meno di {cfg["reference"]["min_valid_laps"]} giri validi '
                      'le stime e le priorità non vengono mostrate: le metriche sono solo informative.</div>')
-    parts += ["<h3>Le curve dove perdi più tempo</h3>", top_section(ka),
+    parts += [coaching_section(ka, co) if co is not None and co.enough_laps
+              else "<h3>Le curve dove perdi più tempo</h3>" + top_section(ka),
               "<h3>Giri</h3>", laps_table(ka),
               "<h3>Mappa: dove guadagni e dove perdi</h3>", track_map(ka, rcfg["map_bin_m"]),
               "<h3>Telemetria sovrapposta al riferimento</h3>",
@@ -315,7 +355,7 @@ def key_section(ka: KeyAnalysis, cfg: dict) -> str:
               chart(ka, "brake", "Freno", "%", 100.0, rcfg["chart_step_m"], 0.0, 100.0),
               chart(ka, "throttle", "Gas", "%", 100.0, rcfg["chart_step_m"], 0.0, 100.0),
               chart(ka, "steering", "Sterzo", "%", 100.0, rcfg["chart_step_m"], -100.0, 100.0),
-              "<h2>Curve</h2>", corner_tables(ka), lap_detail(ka),
+              "<h2>Curve</h2>", corner_tables(ka, co), lap_detail(ka),
               f'<p class="muted">Larghezza utile stimata dall\'inviluppo dei tuoi giri validi: '
               f'{_f(float(np.nanmedian(ka.trajectory.usable_width)), 1)} m (mediana), '
               f'{_f(float(np.nanmax(ka.trajectory.usable_width)), 1)} m (massimo). È un limite inferiore: '
@@ -323,7 +363,7 @@ def key_section(ka: KeyAnalysis, cfg: dict) -> str:
     return "".join(parts)
 
 
-def render(analysis: SessionAnalysis, cfg: dict, title: str) -> str:
+def render(analysis: SessionAnalysis, cfg: dict, title: str, coachings: dict[str, Coaching] | None = None) -> str:
     body = [f"<h1>Coach LMU · {_e(title)}</h1>",
             f'<p class="muted">Telemetria a {analysis.rate_hz:.0f} Hz · {analysis.total_laps} giri registrati. '
             'Il riferimento è il tuo miglior giro valido; il giro ideale unisce i tuoi tratti migliori. '
@@ -331,7 +371,7 @@ def render(analysis: SessionAnalysis, cfg: dict, title: str) -> str:
     if not analysis.keys:
         body.append('<div class="note">La registrazione non contiene giri.</div>')
     for ka in analysis.keys:
-        body.append(key_section(ka, cfg))
+        body.append(key_section(ka, cfg, (coachings or {}).get(ka.key.as_id())))
     return ('<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">'
             f'<title>Coach LMU · {_e(title)}</title><style>{CSS}</style></head><body>'
             + "".join(body) + "</body></html>\n")

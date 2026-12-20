@@ -46,7 +46,7 @@ def test_trace_blob_round_trip():
 def test_analyze_cli_registers_and_prints(recording, capsys):
     assert main(["analyze", str(recording)]) == 0
     out = capsys.readouterr().out
-    assert "Sessione #1" in out and "[riferimento]" in out and "Dove perdi più tempo" in out
+    assert "Sessione #1" in out and "[riferimento]" in out and "le curve dove perdi più tempo" in out
     assert "out lap" in out and "in lap" in out
     db = Database(paths.database_path())
     assert len(db.sessions()) == 1
@@ -66,7 +66,7 @@ def test_report_lists_every_corner_and_is_self_contained(recording, tmp_path, ca
     page = out.read_text(encoding="utf-8")
     for n in range(1, 7):
         assert f"Curva {n}" in page
-    assert "Le curve dove perdi più tempo" in page and "stima" in page
+    assert "le 3 curve dove perdi più tempo" in page and "stima" in page and "Esercizio:" in page
     for header in ("Staccata (m)", "Pressione max", "Dist. frenata (m)", "Durata (s)", "Trail braking (m)",
                    "Inserimento (m)", "Vmin (km/h)", "Apice (m)", "Marcia min", "Gas &gt;10% (m)",
                    "Gas pieno (m)", "V uscita (km/h)", "Perdita media vs rif.", "vs ideale", "σ staccata (m)"):

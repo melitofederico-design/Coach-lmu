@@ -63,10 +63,20 @@ max_shift_m = 5.0
 min_shift_m = 1.0                # below this no braking estimate is shown
 
 [coaching]
-inconsistent_brake_std_m = 8.0
+inconsistent_brake_std_m = 8.0   # above this the advice is about consistency, not braking later
 reinforcement_min_improvement_m = 3.0
 reinforcement_min_improvement_kmh = 2.0
+reinforcement_min_improvement_pressure = 0.05
 session_plan_corners = 3
+min_loss_s = 0.02                # below this mean loss a corner gets no correction from the reference
+brake_min_diff_m = 2.0           # smaller differences from the reference are noise
+pressure_min_diff = 0.05         # brake peak, 0..1
+vmin_min_diff_kmh = 2.0
+throttle_min_diff_m = 3.0
+max_vmin_step_kmh = 5.0          # one change at a time: cap of each step
+max_throttle_step_m = 10.0
+message_gap_before_brake_m = 100.0   # live: no long message from here to the braking point ...
+message_gap_after_exit_m = 20.0      # ... until this far after full throttle
 
 [hud]
 reaction_time_s = 0.2

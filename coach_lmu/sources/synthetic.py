@@ -280,6 +280,8 @@ class SyntheticScenario:
     spin_after_corner: int = 4        # spin happens 120 m after this corner's apex
     invalid_from_corner: int = 3      # invalid lap: flag raised at this corner's apex
     session_change_after_lap: int | None = None
+    # deliberate driving differences: (lap index, corner index, brake earlier by m, Vmin change km/h)
+    corner_offsets: tuple[tuple[int, int, float, float], ...] = ()
     abrupt_end_after_s: float | None = None
     track_name: str = "Synthetic Ring"
     vehicle_name: str = "Synthetic GT3 #397"
@@ -337,8 +339,9 @@ class _LapModel:
         self.sc = scenario
         self.rng = rng
 
-    def plan(self, kind: LapKind, lap_number: int) -> tuple[list[_Constraint], LapTruth]:
+    def plan(self, kind: LapKind, lap_number: int, lap_index: int = -1) -> tuple[list[_Constraint], LapTruth]:
         sc, rng, L = self.sc, self.rng, self.track.length
+        offsets = {c: (b, v) for li, c, b, v in sc.corner_offsets if li == lap_index}
         truth = LapTruth(session_lap=lap_number, kind=kind)
         constraints: list[_Constraint] = []
         prev_apex = -math.inf
@@ -346,6 +349,9 @@ class _LapModel:
             brake = c.brake_dist + float(np.clip(rng.normal(0, sc.brake_sd_m), -3 * sc.brake_sd_m, 3 * sc.brake_sd_m))
             vmin_kmh = c.vmin_kmh + float(np.clip(rng.normal(0, sc.vmin_sd_kmh), -3 * sc.vmin_sd_kmh, 3 * sc.vmin_sd_kmh))
             peak = float(np.clip(c.brake_peak + rng.normal(0, 0.02), 0.3, 1.0))
+            extra_brake, extra_vmin = offsets.get(c.index, (0.0, 0.0))
+            brake += extra_brake
+            vmin_kmh += extra_vmin
             b = c.apex_s - brake
             if b <= prev_apex + 30.0:
                 raise ValueError(f"corner {c.name}: braking point overlaps previous corner")
@@ -517,7 +523,7 @@ class SyntheticSource(TelemetrySource):
         ended_abruptly = False
 
         for lap_index, kind in enumerate(sc.laps):
-            constraints, truth = model.plan(kind, lap_number)
+            constraints, truth = model.plan(kind, lap_number, lap_index)
             prof = model.profile(kind, constraints, truth, v_carry)
             v_of = lambda x: float(np.interp(x, track.s, prof.v))
             cur_s1 = cur_s2 = -1.0

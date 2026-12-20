@@ -1,6 +1,6 @@
 # Coach LMU
 
-Coach di guida per Le Mans Ultimate basato sulla tua telemetria (Windows). Stato: Fase 3 (analisi e report) completata sui dati sintetici; la prova live in pista (Fase 2) e la validazione sulla registrazione reale sono rimandate a quando potrai guidare. Istruzioni: [`docs/SETUP.md`](docs/SETUP.md).
+Coach di guida per Le Mans Ultimate basato sulla tua telemetria (Windows). Stato: Fasi 3 (analisi e report) e 4 (consigli del coach) completate sui dati sintetici; la prova live in pista (Fase 2) e la validazione sulla registrazione reale sono rimandate a quando potrai guidare. Istruzioni: [`docs/SETUP.md`](docs/SETUP.md).
 
 ## Sviluppo
 Richiede Python 3.12.
@@ -29,4 +29,4 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python numpy pytest
 .venv/bin/python -m coach_lmu report demo.clmu
 ```
 
-Documentazione: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/ANALYSIS.md`](docs/ANALYSIS.md), [`docs/TELEMETRY_FIELDS.md`](docs/TELEMETRY_FIELDS.md), [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md), [`docs/adr/`](docs/adr/).
+Documentazione: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/ANALYSIS.md`](docs/ANALYSIS.md), [`docs/COACHING.md`](docs/COACHING.md), [`docs/TELEMETRY_FIELDS.md`](docs/TELEMETRY_FIELDS.md), [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md), [`docs/adr/`](docs/adr/).

@@ -209,6 +209,7 @@ def _open_session(db: Database, ref: str) -> tuple[int, Path] | None:
 
 
 def _analyze_session(ref: str):
+    from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze, track_id
     config = load_config(paths.user_config_path())
     db = Database(paths.database_path())
@@ -224,11 +225,16 @@ def _analyze_session(ref: str):
             return None
         analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
                            stored_corners=db.corner_map)
+        coachings = {}
         for ka in analysis.keys:
-            db.save_traces(sid, ka.key.as_id(), [lap.trace for lap in ka.valid_laps])
+            key_id = ka.key.as_id()
+            db.save_traces(sid, key_id, [lap.trace for lap in ka.valid_laps])
             if ka.corners:
                 db.save_corner_map(track_id(ka.key), ka.corners)
-        return sid, analysis, config
+            co = coach(ka, config, db.previous_advice(key_id, sid))
+            db.save_advice(sid, key_id, co.history())
+            coachings[key_id] = co
+        return sid, analysis, config, coachings
     finally:
         db.close()
 
@@ -237,7 +243,7 @@ def cmd_analyze(args) -> int:
     res = _analyze_session(args.session)
     if res is None:
         return 1
-    sid, analysis, config = res
+    sid, analysis, config, coachings = res
     print(f"Sessione #{sid}: {analysis.total_laps} giri, telemetria a {analysis.rate_hz:.0f} Hz")
     for ka in analysis.keys:
         print(f"\n== {ka.key.as_text()}")
@@ -261,9 +267,18 @@ def cmd_analyze(args) -> int:
             bp = f"{r.brake_point:.0f} m" if r.brake_point is not None else "senza frenata"
             print(f"  {s.corner.name:<10} staccata {bp:>12} · Vmin {r.vmin_kmh:5.1f} km/h a {r.apex:.0f} m · "
                   f"perdita media {loss} · confidenza {s.confidence:.2f}{est}")
-        if ka.top_corners and ka.enough_laps:
-            names = {s.corner.number: s.corner.name for s in ka.corner_summaries}
-            print("  Dove perdi più tempo: " + ", ".join(names[n] for n in ka.top_corners))
+        co = coachings[ka.key.as_id()]
+        if not co.enough_laps or co.note:
+            print("  " + co.note)
+            continue
+        for r in co.reinforcements:
+            print(f"  ★ {r.text}")
+        print("  Consigli prioritari:")
+        for i, a in enumerate(co.priorities, start=1):
+            print(f"   {i}. {a.text}  (confidenza {a.confidence:.2f})")
+        print("  Piano per la prossima sessione (le curve dove perdi più tempo):")
+        for item in co.plan:
+            print(f"   - {item.name} (perdi {item.loss_s:.3f} s a giro). Esercizio: {item.exercise}")
     return 0
 
 
@@ -272,12 +287,12 @@ def cmd_report(args) -> int:
     res = _analyze_session(args.session)
     if res is None:
         return 1
-    sid, analysis, config = res
+    sid, analysis, config, coachings = res
     first = analysis.keys[0].key if analysis.keys else None
     title = f"sessione #{sid}" + (f" · {first.track} · {first.vehicle}" if first else "")
     paths.ensure_dirs()
     out = Path(args.out) if args.out else paths.reports_dir() / f"report-sessione-{sid}.html"
-    out.write_text(render(analysis, config, title), encoding="utf-8")
+    out.write_text(render(analysis, config, title, coachings), encoding="utf-8")
     print(f"Report salvato: {out}")
     return 0
 

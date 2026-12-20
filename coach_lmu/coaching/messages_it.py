@@ -1,0 +1,91 @@
+"""Italian texts of the coach. Every user-facing coaching sentence lives here.
+
+Rules (brief §4): one change per corner, a concrete action with a number.
+``long`` is for the report and for straights; ``short`` fits the HUD.
+"""
+
+from __future__ import annotations
+
+from coach_lmu.coaching.kinds import AdviceKind as K
+
+
+def advice_texts(kind: K, name: str, amount: float, target: float | None, current: float | None,
+                 estimate: bool = False) -> tuple[str, str]:
+    n = f"{amount:.0f}"
+    if kind is K.BRAKE_CONSISTENCY:
+        return (f"{name}: rendi costante la staccata. Oggi varia di ±{current:.0f} m: scegli un riferimento "
+                f"fisso a bordo pista e stacca sempre lì.",
+                f"{name}: staccata sempre nello stesso punto")
+    if kind is K.BRAKE_LATER:
+        if estimate:
+            return (f"{name}: stacca {n} m più tardi (stima: in questa curva hai già frenato più forte di così).",
+                    f"{name}: stacca {n} m dopo (stima)")
+        return (f"{name}: stacca {n} m più tardi, come nel tuo giro migliore.", f"{name}: stacca {n} m dopo")
+    if kind is K.BRAKE_EARLIER:
+        return (f"{name}: stacca {n} m prima: arrivi lungo e perdi tempo a centro curva.",
+                f"{name}: stacca {n} m prima")
+    if kind is K.BRAKE_PRESSURE:
+        return (f"{name}: frena più forte all'inizio, fino al {target * 100:.0f}% (oggi {current * 100:.0f}%).",
+                f"{name}: freno al {target * 100:.0f}%")
+    if kind is K.VMIN:
+        return (f"{name}: tieni {n} km/h in più a centro curva ({target:.0f} km/h).",
+                f"{name}: +{n} km/h a centro curva")
+    if kind is K.THROTTLE_ON:
+        return (f"{name}: torna sul gas {n} m prima.", f"{name}: gas {n} m prima")
+    if kind is K.FULL_THROTTLE:
+        return (f"{name}: arriva a gas pieno {n} m prima.", f"{name}: gas pieno {n} m prima")
+    raise ValueError(kind)
+
+
+def exercise_text(kind: K, name: str, amount: float, target: float | None, current: float | None,
+                  estimate: bool = False) -> str:
+    n = f"{amount:.0f}"
+    if kind is K.BRAKE_CONSISTENCY:
+        return (f"5 giri con lo stesso riferimento visivo per la staccata (cartello, "
+                f"cordolo, segno sull'asfalto), senza cercare il tempo. Obiettivo: variazione sotto ±8 m "
+                f"(oggi ±{current:.0f} m).")
+    if kind in (K.BRAKE_LATER, K.BRAKE_EARLIER):
+        verso = "più tardi" if kind is K.BRAKE_LATER else "prima"
+        extra = " È una stima: se arrivi lungo, torna indietro di 2 m." if estimate else ""
+        return (f"Per 3 giri stacca {n} m {verso} del solito, "
+                f"controllando che la velocità a centro curva non cali.{extra}")
+    if kind is K.BRAKE_PRESSURE:
+        return (f"5 giri con un attacco del freno deciso, arrivando al "
+                f"{target * 100:.0f}% nei primi metri, poi rilascia progressivamente verso l'apice.")
+    if kind is K.VMIN:
+        return (f"5 giri rilasciando il freno più dolcemente verso l'apice, "
+                f"per portare {target:.0f} km/h a centro curva (oggi {current:.0f}).")
+    if kind is K.THROTTLE_ON:
+        return (f"5 giri tornando sul gas {n} m prima, in modo progressivo; "
+                f"se la macchina allarga, riduci a metà.")
+    if kind is K.FULL_THROTTLE:
+        return (f"5 giri cercando il gas pieno {n} m prima, aprendo lo sterzo "
+                f"mentre acceleri.")
+    raise ValueError(kind)
+
+
+def reinforcement_text(kind: K, name: str, improvement: float) -> str:
+    v = f"{improvement:.0f}"
+    if kind is K.BRAKE_CONSISTENCY:
+        return f"{name}: ottimo, la staccata è più costante (±{v} m in meno della volta scorsa)."
+    if kind is K.BRAKE_LATER:
+        return f"{name}: bravo, ora stacchi {v} m più tardi della volta scorsa."
+    if kind is K.BRAKE_EARLIER:
+        return f"{name}: bravo, ora stacchi {v} m prima e non arrivi più lungo."
+    if kind is K.BRAKE_PRESSURE:
+        return f"{name}: bravo, il freno arriva più in alto (+{v} punti)."
+    if kind is K.VMIN:
+        return f"{name}: ottimo, porti {v} km/h in più a centro curva."
+    if kind is K.THROTTLE_ON:
+        return f"{name}: bravo, torni sul gas {v} m prima."
+    if kind is K.FULL_THROTTLE:
+        return f"{name}: bravo, arrivi a gas pieno {v} m prima."
+    raise ValueError(kind)
+
+
+NOT_ENOUGH_LAPS = ("Servono almeno {n} giri validi con questa auto, pista e condizioni per i consigli: "
+                   "ne hai {have}.")
+NO_ADVICE = "Nessuna correzione: in questa curva sei già vicino al tuo meglio."
+NO_CLEAR_CAUSE = ("Qui perdi tempo, ma staccata, freno, velocità minima e gas sono vicini al tuo giro migliore: "
+                  "guarda nel report il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
+NO_ADVICE_ANY = "Nessuna correzione: in tutte le curve sei già vicino al tuo meglio."
