@@ -18,12 +18,12 @@ TelemetrySource ──Q1──▶ LapBuilder ──Q2──▶ LapAnalyzer (work
 - **Code**: `AcquisitionThread` non si blocca mai. Le code limitate (HUD) perdono campioni se piene e li contano; gli eventi di stato non vengono mai persi. La coda del registratore è illimitata (senza perdite).
 - **TelemetrySource** (`sources/`): emette `Sample` (telemetria, ~100 Hz), `ScoringSample` (~5 Hz), `SessionInfo`, `SourceStatus`.
   - `LmuNativeSource` (Windows, ADR-0001/2/3), `ReplaySource` (file `.clmu`, tempo reale o massima velocità), `SyntheticSource` (pista e giri generati con curve, staccate, Vmin e rumore noti).
-- **LapBuilder** (`core/lap_builder.py`): ricostruisce lap distance a 100 Hz (ADR-0004), segmenta i giri, marca out/in lap, box, invalidità, cambio sessione.
+- **LapBuilder** (`core/laps.py`): segmenta i giri, ricostruisce la lap distance a 100 Hz (ADR-0004) e ricampiona a 1 m; `core/lap_filter.py` marca out/in lap, box, invalidità, testacoda, giri incompleti.
 - **LiveTracker** (`core/live.py`): per ogni campione calcola delta live e prossima curva contro il riferimento corrente; O(1) per campione.
-- **LapAnalyzer** (`core/`): ricampionamento a 1 m, esclusioni (non valido, box, testacoda, < 95% campioni), curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile.
+- **LapAnalyzer** (`core/analysis.py` su `corners.py`, `metrics.py`, `reference.py`): curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile, stima di margine, confidenza. Definizioni esatte in [`ANALYSIS.md`](ANALYSIS.md).
 - **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione.
-- **UI** (`ui/`): overlay PySide6 trasparente/click-through, audio `QSoundEffect`, modalità solo audio; report HTML autonomo.
-- **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, riferimenti, curve, metriche).
+- **UI** (`ui/`): overlay PySide6 trasparente/click-through, audio `QSoundEffect`, modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
+- **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, giri validi ricampionati per chiave di riferimento, mappa delle curve per pista).
 
 ## Struttura del repository
 ```
@@ -31,11 +31,12 @@ coach_lmu/
   sources/   base.py (TelemetrySource, tipi), runner.py (thread di acquisizione), lmu_layout.py (struct),
              lmu_reader.py (copie coerenti, indipendente dall'OS), win32_shm.py (solo Win32, sola lettura),
              lmu_native.py, replay.py, synthetic.py
-  core/      resample.py, lap_builder.py, lap_filter.py, corners.py, metrics.py,
-             reference.py, ideal_lap.py, trajectory.py, braking_margin.py, live.py
+  core/      laps.py (giri, lap distance, ricampionamento), lap_filter.py, corners.py, metrics.py,
+             reference.py (chiave, giro ideale, traiettoria, stima staccata, confidenza),
+             analysis.py (orchestrazione), session_summary.py, live.py (F5)
   coaching/  rules.py, priority.py, messages_it.py, session_plan.py
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
-  ui/        overlay.py, hud_widgets.py, audio.py, report_html.py
+  ui/        report.py (report HTML), overlay.py, hud_widgets.py, audio.py (F5)
   config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml
 tests/       unit + integrazione su SyntheticSource/ReplaySource, latenza, casi limite
@@ -43,7 +44,9 @@ docs/        ARCHITECTURE.md, TELEMETRY_FIELDS.md, OPEN_QUESTIONS.md, SETUP.md (
 ```
 
 ## CLI
-`coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | diagnose | live`
+`coach-lmu record | replay <file> | sessions | analyze <sessione> | report <sessione> | corners list|rename | diagnose | live`
+
+`<sessione>` è il numero mostrato da `sessions` oppure il percorso di un file `.clmu` (viene registrato nel database se nuovo).
 (in sviluppo: `python -m coach_lmu …`; `sessions` elenca le sessioni nel database).
 - `diagnose`: apre `LMU_Data` in sola lettura, stampa dimensione mappatura vs attesa, presenza degli eventi di frame, `gameVersion`, frequenze misurate di telemetria e scoring (orologio PC e orologio di gioco), ritentativi della lettura testimone, pista/auto/sessione/indici del giocatore, 10 campioni, controlli di plausibilità e le convenzioni degli assi (Q4). Salva il report in un file e, con `--dump`, una copia del buffer ripulita dai dati personali.
 - I test di `LmuNativeSource` e `diagnose` girano su qualsiasi OS: `tests/lmu_fake.py` scrive i campioni sintetici nello stesso layout binario di `LMU_Data`.

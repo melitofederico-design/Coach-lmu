@@ -178,6 +178,139 @@ def cmd_sessions(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- analysis
+
+
+def _open_session(db: Database, ref: str) -> tuple[int, Path] | None:
+    """A session is a database id (see `sessions`) or a .clmu path (added if new)."""
+    if ref.isdigit():
+        row = db.session(int(ref))
+        if row is None:
+            print(f"Sessione #{ref} non trovata (vedi `coach-lmu sessions`).", file=sys.stderr)
+            return None
+        return row["id"], Path(row["recording_path"])
+    path = Path(ref).resolve()
+    if not path.exists():
+        print(f"File non trovato: {path}", file=sys.stderr)
+        return None
+    row = db.session_by_path(path)
+    if row is not None:
+        return row["id"], path
+    try:
+        info, events = read_all(path)
+    except (OSError, RecordingError) as exc:
+        print(f"Impossibile leggere {path}: {exc}", file=sys.stderr)
+        return None
+    summary = summarize(events)
+    if not summary.sessions:
+        print(f"{path} non contiene una sessione.", file=sys.stderr)
+        return None
+    return db.add_session(path, summary, info.truncated), path
+
+
+def _analyze_session(ref: str):
+    from coach_lmu.core.analysis import analyze, track_id
+    config = load_config(paths.user_config_path())
+    db = Database(paths.database_path())
+    try:
+        opened = _open_session(db, ref)
+        if opened is None:
+            return None
+        sid, path = opened
+        try:
+            _, events = read_all(path)
+        except (OSError, RecordingError) as exc:
+            print(f"Impossibile leggere {path}: {exc}", file=sys.stderr)
+            return None
+        analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
+                           stored_corners=db.corner_map)
+        for ka in analysis.keys:
+            db.save_traces(sid, ka.key.as_id(), [lap.trace for lap in ka.valid_laps])
+            if ka.corners:
+                db.save_corner_map(track_id(ka.key), ka.corners)
+        return sid, analysis, config
+    finally:
+        db.close()
+
+
+def cmd_analyze(args) -> int:
+    res = _analyze_session(args.session)
+    if res is None:
+        return 1
+    sid, analysis, config = res
+    print(f"Sessione #{sid}: {analysis.total_laps} giri, telemetria a {analysis.rate_hz:.0f} Hz")
+    for ka in analysis.keys:
+        print(f"\n== {ka.key.as_text()}")
+        for lap in ka.laps:
+            state = "valido" if lap.valid else ", ".join(lap.status.reasons)
+            mark = "  [riferimento]" if lap.is_reference else ""
+            delta = f"{lap.delta_ref:+.3f}" if lap.delta_ref is not None and lap.raw.closed else "   –  "
+            print(f"  {lap.label:<12} {_fmt_time(lap.lap_time if lap.raw.closed else 0)}  {delta}  {state}{mark}")
+        if ka.reference is None:
+            print("  Nessun giro valido completo: niente analisi.")
+            continue
+        print(f"  Riferimento {_fmt_time(ka.reference.lap_time)} ({ka.reference_source})"
+              + (f" · ideale {_fmt_time(ka.ideal.time)}" if ka.ideal else ""))
+        if not ka.enough_laps:
+            print(f"  Servono almeno {config['reference']['min_valid_laps']} giri validi per stime e priorità "
+                  f"(ne hai {ka.n_valid_total}).")
+        for s in ka.corner_summaries:
+            r = s.ref
+            est = f" · stima: staccata fino a {s.estimate.shift_m:.0f} m più tardi" if s.estimate else ""
+            loss = f"{s.loss_vs_ref:+.3f} s" if s.loss_vs_ref is not None else "–"
+            bp = f"{r.brake_point:.0f} m" if r.brake_point is not None else "senza frenata"
+            print(f"  {s.corner.name:<10} staccata {bp:>12} · Vmin {r.vmin_kmh:5.1f} km/h a {r.apex:.0f} m · "
+                  f"perdita media {loss} · confidenza {s.confidence:.2f}{est}")
+        if ka.top_corners and ka.enough_laps:
+            names = {s.corner.number: s.corner.name for s in ka.corner_summaries}
+            print("  Dove perdi più tempo: " + ", ".join(names[n] for n in ka.top_corners))
+    return 0
+
+
+def cmd_report(args) -> int:
+    from coach_lmu.ui.report import render
+    res = _analyze_session(args.session)
+    if res is None:
+        return 1
+    sid, analysis, config = res
+    first = analysis.keys[0].key if analysis.keys else None
+    title = f"sessione #{sid}" + (f" · {first.track} · {first.vehicle}" if first else "")
+    paths.ensure_dirs()
+    out = Path(args.out) if args.out else paths.reports_dir() / f"report-sessione-{sid}.html"
+    out.write_text(render(analysis, config, title), encoding="utf-8")
+    print(f"Report salvato: {out}")
+    return 0
+
+
+def cmd_corners(args) -> int:
+    from coach_lmu.core.analysis import track_id
+    db = Database(paths.database_path())
+    try:
+        if args.action == "rename":
+            row = db.session(int(args.session)) if args.session.isdigit() else None
+            if row is None:
+                print("Indica il numero della sessione (vedi `coach-lmu sessions`).", file=sys.stderr)
+                return 1
+            tid = f"{row['track_name']}|{int(round(row['track_length']))}"
+            if not db.rename_corner(tid, args.number, args.name):
+                print(f"Curva {args.number} non trovata per {row['track_name']}: lancia prima `analyze`.",
+                      file=sys.stderr)
+                return 1
+            print(f"Curva {args.number} di {row['track_name']} ora si chiama «{args.name}».")
+            return 0
+        tracks = db.corner_tracks()
+        if not tracks:
+            print("Nessuna mappa delle curve: lancia `analyze` su una sessione.")
+        for tid in tracks:
+            name, length = tid.rsplit("|", 1)
+            print(f"{name} ({length} m)")
+            for c in db.corner_map(tid):
+                print(f"  {c.number:>3}  {c.name:<24} apice a {c.apex_d:.0f} m")
+        return 0
+    finally:
+        db.close()
+
+
 def _not_yet(phase: int, what: str):
     def run(args) -> int:
         print(f"'{what}' non è ancora disponibile: arriva in Fase {phase}.", file=sys.stderr)
@@ -207,11 +340,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_sessions)
 
     a = sub.add_parser("analyze", help="analizza una sessione")
-    a.add_argument("session")
-    a.set_defaults(func=_not_yet(3, "analyze"))
+    a.add_argument("session", help="numero della sessione (vedi `sessions`) o file .clmu")
+    a.set_defaults(func=cmd_analyze)
     rep = sub.add_parser("report", help="report HTML di una sessione")
-    rep.add_argument("session")
-    rep.set_defaults(func=_not_yet(3, "report"))
+    rep.add_argument("session", help="numero della sessione (vedi `sessions`) o file .clmu")
+    rep.add_argument("--out", help="file .html di destinazione")
+    rep.set_defaults(func=cmd_report)
+    cs = sub.add_parser("corners", help="elenca o rinomina le curve")
+    csub = cs.add_subparsers(dest="action", required=True)
+    csub.add_parser("list", help="elenca le curve di ogni pista").set_defaults(func=cmd_corners)
+    rn = csub.add_parser("rename", help="rinomina una curva")
+    rn.add_argument("session", help="numero di una sessione su quella pista")
+    rn.add_argument("number", type=int, help="numero della curva")
+    rn.add_argument("name", help="nuovo nome")
+    rn.set_defaults(func=cmd_corners)
     d = sub.add_parser("diagnose", help="verifica la connessione a LMU (Windows, gioco aperto)")
     d.add_argument("--seconds", type=float, default=10.0, help="durata del campionamento")
     d.add_argument("--dump", action="store_true",

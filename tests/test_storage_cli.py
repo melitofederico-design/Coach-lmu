@@ -51,7 +51,7 @@ def test_cli_record_replay_sessions(tmp_path, capsys):
     assert "#1" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("cmd", [["analyze", "1"], ["report", "1"], ["live"]])
+@pytest.mark.parametrize("cmd", [["live"]])
 def test_later_phase_commands_say_so(cmd, capsys):
     assert main(cmd) == 2
     assert "Fase" in capsys.readouterr().err

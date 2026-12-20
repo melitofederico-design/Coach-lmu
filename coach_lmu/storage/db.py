@@ -1,11 +1,19 @@
-"""SQLite database: sessions and laps (Phase 1). Later phases add tables via migrations."""
+"""SQLite database: sessions, laps, valid-lap traces per reference key, corner maps."""
 
 from __future__ import annotations
 
+import io
 import sqlite3
 from pathlib import Path
 
+import numpy as np
+
+from coach_lmu.core.corners import CornerDef
+from coach_lmu.core.laps import LapTrace
 from coach_lmu.core.session_summary import SessionSummary
+
+TRACE_CHANNELS = ("d", "t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
+                  "x", "y", "z", "yaw_rate")
 
 MIGRATIONS: list[str] = [
     # v1
@@ -37,7 +45,45 @@ MIGRATIONS: list[str] = [
         UNIQUE (session_id, game_session, lap_number)
     );
     """,
+    # v2 (Phase 3): resampled valid laps per reference key, corner maps per track
+    """
+    CREATE TABLE lap_traces (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        key_id TEXT NOT NULL,
+        game_session INTEGER NOT NULL,
+        lap_number INTEGER NOT NULL,
+        lap_time REAL NOT NULL,
+        data BLOB NOT NULL,
+        UNIQUE (session_id, game_session, lap_number)
+    );
+    CREATE INDEX lap_traces_key ON lap_traces (key_id, session_id);
+    CREATE TABLE corner_maps (
+        track_id TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        apex_d REAL NOT NULL,
+        start_d REAL NOT NULL,
+        end_d REAL NOT NULL,
+        direction INTEGER NOT NULL,
+        PRIMARY KEY (track_id, number)
+    );
+    """,
 ]
+
+
+def trace_to_blob(trace: LapTrace) -> bytes:
+    buf = io.BytesIO()
+    arrays = {name: getattr(trace, name).astype(np.float64 if name in ("d", "t") else np.float32)
+              for name in TRACE_CHANNELS}
+    np.savez_compressed(buf, **arrays)
+    return buf.getvalue()
+
+
+def blob_to_trace(blob: bytes, lap_time: float, label: str, meta: dict) -> LapTrace:
+    with np.load(io.BytesIO(blob)) as data:
+        arrays = {name: data[name].astype(np.float64) for name in TRACE_CHANNELS}
+    return LapTrace(**arrays, lap_time=lap_time, label=label, meta=meta)
 
 
 class Database:
@@ -93,6 +139,59 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM laps WHERE session_id = ? ORDER BY game_session, lap_number", (session_id,)
         ).fetchall()
+
+    def session_by_path(self, recording_path: Path) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM sessions WHERE recording_path = ?",
+                                 (str(recording_path),)).fetchone()
+
+    # -- lap traces (reference / ideal across sessions) ----------------------
+    def save_traces(self, session_id: int, key_id: str, traces: list[LapTrace]) -> None:
+        with self.conn:
+            self.conn.executemany(
+                """INSERT OR REPLACE INTO lap_traces (session_id, key_id, game_session, lap_number,
+                   lap_time, data) VALUES (?,?,?,?,?,?)""",
+                [(session_id, key_id, tr.meta["game_session"], tr.meta["lap_number"], tr.lap_time,
+                  trace_to_blob(tr)) for tr in traces],
+            )
+
+    def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
+        """Valid laps of this key recorded in earlier sessions (deterministic order)."""
+        rows = self.conn.execute(
+            """SELECT * FROM lap_traces WHERE key_id = ? AND session_id < ?
+               ORDER BY session_id, game_session, lap_number""", (key_id, before_session_id)).fetchall()
+        return [blob_to_trace(r["data"], r["lap_time"],
+                              f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
+                              {"session_id": r["session_id"], "game_session": r["game_session"],
+                               "lap_number": r["lap_number"]}) for r in rows]
+
+    def trace_keys(self, before_session_id: int) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT key_id FROM lap_traces WHERE session_id < ? ORDER BY key_id", (before_session_id,))]
+
+    # -- corner maps (stable numbering, user names) ---------------------------
+    def corner_map(self, track_id: str) -> list[CornerDef]:
+        rows = self.conn.execute("SELECT * FROM corner_maps WHERE track_id = ? ORDER BY apex_d",
+                                 (track_id,)).fetchall()
+        return [CornerDef(r["number"], r["name"], r["apex_d"], r["start_d"], r["end_d"], r["direction"])
+                for r in rows]
+
+    def save_corner_map(self, track_id: str, corners: list[CornerDef]) -> None:
+        """Add corners not yet in the map; existing entries (and names) are kept."""
+        with self.conn:
+            self.conn.executemany(
+                """INSERT OR IGNORE INTO corner_maps (track_id, number, name, apex_d, start_d, end_d,
+                   direction) VALUES (?,?,?,?,?,?,?)""",
+                [(track_id, c.number, c.name, c.apex_d, c.start_d, c.end_d, c.direction) for c in corners],
+            )
+
+    def rename_corner(self, track_id: str, number: int, name: str) -> bool:
+        with self.conn:
+            cur = self.conn.execute("UPDATE corner_maps SET name = ? WHERE track_id = ? AND number = ?",
+                                    (name, track_id, number))
+        return cur.rowcount > 0
+
+    def corner_tracks(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT DISTINCT track_id FROM corner_maps ORDER BY track_id")]
 
     def close(self) -> None:
         self.conn.close()

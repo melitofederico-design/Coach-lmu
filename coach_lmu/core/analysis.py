@@ -1,0 +1,254 @@
+"""Session analysis: laps -> reference -> corners -> metrics -> ideal -> trajectory. Pure.
+
+Inputs are the recorded events plus, optionally, valid laps of earlier
+sessions (``prior``, already resampled, per reference key) and stored corner
+maps (per track). Nothing here touches files, the database or Qt.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Callable, Iterable
+
+import numpy as np
+
+from coach_lmu.core import lap_filter
+from coach_lmu.core.corners import CornerDef, detect_corners, match_corners
+from coach_lmu.core.lap_filter import LapStatus
+from coach_lmu.core.laps import LapTrace, RawLap, rebuild_distance, resample, split_laps
+from coach_lmu.core.metrics import CornerMetrics, lap_metrics, std_or_none
+from coach_lmu.core.reference import (
+    BrakingEstimate,
+    IdealLap,
+    RefKey,
+    Trajectory,
+    braking_estimate,
+    conditions_of,
+    confidence,
+    corner_bounds,
+    ideal_lap,
+    inside_offset,
+    trajectory,
+)
+from coach_lmu.sources.base import Event
+
+
+@dataclass
+class LapResult:
+    raw: RawLap
+    status: LapStatus
+    key: RefKey
+    trace: LapTrace | None = None
+    metrics: list[CornerMetrics] = field(default_factory=list)
+    delta_ref: float | None = None          # lap time - reference lap time
+    is_reference: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"S{self.raw.game_session} giro {self.raw.lap_number}"
+
+    @property
+    def lap_time(self) -> float:
+        return self.trace.lap_time if self.trace is not None else self.raw.lap_time
+
+    @property
+    def valid(self) -> bool:
+        return self.status.valid
+
+
+@dataclass
+class CornerSummary:
+    corner: CornerDef
+    ref: CornerMetrics
+    n_laps: int
+    brake_point_mean: float | None
+    brake_point_std: float | None          # last N valid laps
+    vmin_mean: float | None
+    vmin_std: float | None
+    vmin_best: float | None
+    loss_vs_ref: float | None              # mean segment time lost vs reference (s)
+    loss_vs_ideal: float | None
+    ideal_segment_time: float | None
+    inside_at_apex: float | None           # mean offset towards the inside at the apex (m)
+    confidence: float
+    estimate: BrakingEstimate | None
+
+
+@dataclass
+class KeyAnalysis:
+    key: RefKey
+    laps: list[LapResult]                  # this session, all laps with this key
+    reference: LapTrace | None
+    reference_source: str                  # "questa sessione" / "sessione #N"
+    corners: list[CornerDef]
+    ideal: IdealLap | None
+    ideal_labels: list[str]
+    corner_summaries: list[CornerSummary]
+    trajectory: Trajectory | None
+    n_valid_session: int
+    n_valid_total: int
+    enough_laps: bool                      # >= min_valid_laps: advice and estimates allowed
+    top_corners: list[int]                 # corner numbers, most time lost first
+    comparison: LapResult | None           # best valid session lap that is not the reference
+    prior_used: int
+
+    @property
+    def valid_laps(self) -> list[LapResult]:
+        return [lap for lap in self.laps if lap.valid and lap.trace is not None]
+
+
+@dataclass
+class SessionAnalysis:
+    keys: list[KeyAnalysis]
+    rate_hz: float
+    total_laps: int
+
+    def by_key(self, key: RefKey) -> KeyAnalysis | None:
+        return next((k for k in self.keys if k.key == key), None)
+
+
+def key_of(raw: RawLap, cfg: dict) -> RefKey:
+    info = raw.info
+    return RefKey(
+        vehicle=info.vehicle_model or info.vehicle_name,
+        track=info.track_name,
+        track_length_m=int(round(raw.track_length)),
+        conditions=conditions_of(raw.raining, raw.wetness, cfg["conditions"]),
+        compound=info.front_compound,
+    )
+
+
+def track_id(key: RefKey) -> str:
+    return f"{key.track}|{key.track_length_m}"
+
+
+def _common(traces: list[LapTrace]) -> list[LapTrace]:
+    n = min(len(tr.d) for tr in traces)
+    if all(len(tr.d) == n for tr in traces):
+        return traces
+    out = []
+    for tr in traces:
+        kw = {name: getattr(tr, name)[:n] for name in ("d", "t", "speed", "throttle", "brake", "clutch",
+                                                       "steering", "gear", "rpm", "x", "y", "z", "yaw_rate")}
+        out.append(replace(tr, **kw))
+    return out
+
+
+PriorSource = dict[str, list[LapTrace]] | Callable[[str], list[LapTrace]] | None
+CornerSource = dict[str, list[CornerDef]] | Callable[[str], list[CornerDef]] | None
+
+
+def _lookup(source, key: str) -> list:
+    if source is None:
+        return []
+    return source(key) if callable(source) else source.get(key, [])
+
+
+def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
+            stored_corners: CornerSource = None) -> SessionAnalysis:
+    """``prior``: valid laps of earlier sessions per ``RefKey.as_id()``;
+    ``stored_corners``: corner map per ``track_id`` (dicts or lookup functions)."""
+    raws = split_laps(events)
+    rate = lap_filter.telemetry_rate(raws)
+    step = cfg["resample"]["step_m"]
+    results: list[LapResult] = []
+    for raw in raws:
+        raw.distance = rebuild_distance(raw)
+        status = lap_filter.classify(raw, cfg["lap_filter"], rate)
+        res = LapResult(raw, status, key_of(raw, cfg))
+        if raw.closed:
+            res.trace = resample(raw, step)
+        results.append(res)
+
+    keys: list[RefKey] = []
+    for r in results:
+        if r.key not in keys:
+            keys.append(r.key)
+    out = [_analyze_key(k, [r for r in results if r.key == k], cfg, _lookup(prior, k.as_id()),
+                        _lookup(stored_corners, track_id(k))) for k in keys]
+    return SessionAnalysis(out, rate, len(results))
+
+
+def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapTrace],
+                 stored: list[CornerDef]) -> KeyAnalysis:
+    valid = [lap for lap in laps if lap.valid and lap.trace is not None]
+    candidates = [lap.trace for lap in valid] + list(prior)
+    empty = KeyAnalysis(key, laps, None, "", [], None, [], [], None, len(valid), len(candidates),
+                        False, [], None, len(prior))
+    if not candidates:
+        return empty
+    candidates = _common(candidates)
+    for lap, tr in zip(valid, candidates):
+        lap.trace = tr
+    prior = candidates[len(valid):]
+    best_i = int(np.argmin([tr.lap_time for tr in candidates]))
+    ref = candidates[best_i]
+    ref_source = "questa sessione" if best_i < len(valid) else ref.label
+    if best_i < len(valid):
+        valid[best_i].is_reference = True
+    mcfg, ccfg = cfg["metrics"], cfg["corners"]
+    corners = detect_corners(ref, ccfg)
+    corners = match_corners(corners, stored, ccfg["renumber_match_tolerance_m"], ref)
+
+    # metrics for every lap that can be resampled (invalid laps too: shown, never used as reference)
+    n_ref = len(ref.d)
+    for lap in laps:
+        if lap.trace is not None and len(lap.trace.d) >= n_ref:
+            lap.trace = _common([lap.trace, ref])[0] if len(lap.trace.d) != n_ref else lap.trace
+            lap.metrics = lap_metrics(lap.trace, corners, mcfg, ccfg["smoothing_m"])
+            lap.delta_ref = lap.trace.lap_time - ref.lap_time
+    ref_metrics = lap_metrics(ref, corners, mcfg, ccfg["smoothing_m"])
+    prior_metrics = [lap_metrics(tr, corners, mcfg, ccfg["smoothing_m"]) for tr in prior]
+
+    bounds = corner_bounds(corners, ref)
+    ideal = ideal_lap(candidates, bounds, cfg["reference"]["ideal_junction_max_dv_kmh"])
+    ideal_labels = [candidates[p.lap].label for p in ideal.pieces] if ideal else []
+
+    # track width envelope: valid laps only (pit lane and track-limit laps would widen it)
+    traj = trajectory(candidates, ref)
+    offsets_by_lap = {id(lap): off for lap, off in zip(valid, traj.offsets)}
+
+    n_valid_total = len(candidates)
+    enough = n_valid_total >= cfg["reference"]["min_valid_laps"]
+    last_n = mcfg["consistency_last_n_laps"]
+    session_valid = [lap for lap in valid if lap.metrics]
+    compare = [lap for lap in session_valid if not lap.is_reference]
+    summaries = []
+    for ci, c in enumerate(corners):
+        recent = [lap.metrics[ci] for lap in session_valid[-last_n:]]
+        all_m = [lap.metrics[ci] for lap in session_valid] + [pm[ci] for pm in prior_metrics] + [ref_metrics[ci]]
+        b_std = std_or_none([m.brake_point for m in recent])
+        ideal_seg = None
+        if ideal is not None:
+            ideal_seg = float(np.interp(c.seg_end, ref.d, ideal.t) - np.interp(c.seg_start, ref.d, ideal.t))
+        for lap in laps:
+            if lap.metrics:
+                m = lap.metrics[ci]
+                m.delta_ref = m.segment_time - ref_metrics[ci].segment_time
+                m.delta_ideal = m.segment_time - ideal_seg if ideal_seg is not None else None
+        losses = [lap.metrics[ci].delta_ref for lap in compare]
+        losses_i = [lap.metrics[ci].delta_ideal for lap in compare if lap.metrics[ci].delta_ideal is not None]
+        apex_i = int(np.clip(np.searchsorted(ref.d, c.apex_d), 0, n_ref - 1))
+        inside = [inside_offset(float(offsets_by_lap[id(lap)][apex_i]), c) for lap in session_valid
+                  if id(lap) in offsets_by_lap]
+        vmins = [m.vmin_kmh for m in all_m if m.vmin_kmh is not None]
+        summaries.append(CornerSummary(
+            corner=c, ref=ref_metrics[ci], n_laps=len(session_valid),
+            brake_point_mean=_mean([m.brake_point for m in recent]), brake_point_std=b_std,
+            vmin_mean=_mean([m.vmin_kmh for m in recent]), vmin_std=std_or_none([m.vmin_kmh for m in recent]),
+            vmin_best=max(vmins) if vmins else None,
+            loss_vs_ref=_mean(losses), loss_vs_ideal=_mean(losses_i), ideal_segment_time=ideal_seg,
+            inside_at_apex=_mean(inside),
+            confidence=confidence(n_valid_total, b_std, cfg["reference"], cfg["coaching"]["inconsistent_brake_std_m"]),
+            estimate=braking_estimate(c.number, ref_metrics[ci], all_m, cfg["braking_margin"]) if enough else None,
+        ))
+    ranked = sorted((s for s in summaries if s.loss_vs_ref is not None), key=lambda s: -s.loss_vs_ref)
+    top = [s.corner.number for s in ranked[: cfg["report"]["top_corners"]]]
+    comparison = min(compare, key=lambda lap: lap.trace.lap_time) if compare else None
+    return KeyAnalysis(key, laps, ref, ref_source, corners, ideal, ideal_labels, summaries, traj,
+                       len(valid), n_valid_total, enough, top, comparison, len(prior))
+
+
+def _mean(values: list[float | None]) -> float | None:
+    vals = [v for v in values if v is not None]
+    return float(np.mean(vals)) if vals else None

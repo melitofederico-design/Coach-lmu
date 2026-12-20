@@ -17,3 +17,9 @@ Tabelle `sessions`, `laps` (tempi, settori, validità, motivo esclusione), `refe
 
 ## Dati solo locali
 Nessuna connessione di rete salvo la REST opzionale su host locale.
+
+## Aggiornamento (Fase 3)
+- **Auto**: uso `vehicle_model` (`mVehicleModel`), e `vehicle_name` solo se vuoto. `mVehicleName` in rFactor 2 è il nome dell'iscrizione (numero, livrea): due livree della stessa auto avrebbero riferimenti separati. Da confermare con `diagnose` (Q2).
+- **Lunghezza**: arrotondata al metro, non a 10 m. `mLapDist`/lunghezza pista sono una costante del layout, quindi il metro basta a distinguerlo; l'arrotondamento a 10 m non elimina il problema dei valori al confine. Se due giri della stessa chiave hanno griglie di lunghezza diversa di un punto, l'analisi le taglia alla più corta.
+- **Condizioni**: `asciutto` / `bagnato` per giro (media di `mAvgPathWetness` e `mRaining` dello scoring del giro), soglie in `[conditions]`.
+- **Tabelle realizzate**: `lap_traces` (giri validi ricampionati a 1 m, BLOB `npz` compresso, float64 per distanza e tempo, float32 per gli altri canali; misurato ~122 KB a giro su una pista di 3,8 km) e `corner_maps` (pista + lunghezza → numero, nome, apice). Riferimento, giro ideale e metriche **non** si salvano: si ricalcolano dai giri salvati, così cambiare una soglia in config non lascia dati vecchi. Per l'analisi della sessione N si usano solo i giri delle sessioni con numero < N: rianalizzare la stessa sessione dà sempre lo stesso report.

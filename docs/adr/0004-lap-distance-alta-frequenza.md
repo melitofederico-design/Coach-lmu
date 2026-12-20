@@ -12,3 +12,9 @@ Stato: accettata (Fase 0)
 
 ## Conseguenze
 `ReplaySource` riproduce entrambi gli stream con i loro tempi; il core non dipende dalla frequenza di scoring.
+
+## Aggiornamento (Fase 3)
+- In analisi uso per **ogni** giro la stessa calibrazione: lunghezza del percorso di `mPos` mappata a tratti lineari sugli ancoraggi di scoring dello stesso giro (`core/laps.py::rebuild_distance`). Così la distanza è la coordinata di pista del gioco ad ogni aggiornamento di scoring e segue il percorso guidato in mezzo; ogni giro è indipendente dal riferimento (che può cambiare).
+- La proiezione sulla linea del riferimento la uso solo per lo **scostamento laterale** (traiettoria), non per la distanza.
+- Ancoraggi scartati: fuori dal giro, oppure incoerenti con la posizione (|d/L − s/S| ≥ 0,2, es. una riga di scoring vecchia a cavallo del traguardo). Senza ancoraggi la lunghezza del percorso è scalata sulla lunghezza della pista.
+- Verifica: sui dati sintetici (scoring a 5 Hz, traiettoria fino a ±5 m dalla mezzeria) la staccata ricavata cade entro 1,2 m da quella vera (tolleranza QA ±5 m). Da confermare sulla registrazione reale.

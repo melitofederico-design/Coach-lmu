@@ -23,7 +23,9 @@ step_m = 1.0
 min_sample_fraction = 0.95       # of expected samples
 spin_speed_drop_kmh = 60.0       # speed loss ...
 spin_speed_drop_window_s = 1.0   # ... within this window
-spin_yaw_rate_rad_s = 1.5        # |yaw rate| above this counts as a spin
+spin_yaw_rate_rad_s = 1.5        # |yaw rate| above this counts as a spin ...
+spin_yaw_min_duration_s = 0.05   # ... if sustained this long
+spin_max_brake = 0.5             # speed collapse while the brake never exceeded this = incident
 
 [conditions]
 wet_path_wetness = 0.1           # mAvgPathWetness above this -> "wet"
@@ -34,6 +36,10 @@ merge_distance_m = 50.0
 min_curvature_1_m = 0.004
 speed_min_prominence_kmh = 8.0
 renumber_match_tolerance_m = 60.0
+min_heading_change_deg = 15.0    # a curvature region must turn at least this much
+smoothing_m = 15.0               # position smoothing before computing curvature
+apex_search_margin_m = 30.0      # speed minimum searched this far around a curvature region
+prominence_window_m = 300.0      # window for speed-minimum prominence
 
 [metrics]
 brake_on_threshold = 0.05
@@ -43,13 +49,18 @@ throttle_on_min_duration_s = 0.100
 throttle_full_threshold = 0.98
 exit_speed_distance_m = 100.0
 consistency_last_n_laps = 5
+turn_in_curvature_fraction = 0.3 # turn-in = path curvature reaches this fraction of the corner peak
+decel_window_m = 5.0             # half-window for the deceleration estimate
+apex_window_m = 50.0             # min gear / turn-in searched this far around the apex
 
 [reference]
 min_valid_laps = 3
 ideal_junction_max_dv_kmh = 3.0
+confidence_full_laps = 6         # laps-factor of the confidence index reaches 1 here
 
 [braking_margin]
 max_shift_m = 5.0
+min_shift_m = 1.0                # below this no braking estimate is shown
 
 [coaching]
 inconsistent_brake_std_m = 8.0
@@ -64,6 +75,11 @@ opacity = 0.85
 scale = 1.0
 audio_only = false
 max_latency_ms = 50.0
+
+[report]
+map_bin_m = 10.0                 # track-map colour resolution
+chart_step_m = 2.0               # chart polyline resolution
+top_corners = 3
 
 [synthetic]
 seed = 397
