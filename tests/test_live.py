@@ -492,3 +492,15 @@ def test_closing_the_panel_ends_the_session(tmp_path):
         time.sleep(0.01)
     sess.join(5)
     assert ended and not sess.acq.is_alive()
+
+
+def test_cli_output_survives_a_legacy_windows_code_page():
+    """Regression (CI on Windows): print('...→...') crashed with UnicodeEncodeError on cp1252 pipes."""
+    import subprocess
+    import sys
+    code = ("from coach_lmu.cli import main; import sys; "
+            "sys.stdout.reconfigure(encoding='cp1252', errors='strict'); "
+            "sys.exit(main(['sessions']) or print('Latenza campione\u2192HUD \u2605 \u00b7'))")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60)
+    assert r.returncode == 0, r.stderr.decode(errors="replace")
+    assert "Latenza campione".encode() in r.stdout

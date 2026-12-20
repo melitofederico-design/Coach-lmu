@@ -459,6 +459,17 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _utf8_streams() -> None:
+    """Windows consoles and pipes often use a legacy code page (cp1252/cp850) that cannot print
+    the arrows, stars and dots of the Italian output: never crash on a character, replace it."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_streams()
     args = build_parser().parse_args(argv)
     return args.func(args)
