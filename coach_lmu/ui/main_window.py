@@ -1,4 +1,8 @@
-"""Main window of the desktop app: start the live coach, sessions and reports, diagnosis, settings."""
+"""Main window of the desktop app: sidebar plus the pages home, analysis, sessions and settings.
+
+The window stays open while the coach runs (the home page shows the live
+state). Analyses run on a worker thread, one at a time.
+"""
 
 from __future__ import annotations
 
@@ -8,152 +12,176 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
-                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QPushButton, QSlider, QTableWidget, QTableWidgetItem,
-                               QVBoxLayout, QWidget)
+from PySide6.QtGui import QDesktopServices, QFont, QPixmap
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+                               QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from coach_lmu import __version__
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
-from coach_lmu.ui.overlay import FULLSCREEN_NOTE, OverlaySettings
+from coach_lmu.ui.gui_gc import ensure_gui_gc
+from coach_lmu.ui.overlay import Overlay, OverlaySettings
+from coach_lmu.ui.pages import AnalysisPage, HomePage, SessionsPage, SettingsPage, scrolled
+from coach_lmu.ui.theme import draw_icon
+from coach_lmu.ui.widgets import label
 
 SourceFactory = Callable[[], TelemetrySource | None]
-COLUMNS = ["#", "Data", "Pista", "Auto", "Giri", "Migliore"]
-
-
-def fmt_lap(seconds: float | None) -> str:
-    if not seconds or seconds <= 0:
-        return "–"
-    m, s = divmod(seconds, 60.0)
-    return f"{int(m)}:{s:06.3f}"
+HOME, ANALYSIS, SESSIONS, SETTINGS = range(4)
 
 
 class MainWindow(QMainWindow):
-    report_ready = Signal(object, bool)      # (sid, Path) | None, after_live
-    diagnose_done = Signal(object)           # (ok, text, report path) | str error
+    analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
+    report_ready = Signal(object)                   # Path | None
+    diagnose_done = Signal(object)                  # (ok, text, report path) | str error
 
     def __init__(self, load_config: Callable[[], dict], settings: OverlaySettings, settings_path: Path | None,
                  source_factory: SourceFactory) -> None:
         super().__init__()
+        ensure_gui_gc()
         self.load_config, self.settings, self.settings_path = load_config, settings, settings_path
         self.source_factory = source_factory
         self.run = None
-        self.busy = False
-        self.diagnose_lead_s = 10.0          # time to switch back to the game before sampling
+        self.result = None                          # what the analysis page shows
+        self._jobs = 0                              # analyses, exports and diagnosis still running
+        self._job_lock = threading.Lock()
+        self._quit_when_done = False
+        self._preview: Overlay | None = None
+        self._test_audio = None
+        self.diagnose_lead_s = 10.0                 # time to switch back to the game before sampling
         self.setWindowTitle("Coach LMU")
-        self.resize(820, 640)
-        self.report_ready.connect(self._on_report, Qt.ConnectionType.QueuedConnection)
-        self.diagnose_done.connect(self._on_diagnose, Qt.ConnectionType.QueuedConnection)
+        self.setMinimumSize(1170, 620)
+        room = self.screen().availableGeometry()
+        self.resize(min(1360, room.width()), min(900, room.height() - 40))
+        queued = Qt.ConnectionType.QueuedConnection
+        self.analysis_ready.connect(self._on_analysis, queued)
+        self.report_ready.connect(self._on_report, queued)
+        self.diagnose_done.connect(self._on_diagnose, queued)
 
         root = QWidget()
-        lay = QVBoxLayout(root)
-        lay.setContentsMargins(18, 14, 18, 12)
-        title = QLabel("Coach LMU")
-        title.setStyleSheet("font-size: 22pt; font-weight: bold")
-        sub = QLabel("Il tuo coach per Le Mans Ultimate, basato sui tuoi giri migliori.")
-        sub.setStyleSheet("color: #a0a5af")
-        lay.addWidget(title)
-        lay.addWidget(sub)
-
-        row = QHBoxLayout()
-        self.start_btn = QPushButton("Avvia il coach live")
-        self.start_btn.setObjectName("primary")
-        self.start_btn.clicked.connect(self.start_live)
-        self.diag_btn = QPushButton("Verifica connessione a LMU")
-        self.diag_btn.clicked.connect(self.run_diagnose)
-        row.addWidget(self.start_btn)
-        row.addWidget(self.diag_btn)
-        row.addStretch(1)
-        lay.addLayout(row)
-        self.status = QLabel("Pronto. Avvia LMU, entra in pista e premi «Avvia il coach live».")
-        self.status.setWordWrap(True)
-        lay.addWidget(self.status)
-
-        box = QGroupBox("Sessioni")
-        bl = QVBoxLayout(box)
-        self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels(COLUMNS)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.itemSelectionChanged.connect(self._selection_changed)
-        self.table.cellDoubleClicked.connect(lambda *_: self.open_report())
-        bl.addWidget(self.table)
-        br = QHBoxLayout()
-        self.report_btn = QPushButton("Apri il report")
-        self.report_btn.setEnabled(False)
-        self.report_btn.clicked.connect(self.open_report)
-        folder = QPushButton("Apri la cartella dei dati")
-        folder.clicked.connect(lambda: self._open(paths.data_dir()))
-        br.addWidget(self.report_btn)
-        br.addStretch(1)
-        br.addWidget(folder)
-        bl.addLayout(br)
-        lay.addWidget(box, 1)
-
-        sbox = QGroupBox("Impostazioni")
-        form = QFormLayout(sbox)
-        self.voice = QCheckBox("Consigli vocali sui rettilinei")
-        self.audio_only = QCheckBox("Solo audio, per la VR (niente overlay)")
-        self.reaction = QDoubleSpinBox()
-        self.reaction.setRange(0.0, 0.6)
-        self.reaction.setSingleStep(0.05)
-        self.reaction.setSuffix(" s")
-        self.voice_combo = QComboBox()
-        self.voice_test = QPushButton("Prova la voce")
-        self.voice_test.clicked.connect(self.test_voice)
-        self._fill_voices()
-        voice_row = QHBoxLayout()
-        voice_row.addWidget(self.voice_combo, 1)
-        voice_row.addWidget(self.voice_test)
-        self.opacity = QSlider(Qt.Orientation.Horizontal)
-        self.opacity.setRange(20, 100)
-        self.scale = QSlider(Qt.Orientation.Horizontal)
-        self.scale.setRange(60, 200)
-        form.addRow(self.voice)
-        form.addRow("Voce", voice_row)
-        form.addRow(self.audio_only)
-        form.addRow("Anticipo del beep (tempo di reazione)", self.reaction)
-        form.addRow("Opacità dell'overlay", self.opacity)
-        form.addRow("Dimensione dell'overlay", self.scale)
-        lay.addWidget(sbox)
-        self._sync_controls()
-        for w in (self.voice, self.audio_only):
-            w.toggled.connect(self._settings_changed)
-        self.reaction.valueChanged.connect(self._settings_changed)
-        self.voice_combo.currentIndexChanged.connect(self._settings_changed)
-        self.opacity.valueChanged.connect(self._settings_changed)
-        self.scale.valueChanged.connect(self._settings_changed)
-
-        note = QLabel(FULLSCREEN_NOTE)
-        note.setWordWrap(True)
-        note.setStyleSheet("color: #d08a20")
-        lay.addWidget(note)
-        foot = QLabel(f"versione {__version__} · dati solo su questo PC: {paths.data_dir()}")
-        foot.setStyleSheet("color: #6b707a; font-size: 8pt")
-        lay.addWidget(foot)
+        row = QHBoxLayout(root)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self._sidebar())
+        self.pages = QStackedWidget()
+        self.home = HomePage(settings)
+        self.analysis = AnalysisPage()
+        self.sessions = SessionsPage()
+        self.setup = SettingsPage(settings)
+        for page in (scrolled(self.home), scrolled(self.analysis), self.sessions, scrolled(self.setup)):
+            self.pages.addWidget(page)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        col.addWidget(self.pages, 1)
+        self.status = label("Pronto.", "muted", wrap=True)
+        self.status.setContentsMargins(26, 8, 26, 10)
+        col.addWidget(self.status)
+        row.addLayout(col, 1)
         self.setCentralWidget(root)
-        self.refresh_sessions()
+
+        self.home.start_requested.connect(self.start_live)
+        self.home.diagnose_requested.connect(self.run_diagnose)
+        self.home.corner_opened.connect(self._open_home_corner)
+        self.home.settings_changed.connect(self._settings_changed)
+        self.home.live.settings_changed.connect(self._settings_changed)
+        self.analysis.export_requested.connect(self.export_report)
+        self.analysis.corner_renamed.connect(self._rename_corner)
+        self.sessions.open_requested.connect(self.open_session)
+        self.sessions.selection_changed.connect(self._buttons)
+        self.setup.changed.connect(self._settings_changed)
+        self.setup.voice_test_requested.connect(self.test_voice)
+        self.setup.arrange_toggled.connect(self.arrange_hud)
+        self.setup.reset_requested.connect(self._reset_hud)
+        self.setup.folder_requested.connect(lambda: self._open(paths.data_dir()))
+        self.home_result = None
+        self.go(HOME)
+        self.sessions.refresh()
+        self._buttons()
+
+    def _sidebar(self) -> QFrame:
+        side = QFrame()
+        side.setObjectName("side")
+        side.setFixedWidth(214)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(12, 18, 12, 14)
+        lay.setSpacing(4)
+        brand = QHBoxLayout()
+        icon = QLabel()
+        pix = QPixmap.fromImage(draw_icon(72))
+        pix.setDevicePixelRatio(2.0)
+        icon.setPixmap(pix)
+        brand.addWidget(icon)
+        brand.addWidget(label("Coach LMU", "brand"))
+        brand.addStretch(1)
+        lay.addLayout(brand)
+        lay.addSpacing(16)
+        self.nav = QButtonGroup(self)
+        self.nav.setExclusive(True)
+        for i, text in enumerate(("In pista", "Analisi", "Sessioni", "Impostazioni")):
+            b = QPushButton(text)
+            b.setObjectName("nav")
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.nav.addButton(b, i)
+            lay.addWidget(b)
+        self.nav.idClicked.connect(self.go)
+        lay.addStretch(1)
+        self.live_state = label("○  Coach spento", "muted", wrap=True)
+        self.live_state.setContentsMargins(8, 0, 0, 0)
+        lay.addWidget(self.live_state)
+        return side
+
+    def go(self, page: int) -> None:
+        self.nav.button(page).setChecked(True)
+        self.pages.setCurrentIndex(page)
+
+    # -- state -----------------------------------------------------------------
+    @property
+    def busy(self) -> bool:
+        return self._jobs > 0
+
+    def _buttons(self) -> None:
+        self.home.start_btn.setEnabled(self.run is None)
+        self.home.diag_btn.setEnabled(self.run is None and not self.busy)
+        self.sessions.open_btn.setEnabled(self.sessions.selected() is not None and not self.busy)
+        self.analysis.export_btn.setEnabled(self.result is not None and not self.busy)
+        self.setup.arrange.setEnabled(self.run is None)
+
+    def _job(self, work: Callable[[], object], done: Callable[[object], None], text: str, name: str) -> None:
+        """Run ``work`` off the GUI thread, one job at a time; ``done`` emits a signal with its result."""
+        self._jobs += 1
+        self._buttons()
+        self.status.setText(text)
+
+        def body() -> None:
+            with self._job_lock:
+                try:
+                    res = work()
+                except Exception:                            # shown to the user, details in crash.log
+                    import traceback
+                    _log_error(traceback.format_exc())
+                    res = None
+            try:
+                done(res)
+            except RuntimeError:                             # the window is gone
+                pass
+
+        threading.Thread(target=body, name=name, daemon=True).start()
+
+    def _job_done(self) -> None:
+        self._jobs -= 1
+        self._buttons()
+        if self._quit_when_done and not self.busy and self.run is None:
+            QApplication.instance().quit()
 
     # -- settings --------------------------------------------------------------
-    def _fill_voices(self) -> None:
-        from coach_lmu.ui.audio import italian_voices
-        self._test_audio = None
-        self.voice_combo.blockSignals(True)
-        self.voice_combo.clear()
-        self.voice_combo.addItem("Automatica (la più naturale installata)", "")
-        for o in italian_voices():
-            self.voice_combo.addItem(o.label, o.key)
-        i = self.voice_combo.findData(self.settings.voice_name)
-        self.voice_combo.setCurrentIndex(max(i, 0))
-        self.voice_combo.blockSignals(False)
+    def _settings_changed(self) -> None:
+        self.setup.sync()
+        self.home.sync()
+        if self.run is not None:
+            self.run.controller.on_settings()                # applied to the HUD while driving, and saved
+        elif self.settings_path is not None:
+            self.settings.save(self.settings_path)
+        if self._preview is not None:
+            self._preview.apply_settings()
 
     def test_voice(self) -> None:
         """Speak a sample advice with the selected voice."""
@@ -162,112 +190,110 @@ class MainWindow(QMainWindow):
                                    voice_name=self.settings.voice_name)
         if self._test_audio.voice_available:
             self._test_audio.say(SAMPLE_TEXT)
-        self.status.setText(f"Voce: {self._test_audio.voice_status}")
+        self.setup.show_voice(f"Voce: {self._test_audio.voice_status}")
 
-    def _sync_controls(self) -> None:
-        s = self.settings
-        for w, v in ((self.voice, s.voice), (self.audio_only, s.audio_only)):
-            w.blockSignals(True)
-            w.setChecked(v)
-            w.blockSignals(False)
-        for w, v in ((self.reaction, s.reaction_time_s), (self.opacity, int(s.opacity * 100)),
-                     (self.scale, int(s.scale * 100))):
-            w.blockSignals(True)
-            w.setValue(v)
-            w.blockSignals(False)
+    def arrange_hud(self, on: bool) -> None:
+        """Show the HUD unlocked, without the game, to drag its elements where they are wanted."""
+        if self._preview is not None:
+            self._preview.close()
+            self._preview = None
+        if on:
+            self._preview = Overlay(self.settings)
+            self._preview.moved.connect(self._settings_changed_quiet)
+            self._preview.set_locked(False)
+            self._preview.set_status("Trascinami dove vuoi")
+            self._preview.show()
 
-    def _settings_changed(self, *_args) -> None:
-        s = self.settings
-        s.voice, s.audio_only = self.voice.isChecked(), self.audio_only.isChecked()
-        s.reaction_time_s = round(self.reaction.value(), 2)
-        s.voice_name = self.voice_combo.currentData() or ""
-        s.opacity, s.scale = self.opacity.value() / 100, self.scale.value() / 100
+    def _settings_changed_quiet(self) -> None:
         if self.settings_path is not None:
-            s.save(self.settings_path)
+            self.settings.save(self.settings_path)
 
-    # -- sessions --------------------------------------------------------------
-    def refresh_sessions(self) -> None:
-        from coach_lmu.storage.db import Database
-        db = Database(paths.database_path())
-        try:
-            rows = []
-            for row in reversed(db.sessions()):                   # newest first
-                laps = db.laps(row["id"])
-                best = min((lap["lap_time"] for lap in laps if not lap["invalidated"] and lap["lap_time"] > 0),
-                           default=None)
-                rows.append((row["id"], str(row["recorded_at"])[:16], row["track_name"], row["vehicle_name"],
-                             str(len(laps)), fmt_lap(best)))
-        finally:
-            db.close()
-        self.table.setRowCount(len(rows))
-        for r, values in enumerate(rows):
-            for c, v in enumerate(values):
-                item = QTableWidgetItem(str(v))
-                item.setData(Qt.ItemDataRole.UserRole, values[0])
-                self.table.setItem(r, c, item)
-        if not rows:
-            self.status.setText("Nessuna sessione ancora: avvia il coach live e fai qualche giro.")
-        self._selection_changed()
+    def _reset_hud(self) -> None:
+        self.settings.positions.clear()
+        self._settings_changed()
 
-    def selected_session(self) -> int | None:
-        items = self.table.selectedItems()
-        return int(items[0].data(Qt.ItemDataRole.UserRole)) if items else None
+    # -- sessions and analysis ---------------------------------------------------
+    def load_latest(self) -> None:
+        ids = self.sessions.refresh()
+        if ids:
+            self._analyze(str(ids[0]), after_live=False, show=False)
 
-    def _selection_changed(self) -> None:
-        self.report_btn.setEnabled(self.selected_session() is not None and not self.busy)
+    def open_session(self, sid: int) -> None:
+        if not self.busy:
+            self._analyze(str(sid), after_live=False, show=True)
 
-    def _set_busy(self, busy: bool, text: str | None = None) -> None:
-        self.busy = busy
-        self.start_btn.setEnabled(not busy and self.run is None)
-        self.diag_btn.setEnabled(not busy and self.run is None)
-        self._selection_changed()
-        if text:
-            self.status.setText(text)
-
-    # -- reports ---------------------------------------------------------------
-    def open_report(self) -> None:
-        sid = self.selected_session()
-        if sid is None or self.busy:
-            return
-        self._report_job(str(sid), after_live=False)
-
-    def _report_job(self, ref: str, after_live: bool) -> None:
-        self._set_busy(True, "Analizzo la sessione e preparo il report…")
-
-        def job() -> None:
-            from coach_lmu.cli import make_report
+    def _analyze(self, ref: str, after_live: bool, show: bool) -> None:
+        def work():
+            from coach_lmu.cli import _analyze_session
             if after_live and not _has_laps(Path(ref)):
-                self.report_ready.emit("empty", after_live)
-                return
-            try:
-                res = make_report(ref)
-            except Exception:                                    # shown to the user, details in crash.log
-                import traceback
-                _log_error(traceback.format_exc())
-                res = None
-            self.report_ready.emit(res, after_live)
+                return "empty"
+            return _analyze_session(ref)
 
-        threading.Thread(target=job, name="report", daemon=True).start()
+        self._job(work, lambda res: self.analysis_ready.emit(res, after_live, show), "Analizzo la sessione…", "analysis")
 
-    def _on_report(self, res, after_live: bool) -> None:
-        self._set_busy(False)
-        self.refresh_sessions()
+    def _on_analysis(self, res, after_live: bool, show: bool) -> None:
+        self._job_done()
+        ids = self.sessions.refresh()
         if res == "empty":
             self.status.setText("Sessione chiusa senza nessun giro completo: niente da analizzare.")
             return
         if res is None:
-            self.status.setText("Non sono riuscito ad analizzare la sessione.")
-            if not after_live:
-                QMessageBox.warning(self, "Coach LMU", "Non sono riuscito a creare il report di questa sessione.")
+            self.status.setText("Non sono riuscito ad analizzare la sessione. I dettagli sono in crash.log, nella "
+                                "cartella dei dati.")
             return
-        sid, path = res
-        self.status.setText(f"Sessione #{sid} analizzata. Report: {path}")
-        if after_live:
-            ans = QMessageBox.question(self, "Coach LMU",
-                                       f"Sessione #{sid} salvata e analizzata.\nVuoi aprire il report con i "
-                                       f"consigli e il piano per la prossima sessione?")
-            if ans != QMessageBox.StandardButton.Yes:
-                return
+        sid, analysis, _config, coachings = res
+        self.result = res
+        self.analysis.show_analysis(sid, analysis.keys, coachings)
+        ka = _main_key(analysis.keys)
+        if ka is not None:
+            self.analysis.key_box.setCurrentIndex(analysis.keys.index(ka))
+            if ids and sid == ids[0]:
+                self.home_result = res
+                self.home.show_session(ka, coachings[ka.key.as_id()])
+        self.status.setText(f"Sessione #{sid} analizzata.")
+        self._buttons()
+        if show and self.run is None:                        # never steal the page from a running coach
+            self.go(ANALYSIS)
+
+    def _open_home_corner(self, number: int) -> None:
+        if self.home_result is None:
+            return
+        if self.result is not self.home_result:
+            self.result = self.home_result
+            sid, analysis, _c, coachings = self.result
+            self.analysis.show_analysis(sid, analysis.keys, coachings)
+            self.analysis.key_box.setCurrentIndex(analysis.keys.index(_main_key(analysis.keys)))
+        self.analysis.select_corner(number)
+        self.go(ANALYSIS)
+
+    def _rename_corner(self, ka, number: int, name: str) -> None:
+        from coach_lmu.core.analysis import track_id
+        from coach_lmu.storage.db import Database
+        db = Database(paths.database_path())
+        try:
+            done = db.rename_corner(track_id(ka.key), number, name)
+        finally:
+            db.close()
+        if done and self.result is not None:
+            self._analyze(str(self.result[0]), after_live=False, show=True)      # names are used everywhere
+
+    def export_report(self) -> None:
+        if self.result is None or self.busy:
+            return
+        res = self.result
+
+        def work():
+            from coach_lmu.cli import write_report
+            return write_report(res)[1]
+
+        self._job(work, self.report_ready.emit, "Preparo il report…", "report")
+
+    def _on_report(self, path) -> None:
+        self._job_done()
+        if path is None:
+            self.status.setText("Non sono riuscito a creare il report. I dettagli sono in crash.log.")
+            return
+        self.status.setText(f"Report salvato: {path}")
         self._open(path)
 
     @staticmethod
@@ -276,28 +302,38 @@ class MainWindow(QMainWindow):
 
     # -- live --------------------------------------------------------------------
     def start_live(self) -> None:
-        if self.run is not None or self.busy:
+        if self.run is not None:
             return
         from coach_lmu.ui.live_run import LiveRun
         source = self.source_factory()
         if source is None:
             QMessageBox.warning(self, "Coach LMU", "La lettura da LMU funziona solo su Windows.")
             return
-        self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path)
+        self.setup.arrange.setChecked(False)                 # closes the HUD preview
+        self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path, panel=self.home.live)
         self.run.done.connect(self._live_done, Qt.ConnectionType.QueuedConnection)
-        self._set_busy(False, "Coach live in corso: usa la finestra piccola «Coach LMU» per terminare.")
-        self.hide()
+        self.home.set_live(True)
+        self.live_state.setText("●  Coach in corso")
+        self.status.setText("Torna in LMU e guida. Quando hai finito, premi «Termina sessione e analizza».")
+        self.go(HOME)
+        self._buttons()
         self.run.start()
 
     def _live_done(self) -> None:
         run, self.run = self.run, None
-        self._sync_controls()
-        self.show()
-        self.raise_()
+        if run is not None:
+            run.release()
+        self.home.set_live(False)
+        self.live_state.setText("○  Coach spento")
+        self.setup.sync()
+        self.home.sync()
         if run is not None and run.out is not None and run.out.exists():
-            self._report_job(str(run.out), after_live=True)
+            self._analyze(str(run.out), after_live=True, show=True)
         else:
-            self._set_busy(False, "Sessione chiusa senza giri in pista: niente da analizzare.")
+            self.status.setText("Sessione chiusa senza giri in pista: niente da analizzare.")
+            self._buttons()
+            if self._quit_when_done:
+                QApplication.instance().quit()
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:
@@ -306,26 +342,24 @@ class MainWindow(QMainWindow):
                                                        "funziona solo su Windows.")
             return
         seconds, lead = 15.0, self.diagnose_lead_s
-        self._set_busy(True, f"Torna subito in LMU e guida: la verifica parte tra {lead:.0f} s e dura "
-                             f"{seconds:.0f} s (con LMU in secondo piano il gioco rallenta e i dati non sono "
-                             f"quelli veri). Fai almeno una frenata forte.")
 
-        def job() -> None:
+        def work():
             import time as _time
             from coach_lmu.cli import run_diagnose_to_file
             _time.sleep(lead)
             try:
-                res = run_diagnose_to_file(seconds, dump=True)
+                return run_diagnose_to_file(seconds, dump=True)
             except Exception as exc:
-                res = f"{type(exc).__name__}: {exc}"
-            self.diagnose_done.emit(res)
+                return f"{type(exc).__name__}: {exc}"
 
-        threading.Thread(target=job, name="diagnose", daemon=True).start()
+        self._job(work, self.diagnose_done.emit,
+                  f"Torna subito in LMU e guida: la verifica parte tra {lead:.0f} s e dura {seconds:.0f} s. "
+                  f"Fai almeno una frenata forte.", "diagnose")
 
     def _on_diagnose(self, res) -> None:
-        self._set_busy(False)
-        if isinstance(res, str):
-            self.status.setText(f"Verifica non riuscita: {res}")
+        self._job_done()
+        if res is None or isinstance(res, str):
+            self.status.setText(f"Verifica non riuscita: {res or 'dettagli in crash.log'}")
             return
         ok, text, report = res
         self.status.setText(("Connessione a LMU riuscita." if ok else "Verifica con problemi.")
@@ -337,17 +371,26 @@ class MainWindow(QMainWindow):
         box.setReadOnly(True)
         box.setFont(QFont("Consolas", 9))
         dl.addWidget(box)
-        dl.addWidget(QLabel(f"Salvato in {report}: mandamelo se qualcosa non torna."))
+        dl.addWidget(label(f"Salvato in {report}", "muted", wrap=True))
         dlg.resize(760, 520)
         dlg.show()
         self._diag_dialog = dlg
 
     def closeEvent(self, event) -> None:
-        if self.run is not None:
-            self.run.stop()
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().quit()
+        """Closing during a session ends it and analyzes it first: no lap is lost."""
+        self.arrange_hud(False)
+        if self.run is not None or self.busy:
+            self._quit_when_done = True
+            if self.run is not None:
+                self.run.stop()
+        else:
+            QApplication.instance().quit()
         super().closeEvent(event)
+
+
+def _main_key(keys):
+    """The car/track/conditions with most valid laps in the session."""
+    return max(keys, key=lambda k: (k.reference is not None, k.n_valid_session, len(k.laps)), default=None)
 
 
 def _has_laps(path: Path) -> bool:

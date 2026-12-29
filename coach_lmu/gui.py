@@ -50,7 +50,7 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     paths.ensure_dirs()
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Coach LMU")
-    app.setQuitOnLastWindowClosed(False)            # the main window hides while the live coach runs
+    app.setQuitOnLastWindowClosed(False)            # closing the window ends and saves a running session first
     apply_theme(app)
     if not selftest:
         _install_crash_handler()
@@ -59,12 +59,13 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     settings = load_overlay_settings(config_loader(), settings_path)
     win = MainWindow(config_loader, settings, settings_path, source_factory(source, speed, config_loader))
     win.show()
+    win.load_latest()
     if selftest:
         # checks that a packaged build has everything: config, database, Qt multimedia and speech
         from coach_lmu.ui.audio import QtAudio
         audio = QtAudio(config_loader()["hud"], paths.data_dir(), voice=True)
         report = paths.data_dir() / "selftest.txt"
-        report.write_text(f"ok\nsessioni: {win.table.rowCount()}\nvoce: {audio.voice_status}\n", encoding="utf-8")
+        report.write_text(f"ok\nsessioni: {win.sessions.table.rowCount()}\nvoce: {audio.voice_status}\n", encoding="utf-8")
         QTimer.singleShot(500, app.quit)
     rc = app.exec()
     win.hide()

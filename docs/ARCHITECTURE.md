@@ -24,7 +24,7 @@ Aggiornamento (Fase 5): la pipeline live è in `coach_lmu/live_pipeline.py` (sen
 - **LiveTracker** (`core/live.py`): per ogni campione calcola delta live e prossima curva contro il riferimento corrente; O(1) per campione.
 - **LapAnalyzer** (`core/analysis.py` su `corners.py`, `metrics.py`, `reference.py`): curve, metriche, riferimento, giro ideale, scostamento laterale, larghezza utile, stima di margine, confidenza. Definizioni esatte in [`ANALYSIS.md`](ANALYSIS.md).
 - **Coach** (`coaching/`): regole del driver coach, priorità, testi italiani, rinforzo positivo, piano di fine sessione. Definizioni in [`COACHING.md`](COACHING.md).
-- **UI** (`ui/`): overlay PySide6 trasparente/click-through (`overlay.py`, con finestra di controllo), beep `QSoundEffect` e voce `QTextToSpeech` (`audio.py`), modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
+- **UI** (`ui/`): HUD PySide6 a elementi trasparenti e click-through (`overlay.py`), app a pagine (`main_window.py`, `pages.py`, `charts.py`; ADR-0011), beep `QSoundEffect` e voce `QTextToSpeech` (`audio.py`), modalità solo audio; report HTML autonomo (`ui/report.py`, senza Qt).
 - **Storage** (`storage/`): `.clmu` (registrazione grezza) + SQLite (sessioni, giri, giri validi ricampionati per chiave di riferimento, mappa delle curve per pista, consigli dati per sessione).
 
 ## Struttura del repository
@@ -40,7 +40,8 @@ coach_lmu/
              live_rules.py (finestre per i messaggi in guida), live_coach.py (cosa dire e quando)
   storage/   recording.py (.clmu), db.py (SQLite), paths.py (%APPDATA%\CoachLMU)
   ui/        report.py (report HTML), overlay.py, audio.py, live_app.py, live_run.py,
-             main_window.py (finestra principale), theme.py (tema scuro, icona)
+             main_window.py, pages.py, charts.py, widgets.py, live_panel.py (app a pagine),
+             gui_gc.py, theme.py (tema scuro, icona)
   gui.py     avvio della finestra principale (CoachLMU.exe)
   live_pipeline.py (thread live e di analisi)  config.py  cli.py  diagnose.py
 coach_lmu/default_config.toml

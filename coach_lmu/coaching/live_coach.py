@@ -6,6 +6,8 @@
   ``voice_repeat_laps`` laps; on the straight before it, or the one before
   that if the sentence does not fit.
 - After a corner where you hit the advice target: a short praise.
+- Short cue (two or three words, optional): on the laps when the full advice of a corner
+  is not spoken, just before its braking zone and never while cornering or braking.
 - Audio-only mode (VR): the post-corner outcome is spoken at the next window.
 """
 
@@ -14,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from coach_lmu.coaching import messages_it as M
-from coach_lmu.coaching.kinds import AdviceKind as K
+from coach_lmu.coaching.kinds import FOCUS_AUTO, FOCUS_KINDS, AdviceKind as K
 from coach_lmu.coaching.live_rules import can_deliver, message_windows
 from coach_lmu.core.live import CornerResult, HudState, LiveReference
 
@@ -32,7 +34,7 @@ class LiveAdvice:
 @dataclass(frozen=True)
 class Say:
     text: str
-    reason: str          # "advice" | "praise" | "outcome"
+    reason: str          # "advice" | "praise" | "outcome" | "cue"
     corner: int
 
 
@@ -42,6 +44,15 @@ def live_advice(history: list[dict], names: dict[int, str], top_n: int) -> list[
     return [LiveAdvice(a["corner"], names.get(a["corner"], f"Curva {a['corner']}"), K(a["kind"]),
                        a.get("short") or a.get("text", ""), a.get("target"), a.get("priority") or 0.0)
             for a in ranked if a["corner"] in names]
+
+
+def focus_history(history: list[dict], focus: str) -> tuple[list[dict], bool]:
+    """Only the advice about the chosen theme; everything (and False) when there is none about it."""
+    if focus == FOCUS_AUTO or focus not in FOCUS_KINDS:
+        return history, True
+    wanted = {k.value for k in FOCUS_KINDS[focus]}
+    chosen = [a for a in history if a["kind"] in wanted]
+    return (chosen, True) if chosen or not history else (history, False)
 
 
 def target_met(a: LiveAdvice, r: CornerResult) -> bool:
@@ -63,8 +74,11 @@ def target_met(a: LiveAdvice, r: CornerResult) -> bool:
 
 
 class LiveCoach:
-    def __init__(self, coach_cfg: dict, hud_cfg: dict, audio_only: bool = False) -> None:
+    def __init__(self, coach_cfg: dict, hud_cfg: dict, audio_only: bool = False,
+                 cues: bool = False) -> None:
         self.ccfg, self.hud = coach_cfg, hud_cfg
+        self.cues = cues
+        self.cued: tuple[int, int] | None = None          # (lap, corner) of the last cue
         self.audio_only = audio_only
         self.ref: LiveReference | None = None
         self.advice: dict[int, LiveAdvice] = {}
@@ -126,4 +140,24 @@ class LiveCoach:
                     self.last_spoken_lap[say.corner] = state.lap
                 self.busy_until = state.game_t + len(say.text) / self.hud["voice_chars_per_s"]
                 return [say]
-        return []
+        cue = self._cue(state, corners[i] if i is not None else None, i, v)
+        return [cue] if cue is not None else []
+
+    def _cue(self, state: HudState, c, i: int | None, v: float) -> Say | None:
+        if not self.cues or c is None or c.number not in self.advice or c.brake_point is None:
+            return None
+        if self.cued == (state.lap, c.number) or self.last_spoken_lap.get(c.number) in (None, state.lap):
+            return None                                  # said this lap, or the full advice was never heard
+        if state.brake > 0.05 or v < 5.0:
+            return None
+        prev = self.ref.corners[i - 1]
+        if i > 0 and state.d < prev.exit_d:
+            return None                                  # still in the previous corner
+        text = M.cue(self.advice[c.number].kind)
+        duration = len(text) / self.hud["voice_chars_per_s"]
+        left = (c.brake_point - state.d) / v - self.hud["reaction_time_s"]
+        if not duration + self.hud["cue_gap_s"] <= left <= self.hud["cue_max_ahead_s"]:
+            return None
+        self.cued = (state.lap, c.number)
+        self.busy_until = state.game_t + duration
+        return Say(text, "cue", c.number)

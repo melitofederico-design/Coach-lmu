@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import struct
+import threading
 import time
+import weakref
 
 import pytest
 
@@ -51,29 +54,134 @@ def test_selftest_of_the_packaged_app(app):
     assert text.startswith("ok") and "voce:" in text
 
 
-def test_sessions_are_listed_newest_first_and_report_opens(app, opened):
-    assert main(["record", "--source", "synthetic", "--laps", "1"]) == 0
-    assert main(["record", "--source", "synthetic", "--laps", "1", "--seed", "5"]) == 0
+def _record(*seeds, laps="1"):
+    for s in seeds:
+        assert main(["record", "--source", "synthetic", "--laps", laps, "--seed", str(s)]) == 0
+
+
+def _settings_file():
+    return json.loads((paths.data_dir() / "overlay.json").read_text())
+
+
+def test_sessions_are_listed_newest_first_and_open_in_the_app(app, opened):
+    _record(397, 5)
     w = _window()
-    assert w.table.rowCount() == 2
-    assert w.table.item(0, 0).text() == "2" and w.table.item(0, 5).text().startswith("1:0")
-    assert not w.report_btn.isEnabled()
-    w.table.selectRow(1)
-    assert w.report_btn.isEnabled()
-    w.open_report()
+    t = w.sessions.table
+    assert t.rowCount() == 2
+    assert t.item(0, 0).text() == "2" and t.item(0, 5).text().startswith("1:0")
+    assert not w.sessions.open_btn.isEnabled()
+    t.selectRow(1)
+    assert w.sessions.open_btn.isEnabled() and w.sessions.laps.rowCount() > 0
+    w.sessions.open_btn.click()
+    assert _wait(app, lambda: not w.busy)
+    assert w.pages.currentIndex() == 1 and w.result[0] == 1 and "Sessione #1" in w.analysis.subtitle.text()
+    w.analysis.export_btn.click()                            # the HTML report is still there
     assert _wait(app, lambda: opened)
     assert opened[0].endswith("report-sessione-1.html")
-    assert "Sessione #1 analizzata" in w.status.text()
 
 
-def test_settings_are_saved(app):
+def test_home_and_analysis_show_the_latest_session(app):
+    _record(397, laps="5")
     w = _window()
-    w.reaction.setValue(0.3)
-    w.audio_only.setChecked(True)
-    w.opacity.setValue(50)
-    data = json.loads((paths.data_dir() / "overlay.json").read_text())
-    assert data["reaction_time_s"] == 0.3 and data["audio_only"] is True and data["opacity"] == 0.5
+    assert w.home.title.text() == "Benvenuto"
+    w.load_latest()
+    assert _wait(app, lambda: not w.busy)
+    ka = w.result[1].keys[0]
+    co = w.result[3][ka.key.as_id()]
+    assert w.pages.currentIndex() == 0 and w.home.title.text() == ka.key.track
+    assert w.home.plan_row.count() == len(co.plan) > 0
+    assert len(w.analysis.rows) == len(ka.corners) == 6
+    losses = [r.loss for r in w.analysis.rows.values()]
+    assert losses == sorted(losses, reverse=True)
+    number = co.plan[-1].corner
+    w.home.corner_opened.emit(number)
+    assert w.pages.currentIndex() == 1 and w.analysis.selected == number
+    a = w.analysis
+    texts = [a.cmp_box.itemText(i) for i in range(a.cmp_box.count())]
+    assert any(t.startswith("Media") for t in texts) and any(t.startswith("Giro ideale") for t in texts)
+    w.resize(1300, 860)
+    for i in range(a.cmp_box.count()):                       # every comparison, corner and whole lap
+        a.cmp_box.setCurrentIndex(i)
+        for zoom in ("corner", "lap"):
+            a.zoom.buttons[zoom].click()
+            assert not a.map.grab().isNull() and not a.charts.grab().isNull()
+    a._hover(500.0)
+    assert a.map.cursor_d == 500.0
 
+
+def test_mean_comparison_agrees_with_the_corner_losses(app):
+    """The map of the mean lap and the corner list must tell the same story."""
+    from coach_lmu.ui.charts import MEAN, Compared
+    _record(397, laps="5")
+    w = _window()
+    w.load_latest()
+    assert _wait(app, lambda: not w.busy)
+    ka = w.result[1].keys[0]
+    cmp = Compared.build(ka, MEAN)
+    delta = cmp.t - ka.reference.t
+    laps = [lap for lap in ka.valid_laps if not lap.is_reference]
+    assert delta[-1] == pytest.approx(sum(lap.delta_ref for lap in laps) / len(laps), abs=0.02)
+
+
+def test_a_corner_can_be_renamed_in_the_app(app, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    _record(397, laps="4")
+    w = _window()
+    w.load_latest()
+    assert _wait(app, lambda: not w.busy)
+    w.analysis.select_corner(3)
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (" Tertre Rouge ", True)))
+    w.analysis.rename_btn.click()
+    assert _wait(app, lambda: not w.busy)
+    assert w.analysis.rows[3].name == "Tertre Rouge"
+
+
+def test_a_session_without_valid_laps_does_not_break_the_page(app):
+    from coach_lmu.storage.recording import RecordingWriter
+    events = SyntheticSource(SyntheticScenario(laps=("out", "in"))).events
+    path = paths.recordings_dir() / "short.clmu"
+    paths.ensure_dirs()
+    w = RecordingWriter(path, {"source": "synthetic"}, 1.0)
+    for e in events:
+        w.write(e)
+    w.close()
+    win = _window()
+    win._analyze(str(path), after_live=False, show=True)
+    assert _wait(app, lambda: not win.busy)
+    assert win.result is not None and not win.analysis.body.isVisibleTo(win.analysis)
+    assert "nessun giro valido" in win.analysis.subtitle.text()
+
+
+def test_settings_are_saved_and_shared_between_pages(app):
+    w = _window()
+    w.setup.reaction.setValue(30)
+    w.setup.audio_only.setChecked(True)
+    w.setup.opacity.setValue(50)
+    w.setup.element_chips["map"].setChecked(True)
+    w.setup.voice_mode.buttons["straights"].click()
+    w.home.focus.buttons["vmin"].click()
+    data = _settings_file()
+    assert data["reaction_time_s"] == 0.3 and data["audio_only"] is True and data["opacity"] == 0.5
+    assert data["elements"] == ["delta", "next", "count", "map"]
+    assert data["voice"] is True and data["voice_cues"] is False and data["focus"] == "vmin"
+    assert w.home.mode.value() == "audio"
+    w.home.mode.buttons["hud"].click()
+    assert not w.setup.audio_only.isChecked() and _settings_file()["audio_only"] is False
+
+
+def test_hud_can_be_arranged_without_the_game(app):
+    w = _window()
+    w.setup.arrange.setChecked(True)
+    hud = w._preview
+    assert hud is not None and hud.elements["delta"].isVisible() and not hud.elements["delta"].locked
+    hud.elements["delta"].moved.emit("delta", 70, 80)
+    assert _settings_file()["positions"] == {"delta": [70, 80]}
+    w.setup.element_chips["map"].setChecked(True)            # changes show up at once
+    assert hud.elements["map"].isVisible()
+    w.setup.reset_requested.emit()
+    assert _settings_file()["positions"] == {}
+    w.setup.arrange.setChecked(False)
+    assert w._preview is None
 
 
 def test_voice_choice_is_saved_and_can_be_tried(app, monkeypatch):
@@ -82,44 +190,66 @@ def test_voice_choice_is_saved_and_can_be_tried(app, monkeypatch):
     fake = [VoiceOption("sapi", "Microsoft Diego (Natural) - Italian (Italy)"), VoiceOption("winrt", "Microsoft Elsa")]
     monkeypatch.setattr(A, "italian_voices", lambda: A.rank_voices(fake))
     w = _window()
-    labels = [w.voice_combo.itemText(i) for i in range(w.voice_combo.count())]
+    box = w.setup.voice_combo
+    labels = [box.itemText(i) for i in range(box.count())]
     assert labels[0].startswith("Automatica") and "naturale" in labels[1] and "Elsa" in labels[2]
-    w.voice_combo.setCurrentIndex(2)
-    data = json.loads((paths.data_dir() / "overlay.json").read_text())
-    assert data["voice_name"] == "winrt/Microsoft Elsa"
-    w.test_voice()                                   # offscreen: no real engine, must not raise
-    assert w.status.text().startswith("Voce:")
+    box.setCurrentIndex(2)
+    assert _settings_file()["voice_name"] == "winrt/Microsoft Elsa"
+    w.setup.voice_test.click()                               # offscreen: no real engine, must not raise
+    assert w.setup.voice_note.text().startswith("Voce:")
 
-def test_live_from_the_main_window_then_report(app, opened, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-    asked = []
-    monkeypatch.setattr(QMessageBox, "question",
-                        staticmethod(lambda *a, **k: asked.append(a) or QMessageBox.StandardButton.Yes))
+
+def test_live_from_the_main_window_then_analysis(app):
     factory = lambda: SyntheticSource(SyntheticScenario(laps=("out", "flying", "flying", "in")), speed=60.0)
     w = _window(factory)
     w.settings.voice = False
     w.show()
-    w.start_live()
-    assert w.run is not None and not w.isVisible() and not w.start_btn.isEnabled()
-    assert w.run.panel.isVisible() and w.run.overlay.isVisible()
-    assert _wait(app, lambda: opened, timeout=120)
-    assert asked and w.isVisible() and w.run is None
-    assert opened[0].endswith("report-sessione-1.html")
-    assert w.table.rowCount() == 1 and w.start_btn.isEnabled()
+    ended_on = []
+    for _ in range(2):                                       # the panel is reused by the second run
+        w.home.start_btn.click()
+        run = w.run
+        for part in (run, run.overlay, run.controller, run.audio):
+            weakref.finalize(part, lambda: ended_on.append(threading.current_thread()))
+        del part
+        assert run is not None and w.isVisible() and not w.home.start_btn.isEnabled()
+        assert w.home.live.isVisible() and run.overlay.isVisible() and not w.home.top_box.isVisible()
+        w.setup.opacity.setValue(w.setup.opacity.value() - 5)     # applied while driving
+        assert run.overlay.elements["delta"].windowOpacity() == pytest.approx(w.settings.opacity, abs=0.01)
+        assert _wait(app, lambda: w.run is None and not w.busy, timeout=120)
+        assert not run.overlay.isVisible() and w.home.start_btn.isEnabled()
+        assert w.pages.currentIndex() == 1
+        w.go(0)
+    assert w.sessions.table.rowCount() == 2 and w.result[0] == 2
+    del run
+    gc.collect()
+    # Qt objects destroyed by a worker thread crash the app
+    assert len(ended_on) == 8 and set(ended_on) == {threading.main_thread()}
 
 
-def test_live_stopped_before_any_lap_records_nothing_useful(app, opened, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-    asked = []
-    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: asked.append(a)))
+def test_live_stopped_before_any_lap_records_nothing_useful(app, opened):
     factory = lambda: SyntheticSource(SyntheticScenario(laps=("out",)), speed=1.0)
     w = _window(factory)
     w.start_live()
     _wait(app, lambda: w.run is not None and w.run.session.worker.samples > 50, timeout=10)
-    w.run.stop()
+    w.home.live.stop_requested.emit()
     assert _wait(app, lambda: w.run is None and "niente da analizzare" in w.status.text(), timeout=30)
-    assert not opened and not asked
-    assert w.table.rowCount() == 0
+    assert not opened and w.sessions.table.rowCount() == 0
+
+
+def test_closing_the_window_while_driving_saves_the_session_before_quitting(app, monkeypatch):
+    quits = []
+    monkeypatch.setattr(QtWidgets.QApplication, "quit", staticmethod(lambda: quits.append(1)))
+    factory = lambda: SyntheticSource(SyntheticScenario(laps=("out", "flying", "flying")), speed=60.0)
+    w = _window(factory)
+    w.settings.voice = False
+    w.show()
+    w.start_live()
+    assert _wait(app, lambda: w.run.session.worker.tracker.lap >= 2, timeout=60)
+    w.close()
+    assert not quits
+    assert _wait(app, lambda: quits, timeout=60)
+    w.sessions.refresh()
+    assert w.sessions.table.rowCount() == 1
 
 
 def test_diagnose_button_outside_windows_explains(app, monkeypatch):

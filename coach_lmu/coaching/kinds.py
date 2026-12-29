@@ -17,3 +17,13 @@ class AdviceKind(enum.Enum):
     @property
     def unit(self) -> str:
         return {"vmin": "km/h", "brake_pressure": "%"}.get(self.value, "m")
+
+
+FOCUS_AUTO = "auto"
+# what the driver chose to work on -> the kinds of advice given live
+FOCUS_KINDS: dict[str, tuple[AdviceKind, ...]] = {
+    "braking": (AdviceKind.BRAKE_LATER, AdviceKind.BRAKE_EARLIER, AdviceKind.BRAKE_PRESSURE),
+    "vmin": (AdviceKind.VMIN,),
+    "exit": (AdviceKind.THROTTLE_ON, AdviceKind.FULL_THROTTLE),
+    "consistency": (AdviceKind.BRAKE_CONSISTENCY,),
+}

@@ -289,7 +289,8 @@ def test_replay_pipeline_gives_the_same_beeps_as_the_pure_tracker(tmp_path, refe
     assert sess.acq.dropped[0] == 0
 
 
-def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, reference, other_session):
+@pytest.mark.parametrize("elements", [["delta", "next", "count"], ["delta", "next", "count", "map", "pedals", "inputs"]])
+def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, reference, other_session, elements):
     """Brief acceptance: replay at real time (100 Hz) through threads and the Qt GUI thread."""
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     from coach_lmu.ui.audio import NullAudio
@@ -306,7 +307,7 @@ def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, referen
     path = _record(tmp_path / "lat.clmu", events)
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    settings = OverlaySettings()
+    settings = OverlaySettings(elements=elements)
     holder = []
     sess = LiveSession(ReplaySource(path, speed=1.0), CFG, lambda u: holder[0].post(u), None, None,
                        analyze_fn=lambda ev: _bundle(reference))
@@ -444,41 +445,168 @@ def test_overlay_settings_roundtrip_and_bad_file(tmp_path):
     pytest.importorskip("PySide6.QtWidgets")
     from coach_lmu.ui.overlay import OverlaySettings, fmt_delta
     p = tmp_path / "o.json"
-    OverlaySettings(x=10, y=20, opacity=0.5, scale=1.4, voice=False, audio_only=True).save(p)
+    OverlaySettings(positions={"delta": [10, 20]}, elements=["delta", "map"], opacity=0.5, scale=1.4, voice=False, audio_only=True).save(p)
     s = OverlaySettings.load(p, OverlaySettings())
-    assert (s.x, s.y, s.opacity, s.scale, s.voice, s.audio_only) == (10, 20, 0.5, 1.4, False, True)
+    assert (s.positions, s.elements) == ({"delta": [10, 20]}, ["delta", "map"])
+    assert (s.opacity, s.scale, s.voice, s.audio_only) == (0.5, 1.4, False, True)
     p.write_text("{rotto")
-    assert OverlaySettings.load(p, OverlaySettings(x=1)).x == 1
-    assert fmt_delta(-0.184) == "−0.18" and fmt_delta(0.3) == "+0.30" and fmt_delta(None) == "–"
+    assert OverlaySettings.load(p, OverlaySettings(scale=1.1)).scale == 1.1
+    p.write_text('{"x": 60, "y": 60, "opacity": 0.7, "scale": 1.0, "voice": true}')      # file of version 0.1.0
+    old = OverlaySettings.load(p, OverlaySettings(reaction_time_s=0.25))
+    assert old.opacity == 0.7 and old.reaction_time_s == 0.25 and old.elements == ["delta", "next", "count"]
+    p.write_text('{"elements": ["gone", "map"], "positions": {"gone": [1, 2]}}')
+    new = OverlaySettings.load(p, OverlaySettings())
+    assert new.elements == ["map"] and new.positions == {}
+    assert fmt_delta(-0.184) == "−0,18" and fmt_delta(0.3) == "+0,30" and fmt_delta(None) == "–"
 
 
-def test_overlay_is_click_through_on_top_and_draggable_when_unlocked():
+def _state(**kw):
+    base = dict(host_ns=0, game_t=1.0, lap=2, d=100.0, speed_kmh=200.0, delta=-0.2, next_corner="Curva 1",
+                to_brake_m=80.0, countdown=0.3, target_vmin_kmh=90.0, target_gear=3, flash=None, has_reference=True)
+    return HudState(**{**base, **kw})
+
+
+def test_hud_elements_are_click_through_on_top_and_draggable_when_unlocked():
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtCore import Qt
-    from coach_lmu.ui.overlay import BASE_W, Overlay, OverlaySettings
+    from coach_lmu.ui.overlay import ELEMENTS, Overlay, OverlaySettings
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    o = Overlay(OverlaySettings(opacity=0.6, scale=1.5))
-    f = o.windowFlags()
-    assert f & Qt.WindowType.WindowStaysOnTopHint and f & Qt.WindowType.FramelessWindowHint
-    assert f & Qt.WindowType.WindowTransparentForInput
-    assert o.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    assert o.width() == int(BASE_W * 1.5) and o.windowOpacity() == pytest.approx(0.6, abs=0.01)
+    o = Overlay(OverlaySettings(opacity=0.6, scale=1.5, elements=list(ELEMENTS)))
+    for k, e in o.elements.items():
+        f = e.windowFlags()
+        assert f & Qt.WindowType.WindowStaysOnTopHint and f & Qt.WindowType.FramelessWindowHint
+        assert f & Qt.WindowType.WindowTransparentForInput and f & Qt.WindowType.WindowDoesNotAcceptFocus
+        assert e.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert e.width() == int(ELEMENTS[k].base[0] * 1.5) and e.windowOpacity() == pytest.approx(0.6, abs=0.01)
     o.set_locked(False)
-    assert not (o.windowFlags() & Qt.WindowType.WindowTransparentForInput)
-    o.show_state(HudState(0, 1.0, 2, 100.0, 200.0, -0.2, "Curva 1", 80.0, 0.3, 90.0, 3, None, True))
-    assert not o.grab().isNull()
+    assert not any(e.windowFlags() & Qt.WindowType.WindowTransparentForInput for e in o.elements.values())
+    o.show_state(_state(count=2, throttle=0.5, brake=0.1, ref_throttle=1.0, ref_brake=0.0))
+    assert all(not e.grab().isNull() for e in o.elements.values())
+    o.close()
+
+
+def test_hud_shows_only_the_chosen_elements_and_remembers_positions():
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    s = OverlaySettings(elements=["delta"], positions={"delta": [33, 44], "next": [99999, 99999]})
+    o = Overlay(s)
+    o.show()
+    assert [k for k, e in o.elements.items() if e.isVisible()] == ["delta"]
+    assert (o.elements["delta"].x(), o.elements["delta"].y()) == (33, 44)
+    assert o.elements["next"].x() < 5000                     # saved on a monitor that is gone: default place
+    o.elements["delta"].moved.emit("delta", 50, 60)
+    assert s.positions["delta"] == [50, 60]
+    s.elements = ["map"]
+    o.apply_settings()
+    assert [k for k, e in o.elements.items() if e.isVisible()] == ["map"]
+    o.reset_positions()
+    assert s.positions == {}
+    o.close()
+
+
+def test_hud_repaints_only_when_the_shown_value_changes():
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.overlay import DeltaElement, OverlaySettings
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = DeltaElement(OverlaySettings())
+    calls = []
+    e.update = lambda *a: calls.append(1)
+    for delta in (-0.201, -0.202, -0.199, -0.21):
+        e.feed(_state(delta=delta))
+    assert len(calls) == 2
+
+
+def test_map_colours_where_the_lap_loses_and_is_not_mirrored(reference):
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from coach_lmu.ui.overlay import MapElement, OverlaySettings, fit_track
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    m = MapElement(OverlaySettings())
+    m.set_reference(reference)
+    L, n = reference.length, m.BINS
+    for i in range(n):                                       # equal, then losing, then gaining
+        delta = 0.0 if i < 10 else (0.05 * (i - 10) if i < 20 else 0.5 - 0.05 * (i - 20) if i < 30 else 0.0)
+        m.feed(_state(d=(i + 0.5) * L / n, delta=delta))
+    assert m._bins[:9] == [0] * 9 and set(m._bins[11:19]) == {1} and set(m._bins[21:29]) == {-1}
+    pts = fit_track(np.array([0.0, 100.0]), np.array([0.0, 50.0]), 0, 0, 200, 200)
+    assert pts[1, 0] > pts[0, 0] and pts[1, 1] < pts[0, 1]   # +x to the right, +z upwards
+
+
+def test_countdown_is_in_time_with_the_beep(reference, other_session):
+    tracker = LiveTracker(dict(HUD), CFG["metrics"], reference)
+    prev, seq, last_change, steps, beeps = None, [], None, [], 0
+    for e in other_session.events:
+        if isinstance(e, SessionInfo):
+            tracker.on_session(e)
+        elif isinstance(e, ScoringSample):
+            tracker.on_scoring(e)
+        elif isinstance(e, TelemetrySample) and e.lap_number == 2:
+            st, evs = tracker.on_sample(e)
+            if any(isinstance(x, Beep) for x in evs):
+                beeps += 1
+                assert st.count == 0 and prev in (1, None, 0)    # FRENA together with the beep
+            if st.count != prev:
+                if prev in (3, 2, 1) and seq and seq[-1] == prev and last_change is not None:
+                    steps.append((prev, st.game_t - last_change))
+                seq.append(st.count)
+                last_change = st.game_t
+            prev = st.count
+    assert beeps >= 5
+    text = "".join("-" if c is None else str(c) for c in seq)
+    assert text.count("3210") >= 4
+    ones = [dt for n, dt in steps if n == 2]
+    assert ones and all(dt == pytest.approx(HUD["count_step_s"], abs=0.08) for dt in ones)
+
+
+def test_focus_limits_the_live_advice_and_falls_back():
+    from coach_lmu.coaching.live_coach import focus_history
+    h = [{"corner": 1, "kind": "vmin"}, {"corner": 2, "kind": "brake_later"}, {"corner": 3, "kind": "throttle_on"}]
+    assert focus_history(h, "auto") == (h, True)
+    assert [a["corner"] for a in focus_history(h, "braking")[0]] == [2]
+    assert [a["corner"] for a in focus_history(h, "exit")[0]] == [3]
+    assert focus_history(h, "consistency") == (h, False)     # nothing about it: automatic, and say so
+    assert focus_history([], "vmin") == ([], True)
+
+
+def test_short_cue_only_after_the_full_advice_and_before_the_beep(reference):
+    from coach_lmu.coaching.kinds import AdviceKind
+    from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach
+    c = next(c for c in reference.corners[1:] if c.brake_point is not None)
+    prev = reference.corners[reference.corners.index(c) - 1]
+    adv = [LiveAdvice(c.number, c.name, AdviceKind.BRAKE_LATER, f"{c.name}: +3 m", c.brake_point + 3, 1.0)]
+    v = 40.0
+    near = c.brake_point - v * (HUD["reaction_time_s"] + 1.6)
+    assert near > prev.exit_d
+
+    def run(cues, spoken_lap, lap=5, d=near, brake=0.0):
+        co = LiveCoach(CFG["coaching"], HUD, cues=cues)
+        co.set_reference(reference, adv)
+        co.windows = []                                      # no straight long enough for a sentence here
+        if spoken_lap is not None:
+            co.last_spoken_lap[c.number] = spoken_lap
+        return co, co.update(_state(lap=lap, d=d, speed_kmh=v * 3.6, next_corner=c.name, brake=brake), [])
+
+    co, says = run(True, 4)
+    assert [(s.reason, s.text) for s in says] == [("cue", "più tardi")]
+    assert co.update(_state(game_t=9.0, lap=5, d=near + 1, speed_kmh=v * 3.6, next_corner=c.name), []) == []
+    assert run(False, 4)[1] == []                            # switched off
+    assert run(True, None)[1] == []                          # the full advice was never heard
+    assert run(True, 5)[1] == []                             # already said in full this lap
+    assert run(True, 4, brake=0.5)[1] == []                  # already braking
+    assert run(True, 4, d=c.brake_point - v * 0.5)[1] == []  # would run over the beep
 
 
 def test_audio_only_hides_the_overlay_and_speaks_outcomes(tmp_path, reference):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     from coach_lmu.ui.audio import NullAudio
     from coach_lmu.ui.live_app import LiveController
-    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    from coach_lmu.ui.live_panel import LivePanel
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     settings = OverlaySettings(audio_only=True)
     sess = LiveSession(SyntheticSource(SyntheticScenario(laps=("out",))), CFG, lambda u: None, None, None,
                        analyze_fn=lambda ev: None)
-    overlay, panel = Overlay(settings), ControlPanel(settings, "voce finta")
+    overlay, panel = Overlay(settings), LivePanel(settings, "voce finta")
     ctl = LiveController(sess, overlay, panel, NullAudio(), settings, tmp_path / "o.json")
     assert not overlay.isVisible() and sess.worker.coach.audio_only
     panel.audio_only.setChecked(False)
@@ -499,12 +627,13 @@ def test_closing_the_panel_ends_the_session(tmp_path):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     from coach_lmu.ui.audio import NullAudio
     from coach_lmu.ui.live_app import LiveController
-    from coach_lmu.ui.overlay import ControlPanel, Overlay, OverlaySettings
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    from coach_lmu.ui.live_panel import LivePanel
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     settings = OverlaySettings()
     sess = LiveSession(SyntheticSource(SyntheticScenario(laps=("out",)), speed=1.0), CFG, lambda u: None,
                        None, None, analyze_fn=lambda ev: None)
-    overlay, panel = Overlay(settings), ControlPanel(settings, "voce finta")
+    overlay, panel = Overlay(settings), LivePanel(settings, "voce finta")
     ctl = LiveController(sess, overlay, panel, NullAudio(), settings, None)
     ended = []
     ctl.finished.connect(lambda: ended.append(1))

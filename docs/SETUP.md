@@ -97,7 +97,7 @@ Una registrazione occupa circa 65 MB all'ora.
 .venv\Scripts\python.exe -m coach_lmu live
 ```
 
-- Si aprono l'overlay (in alto a sinistra) e la finestra **Coach LMU**. Spunta «Sposta overlay» per trascinarlo, poi togli la spunta: torna trasparente ai clic.
+- Si aprono l'HUD e la finestra **Coach LMU**. Premi «Sposta gli elementi dell'HUD» per trascinarli, poi ripremilo: tornano trasparenti ai clic.
 - Il primo giro valido diventa il riferimento: da lì compaiono delta, conto alla rovescia della staccata, beep e flash dopo ogni curva. Con le sessioni salvate in precedenza il riferimento c'è già dal primo giro.
 - I consigli vocali partono con almeno 3 giri validi (di questa o delle sessioni precedenti), solo sui rettilinei.
 - In VR: `live --audio-only` (niente overlay, beep e voce, esito della curva detto a voce).

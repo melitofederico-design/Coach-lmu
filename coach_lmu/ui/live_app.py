@@ -45,7 +45,7 @@ class LiveController(QObject):
             panel.settings_changed.connect(self.on_settings)
             panel.stop_requested.connect(self.stop)
         if overlay is not None:
-            overlay.moved.connect(lambda *_: self.save_settings())
+            overlay.moved.connect(self.save_settings)
         self._lat_timer = QTimer(self)
         self._lat_timer.timeout.connect(self._show_latency)
         self._lat_timer.start(1000)
@@ -56,6 +56,8 @@ class LiveController(QObject):
         self.bridge.update.emit(u)
 
     def on_update(self, u: LiveUpdate) -> None:
+        if self._ended:
+            return                                       # late updates: the HUD may already be closed
         for _ in u.beeps:
             self.audio.beep()
             self.beeps += 1
@@ -66,6 +68,8 @@ class LiveController(QObject):
         if u.reference and self.panel is not None:
             self.panel.reference.setText(u.reference)
             self.overlay.set_status(u.reference)
+        if u.live_ref is not None and self.overlay is not None:
+            self.overlay.set_reference(u.live_ref)
         if u.status is not None:
             text = STATE_TEXT.get(u.status.state, u.status.state.value)
             if u.status.message:
@@ -96,17 +100,28 @@ class LiveController(QObject):
                                        f"99% sotto {lat['p99']:.1f} ms")
 
     def on_settings(self) -> None:
+        if self._ended:
+            return
         s = self.settings
         if self.overlay is not None:
             self.overlay.apply_settings()
             self.overlay.setVisible(not s.audio_only)
         self.session.worker.coach.audio_only = s.audio_only
+        self.session.worker.coach.cues = s.voice_cues
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
         self.save_settings()
 
     def save_settings(self) -> None:
         if self.settings_path is not None:
             self.settings.save(self.settings_path)
+
+    def release_panel(self) -> None:
+        """The main window reuses its panel for the next run: this one must no longer hear it."""
+        if self.panel is not None:
+            self.panel.lock_changed.disconnect(self.overlay.set_locked)
+            self.panel.settings_changed.disconnect(self.on_settings)
+            self.panel.stop_requested.disconnect(self.stop)
+            self.panel = None
 
     def stop(self) -> None:
         self.session.stop()

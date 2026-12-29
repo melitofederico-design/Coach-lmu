@@ -293,10 +293,13 @@ def cmd_analyze(args) -> int:
 
 def make_report(session_ref: str, out: Path | None = None) -> tuple[int, Path] | None:
     """Analyze a session (id or .clmu path), save what the next sessions need, write the HTML report."""
-    from coach_lmu.ui.report import render
     res = _analyze_session(session_ref)
-    if res is None:
-        return None
+    return None if res is None else write_report(res, out)
+
+
+def write_report(res, out: Path | None = None) -> tuple[int, Path]:
+    """The HTML report of an analysis already made by ``_analyze_session``."""
+    from coach_lmu.ui.report import render
     sid, analysis, config, coachings = res
     first = analysis.keys[0].key if analysis.keys else None
     title = f"sessione #{sid}" + (f" · {first.track} · {first.vehicle}" if first else "")

@@ -89,7 +89,7 @@ NOT_ENOUGH_LAPS = ("Servono almeno {n} giri validi con questa auto, pista e cond
                    "ne hai {have}.")
 NO_ADVICE = "Nessuna correzione: in questa curva sei già vicino al tuo meglio."
 NO_CLEAR_CAUSE = ("Qui perdi tempo, ma staccata, freno, velocità minima e gas sono vicini al tuo giro migliore: "
-                  "guarda nel report il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
+                  "guarda nell'analisi il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
 NO_ADVICE_ANY = "Nessuna correzione: in tutte le curve sei già vicino al tuo meglio."
 
 
@@ -124,3 +124,24 @@ def speakable(short: str) -> str:
     text = re.sub(r"(\d+) m\b", r"\1 metri", text)
     text = re.sub(r"(\d+)%", r"\1 per cento", text)
     return text.replace(" (stima)", ", stima") + "."
+
+
+_CUES = {
+    K.BRAKE_LATER: "più tardi",
+    K.BRAKE_EARLIER: "prima",
+    K.BRAKE_CONSISTENCY: "stesso punto",
+    K.BRAKE_PRESSURE: "freno deciso",
+    K.VMIN: "più velocità",
+    K.THROTTLE_ON: "gas prima",
+    K.FULL_THROTTLE: "gas pieno prima",
+}
+
+
+def cue(kind: K) -> str:
+    """Two or three words just before a corner: a reminder of the advice already given in full."""
+    return _CUES[kind]
+
+
+FOCUS_LABELS = {"auto": "Automatico", "braking": "Frenata", "vmin": "Velocità in curva", "exit": "Uscita e gas",
+                "consistency": "Costanza"}
+FOCUS_EMPTY = "nessun consiglio su «{focus}»: uso l'automatico"

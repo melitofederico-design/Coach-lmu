@@ -54,6 +54,8 @@ class LiveReference:
     x: np.ndarray
     z: np.ndarray
     corners: list[LiveCorner]
+    throttle: np.ndarray | None = None
+    brake: np.ndarray | None = None
 
     @property
     def length(self) -> float:
@@ -69,7 +71,7 @@ class LiveReference:
             live.append(LiveCorner(c.number, c.name, m.brake_point, apex, m.vmin_kmh or 0.0, m.min_gear,
                                    c.seg_start, c.seg_end, min(exit_d, c.seg_end)))
         return LiveReference(key_id, trace.label, trace.lap_time, trace.d.copy(), trace.t.copy(),
-                             trace.x.copy(), trace.z.copy(), live)
+                             trace.x.copy(), trace.z.copy(), live, trace.throttle.copy(), trace.brake.copy())
 
 
 # --------------------------------------------------------------------------- outputs
@@ -98,6 +100,11 @@ class HudState:
     target_gear: int | None
     flash: Flash | None
     has_reference: bool
+    count: int | None = None       # 3, 2, 1, then 0 = "FRENA", in time with the beep; else None
+    throttle: float = 0.0
+    brake: float = 0.0
+    ref_throttle: float | None = None   # the reference pedals at this point of the lap
+    ref_brake: float | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +194,7 @@ class LiveTracker:
         self.prev_brake = 0.0
         self.prev_throttle = 0.0
         self.flash: Flash | None = None
+        self._go_until = -1.0                  # game time until which "FRENA" stays on
         self._corners: list[_CornerLive] = []
         self._scoring: ScoringSample | None = None
         self.set_reference(reference)
@@ -208,6 +216,7 @@ class LiveTracker:
         self.prev_t = None
         self._scoring = None
         self.flash = None
+        self._go_until = -1.0
 
     def on_scoring(self, s: ScoringSample) -> None:
         if s.track_length > 0 and self.ref is None:
@@ -290,7 +299,7 @@ class LiveTracker:
         ref = self.ref
         delta = None
         next_name = to_brake = countdown = vmin_t = None
-        gear_t = None
+        gear_t = count = ref_thr = ref_brk = None
         if ref is not None:
             if 0.0 <= self.d <= ref.length:
                 delta = (t - self.lap_t0) - float(np.interp(self.d, ref.d, ref.t))
@@ -303,13 +312,31 @@ class LiveTracker:
                 start = self.hud["countdown_start_m"]
                 if dist <= start:
                     countdown = max(0.0, dist / start)
+                count = self._count(corner, dist, v)
+            if ref.throttle is not None and ref.brake is not None:
+                ref_thr = float(np.interp(self.d, ref.d, ref.throttle))
+                ref_brk = float(np.interp(self.d, ref.d, ref.brake))
+            if any(isinstance(e, Beep) for e in events):
+                self._go_until = t + self.hud["count_go_s"]
+            if t < self._go_until:
+                count = 0
         if self.flash is not None and t > self.flash.until_t:
             self.flash = None
         self.prev_t = t
         self.prev_brake, self.prev_throttle = s.brake, s.throttle
         state = HudState(s.host_ns, t, self.lap, self.d, v * 3.6, delta, next_name, to_brake, countdown,
-                         vmin_t, gear_t, self.flash, ref is not None)
+                         vmin_t, gear_t, self.flash, ref is not None, count, s.throttle, s.brake, ref_thr, ref_brk)
         return state, events
+
+    def _count(self, corner: LiveCorner, dist: float, v: float) -> int | None:
+        """3, 2, 1 in equal time steps that end exactly when the braking beep fires."""
+        if corner.brake_point is None or v < 1.0:
+            return None
+        left = dist / v - self.hud["reaction_time_s"]
+        if left <= 0.0:
+            return None
+        n = math.ceil(left / self.hud["count_step_s"])
+        return n if n <= 3 else None
 
     def _next_corner(self) -> tuple[LiveCorner, float] | None:
         corners = self.ref.corners

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, live_advice
+from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
 from coach_lmu.sources.base import (Event, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
@@ -41,6 +41,7 @@ class LiveUpdate:
     results: list[CornerResult] = field(default_factory=list)
     status: SourceStatus | None = None
     reference: str | None = None        # human text when the reference changes
+    live_ref: LiveReference | None = None   # the new reference itself (HUD map), with ``reference``
     processed_ns: int = 0               # time.perf_counter_ns() when the update was ready
 
 
@@ -128,6 +129,7 @@ class LiveWorker(threading.Thread):
         self.error: BaseException | None = None
         self._session_t0: float | None = None
         self._first_done = False
+        self._new_ref: LiveReference | None = None
 
     def offer_reference(self, bundle: ReferenceBundle) -> None:
         self._pending_ref.put(bundle)                # swapped by the live thread, between samples
@@ -147,6 +149,7 @@ class LiveWorker(threading.Thread):
                 continue
             self.tracker.set_reference(b.ref)
             self.coach.set_reference(b.ref, b.advice)
+            self._new_ref = b.ref
             text = b.text
 
     def run(self) -> None:
@@ -171,12 +174,16 @@ class LiveWorker(threading.Thread):
                 elif isinstance(ev, ScoringSample):
                     self.tracker.on_scoring(ev)
                 elif isinstance(ev, SourceStatus):
-                    self.on_update(LiveUpdate(None, status=ev, reference=ref_text,
+                    self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
                                               processed_ns=time.perf_counter_ns()))
                     if ev.state in _TERMINAL:
                         break
         except BaseException as exc:
             self.error = exc
+
+    def _take_ref(self) -> LiveReference | None:
+        ref, self._new_ref = self._new_ref, None
+        return ref
 
     def _sample(self, s: TelemetrySample, ref_text: str | None) -> None:
         self.history.append(s)
@@ -188,7 +195,7 @@ class LiveWorker(threading.Thread):
         self.samples += 1
         if s.host_ns:
             self.latencies_ns.append(now - s.host_ns)
-        self.on_update(LiveUpdate(state, beeps, says, results, None, ref_text, now))
+        self.on_update(LiveUpdate(state, beeps, says, results, None, ref_text, self._take_ref(), now))
         if self.analysis is not None:
             if self._session_t0 is None:
                 self._session_t0 = s.elapsed_time
@@ -202,8 +209,12 @@ class LiveWorker(threading.Thread):
 # --------------------------------------------------------------------------- analysis -> reference
 
 
-def make_analyze_fn(cfg: dict, db_path: Path | None) -> AnalyzeFn:
-    """Full analysis of the session so far + earlier sessions in the DB -> live reference and advice."""
+def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto") -> AnalyzeFn:
+    """Full analysis of the session so far + earlier sessions in the DB -> live reference and advice.
+
+    ``focus`` (see ``kinds.FOCUS_KINDS``) limits the live advice to what the driver wants to work on.
+    """
+    from coach_lmu.coaching import messages_it as M
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze
 
@@ -230,9 +241,12 @@ def make_analyze_fn(cfg: dict, db_path: Path | None) -> AnalyzeFn:
             co = coach(ka, cfg, db.previous_advice(key_id, big) if db else None)
             history = co.history() if co.enough_laps else (db.previous_advice(key_id, big) if db else [])
             names = {c.number: c.name for c in ka.corners}
+            history, found = focus_history(history, focus)
             advice = live_advice(history, names, cfg["coaching"]["session_plan_corners"])
             m, s = divmod(ka.reference.lap_time, 60)
             text = f"Riferimento {int(m)}:{s:06.3f} ({ka.reference_source})"
+            if not found:
+                text += " · " + M.FOCUS_EMPTY.format(focus=M.FOCUS_LABELS[focus])
             return ReferenceBundle(live_ref, advice, text)
         finally:
             if db is not None:
@@ -249,7 +263,8 @@ class LiveSession:
 
     def __init__(self, source: TelemetrySource, cfg: dict, on_update: Callable[[LiveUpdate], None],
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
-                 analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None) -> None:
+                 analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None,
+                 focus: str = "auto", cues: bool = False) -> None:
         from coach_lmu import __version__
         from coach_lmu.sources.runner import AcquisitionThread
         from coach_lmu.storage.recorder import RecorderThread
@@ -268,10 +283,10 @@ class LiveSession:
             outputs.append(rec_q)
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"])
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
-        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only)
+        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues)
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"])
-        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path), self.worker.offer_reference,
+        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis
 

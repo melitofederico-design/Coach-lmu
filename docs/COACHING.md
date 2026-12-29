@@ -48,6 +48,8 @@ Un messaggio lungo parte solo se finisce dentro la stessa finestra: la sua durat
 ### Cosa dice la voce (`live_coach.py`, Fase 5)
 - **Consiglio della curva**: le `session_plan_corners` curve con priorità più alta, con la frase breve del consiglio resa parlabile (es. «Curva 4: più 3 all'apice.»). Viene detto sul rettilineo prima della curva o, se la frase non ci sta, su quello prima ancora (la curva è sempre nominata). La stessa curva al massimo ogni `voice_repeat_laps` giri.
 - **Da dove vengono i consigli**: dal coaching della sessione in corso appena ci sono 3 giri validi (contando le sessioni precedenti), altrimenti dai consigli salvati nella sessione precedente.
+- **Promemoria** (`voice_cues`): nei giri in cui il consiglio completo, già sentito, non viene ripetuto, poche parole prima della staccata («più tardi»). Mai in frenata né nella curva precedente, e finisce prima del beep (`cue_max_ahead_s`, `cue_gap_s`).
+- **Tema** (`focus`): limita i consigli live a frenata, velocità in curva, uscita o costanza; se non ce ne sono usa quelli automatici e lo dice.
 - **Rinforzo**: se in una curva raggiungi l'obiettivo del consiglio (es. Vmin ≥ obiettivo − 1 km/h, staccata entro 1 m dal punto proposto), alla finestra successiva: «Curva 4: bravo, così.».
 - **Solo audio (VR)**: l'esito del flash viene detto a voce alla finestra successiva («Curva 3, staccata 7 metri prima, velocità meno 4.»).
 - Al massimo 3 messaggi in attesa: quelli vecchi vengono scartati, mai accodati all'infinito.
