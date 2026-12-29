@@ -10,7 +10,7 @@ import numpy as np
 
 from coach_lmu.core.corners import CornerDef
 from coach_lmu.core.laps import LapTrace
-from coach_lmu.core.rivals import RIVAL_LABEL
+from coach_lmu.core.rivals import RIVAL_LABEL, fuel_band
 from coach_lmu.core.session_summary import SessionSummary
 
 TRACE_CHANNELS = ("d", "t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
@@ -99,6 +99,21 @@ MIGRATIONS: list[str] = [
         data BLOB NOT NULL,
         PRIMARY KEY (session_id, key_id)
     );
+    """,
+    # v6: one lap per fuel band (tenths of the tank, -1 unknown), so a light car cannot hide a comparable one
+    """
+    ALTER TABLE rival_laps RENAME TO rival_laps_v5;
+    CREATE TABLE rival_laps (
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        key_id TEXT NOT NULL,
+        fuel_band INTEGER NOT NULL,
+        fuel REAL,
+        lap_time REAL NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (session_id, key_id, fuel_band)
+    );
+    INSERT INTO rival_laps SELECT session_id, key_id, -1, NULL, lap_time, data FROM rival_laps_v5;
+    DROP TABLE rival_laps_v5;
     """,
 ]
 
@@ -198,14 +213,20 @@ class Database:
     # -- laps of other cars ----------------------------------------------------
     def save_rival(self, session_id: int, key_id: str, trace: LapTrace) -> None:
         with self.conn:
-            self.conn.execute("INSERT OR REPLACE INTO rival_laps (session_id, key_id, lap_time, data) "
-                              "VALUES (?,?,?,?)", (session_id, key_id, trace.lap_time, trace_to_blob(trace)))
+            fuel = trace.meta.get("fuel")
+            self.conn.execute("INSERT OR REPLACE INTO rival_laps (session_id, key_id, fuel_band, fuel, lap_time, data) "
+                              "VALUES (?,?,?,?,?,?)", (session_id, key_id, fuel_band(fuel), fuel, trace.lap_time,
+                                                       trace_to_blob(trace)))
 
     def prior_rivals(self, key_id: str, before_session_id: int) -> list[LapTrace]:
-        """The fastest lap of another car seen in earlier sessions for this key (empty or one)."""
-        row = self.conn.execute("SELECT * FROM rival_laps WHERE key_id = ? AND session_id < ? "
-                                "ORDER BY lap_time, session_id LIMIT 1", (key_id, before_session_id)).fetchone()
-        return [] if row is None else [blob_to_trace(row["data"], row["lap_time"], RIVAL_LABEL, {})]
+        """The fastest lap of another car seen in earlier sessions for this key, per fuel band."""
+        rows = self.conn.execute("SELECT * FROM rival_laps WHERE key_id = ? AND session_id < ? "
+                                 "ORDER BY lap_time, session_id", (key_id, before_session_id))
+        best: dict[int, LapTrace] = {}
+        for row in rows:
+            if row["fuel_band"] not in best:
+                best[row["fuel_band"]] = blob_to_trace(row["data"], row["lap_time"], RIVAL_LABEL, {"fuel": row["fuel"]})
+        return list(best.values())
 
     def trace_keys(self, before_session_id: int) -> list[str]:
         return [r[0] for r in self.conn.execute(

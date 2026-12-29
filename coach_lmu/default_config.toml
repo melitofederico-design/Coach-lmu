@@ -66,6 +66,7 @@ min_rate_hz = 20.0               # a lap with fewer real updates per second is n
 max_gap_s = 0.25                 # longest hole accepted in a lap
 max_time_error_s = 0.25          # telemetry duration vs official lap time
 min_brake_agreement = 0.8        # share of the braking in which the car really slows down
+max_lighter_fuel = 0.10          # share of the tank: a lap set with less fuel than yours by more than this is not followed
 corner_ok_loss_s = 0.15          # a corner "worked" within this time of your best there
 base_laps = 3                    # the steps start from the median of your last N laps that worked
 vmin_step_kmh = 4.0              # largest step of the minimum-speed target (braking: braking_margin.max_shift_m)

@@ -17,6 +17,21 @@ Con i soli giri propri il pilota diventa costante ma non scopre dove si può and
 - **Beep e velocità obiettivo vanno a passi:** base = mediana degli ultimi 3 giri in cui la curva è riuscita (entro 0,15 s dal proprio meglio lì), più al massimo 5 m e 4 km/h verso l'altro pilota. Un passo fallito non sposta l'obiettivo. Dove l'altro non è più veloce, resta la base del pilota.
 - Giro ideale, stime di margine e costanza restano calcolati solo sui giri del pilota.
 
+## Carburante (aggiunto nella 0.5.1)
+Un giro da scarico è più veloce per il peso, non per la guida. Verificato su 5 dump di `diagnose`:
+
+| Campo delle auto remote | Cosa contiene |
+|---|---|
+| `mFuel` (telemetria) | Sempre metà serbatoio: segnaposto, inutilizzabile |
+| `mWear` (telemetria) | Sempre 1,000: segnaposto |
+| `mFuelFraction` (scoring, 0–255) | Valori reali nelle sessioni 5 (qualifica) e 10 (gara); **sempre 0 nella sessione 1** (prova libera) |
+| `mVirtualEnergy` | Reale, ma non indica il peso (in qualifica è alta con pochi litri) e la LMP2 non la usa |
+
+- Un giro è confrontabile se l'altra auto aveva al massimo il 10% del serbatoio **in meno** del pilota (mediana dei suoi giri validi; per la propria auto `mFuel / mFuelCapacity`, che coincide con `mFuelFraction`).
+- `mFuelFraction = 0` vale «non pubblicato». Un giro così si usa solo se non ce n'è uno confrontabile, con la scritta «carburante non noto».
+- Si conserva il giro più veloce per ogni decimo di serbatoio, così uno da scarico non nasconde quelli confrontabili.
+- Nessuna correzione del tempo in base al peso: servirebbe un coefficiente che non conosciamo.
+
 ## Limiti
-- Assetto, carburante e gomme dell'altro sono ignoti.
+- Assetto e usura gomme dell'altro sono ignoti; in prova libera anche il carburante.
 - La precisione dei dati delle auto remote va ancora misurata in pista.

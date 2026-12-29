@@ -218,9 +218,12 @@ class HomePage(QWidget):
         ref = ka.reference
         self.ref_time.setText(fmt_lap(ref.lap_time) if ref else "–")
         self.ref_title.setText("IL PIÙ VELOCE" if ka.rival else "IL TUO RIFERIMENTO")
-        alone = " · con la tua auto non ho ancora visto nessuno più veloce" if self.settings.reference != "self" else ""
+        alone = ("" if self.settings.reference == "self" else
+                 f" · {fmt_lap(ka.lighter.lap_time)} di un altro pilota escluso: era più scarico di te" if ka.lighter else
+                 " · con la tua auto non ho ancora visto nessuno più veloce")
         self.ref_note.setText("ancora nessun giro valido" if ref is None
-                              else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)}" if ka.rival
+                              else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)} · {ka.reference_source.rpartition(' · ')[2]}"
+                              + (alone if ka.lighter else "") if ka.rival
                               else f"il tuo miglior giro valido · {ka.reference_source}{alone}")
         self.ideal_time.setText(fmt_lap(ka.ideal.time) if ka.ideal else "–")
         goal = ref.lap_time if ka.rival else ka.ideal.time if ka.ideal else None

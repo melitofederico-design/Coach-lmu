@@ -52,6 +52,8 @@ Nella pagina «In pista»:
 
 Serve prima un tuo giro valido. Il **beep non salta alla staccata dell'altro**: parte da dove freni tu e si sposta di 5 m al massimo verso la sua. Il passo dopo arriva quando quello precedente ti riesce, cioè quando la curva non diventa più lenta. Anche la velocità obiettivo sale a piccoli passi. Assetto e carburante dell'altro possono essere diversi: se la macchina non ci sta, fermati prima.
 
+**Carburante.** Chi gira da scarico, per esempio in qualifica, è più veloce anche solo per il peso. L'app non segue un giro fatto con oltre il 10% di serbatoio in meno di te, e te lo dice. LMU pubblica il carburante degli altri in qualifica e in gara, ma **non in prova libera**: lì vedi «carburante non noto» e il confronto va preso con prudenza.
+
 L'app non legge né salva i nomi dei piloti. I giri con dati imprecisi vengono scartati.
 
 ## L'HUD durante la guida

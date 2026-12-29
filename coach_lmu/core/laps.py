@@ -13,7 +13,7 @@ from typing import Iterable
 
 import numpy as np
 
-from coach_lmu.sources.base import Event, ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.base import Event, FuelSample, ScoringSample, SessionInfo, TelemetrySample
 
 CHANNELS = ("t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
             "x", "y", "z", "yaw_rate")
@@ -50,6 +50,7 @@ class RawLap:
     sector2: float = -1.0
     raining: float = 0.0
     wetness: float = 0.0
+    fuel: float | None = None            # share of the tank at the start of the lap
     distance: np.ndarray | None = None   # rebuilt lap distance per sample
 
     @property
@@ -105,6 +106,7 @@ class _LapAccumulator:
         self.track_length = info.track_length
         self.rain: list[float] = []
         self.wet: list[float] = []
+        self.fuel: float | None = None
 
     def add(self, s: TelemetrySample) -> None:
         self.rows.append((s.elapsed_time, s.speed, s.throttle, s.brake, s.clutch, s.steering,
@@ -125,7 +127,7 @@ class _LapAccumulator:
             invalidated=self.invalid, anchors_t=anchors[:, 0], anchors_d=anchors[:, 1],
             track_length=self.track_length, closed=closed,
             raining=float(np.mean(self.rain)) if self.rain else 0.0,
-            wetness=float(np.mean(self.wet)) if self.wet else 0.0,
+            wetness=float(np.mean(self.wet)) if self.wet else 0.0, fuel=self.fuel,
         )
 
 
@@ -142,6 +144,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
     cur: _LapAccumulator | None = None
     last_total: int | None = None
     pending_scoring: ScoringSample | None = None
+    fuel: float | None = None
 
     def close(closed: bool) -> None:
         nonlocal cur
@@ -157,6 +160,11 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
             info = ev
             game_session = ev.session
             last_total = None
+            fuel = None
+        elif isinstance(ev, FuelSample):
+            fuel = ev.fuel
+            if cur is not None and cur.fuel is None:
+                cur.fuel = fuel
         elif isinstance(ev, TelemetrySample):
             if info is None:
                 continue
@@ -164,6 +172,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
                 close(ev.lap_number == cur.lap_number + 1)
             if cur is None:
                 cur = _LapAccumulator(info, game_session, ev.lap_number, len(laps))
+                cur.fuel = fuel
                 if pending_scoring is not None:
                     _add_anchor(cur, pending_scoring)
                     pending_scoring = None

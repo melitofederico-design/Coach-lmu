@@ -7,7 +7,7 @@ Layout::
 
 Record types: 0 header (JSON), 1 telemetry (fixed struct), 2 scoring (fixed
 struct), 3 session info (JSON), 4 source status (JSON), 5 lap of another car
-(JSON line, then compressed numpy arrays).
+(JSON line, then compressed numpy arrays), 6 player's fuel (JSON).
 
 The file is append-only and flushed periodically. A crash leaves at most a
 partial final record; the reader stops at the last record whose CRC checks
@@ -30,6 +30,7 @@ import numpy as np
 
 from coach_lmu.sources.base import (
     Event,
+    FuelSample,
     RivalLap,
     ScoringSample,
     SessionInfo,
@@ -53,6 +54,7 @@ class RecordType(enum.IntEnum):
     SESSION = 3
     STATUS = 4
     RIVAL_LAP = 5
+    FUEL = 6
 
 
 class RecordingError(ValueError):
@@ -85,6 +87,8 @@ def encode_event(event: Event) -> tuple[RecordType, bytes]:
         buf = io.BytesIO()
         np.savez_compressed(buf, **event.channels)
         return RecordType.RIVAL_LAP, json.dumps(head, sort_keys=True).encode("utf-8") + b"\n" + buf.getvalue()
+    if isinstance(event, FuelSample):
+        return RecordType.FUEL, json.dumps(as_dict(event)).encode("utf-8")
     raise TypeError(f"cannot record {type(event).__name__}")
 
 
@@ -102,6 +106,8 @@ def decode_event(rtype: int, payload: bytes) -> Event:
         head, _, blob = payload.partition(b"\n")
         with np.load(io.BytesIO(blob)) as data:
             return RivalLap(**json.loads(head), channels={k: data[k] for k in data.files})
+    if rtype == RecordType.FUEL:
+        return FuelSample(**json.loads(payload))
     raise RecordingError(f"unknown record type {rtype}")
 
 

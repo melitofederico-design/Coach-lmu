@@ -39,6 +39,8 @@ class _Car:
     last_pos: tuple | None = None
     model: str = ""
     compound: str = ""
+    lap_fuel: float | None = None                          # at the start of the lap being driven
+    done_fuel: float | None = None                         # at the start of the lap just completed
 
 
 def brake_agreement(raw: RawLap, min_brake: float = 0.3, min_speed: float = 15.0) -> float:
@@ -66,13 +68,13 @@ def quality_problems(raw: RawLap, cfg: dict) -> list[str]:
 
 
 class RivalLaps:
-    """Feed it frames; it returns a ``RivalLap`` each time a car sets the fastest lap seen so far."""
+    """Feed it frames; it returns a ``RivalLap`` when a car sets the fastest lap seen with that much fuel or more."""
 
     def __init__(self, cfg: dict) -> None:
         self.cfg, self.rcfg = cfg, cfg["rivals"]
         self.info: SessionInfo | None = None
         self.cars: dict[int, _Car] = {}
-        self.best: dict[tuple, float] = {}
+        self.best: dict[tuple, list[tuple[float, int]]] = {}      # conditions -> (lap time, fuel band)
         self.stats: Counter = Counter()
         self.rates: list[float] = []
 
@@ -93,11 +95,14 @@ class RivalLaps:
                 car.events.append(s)
             if len(car.events) > _MAX_EVENTS:
                 car.events.clear()
-        return self._scoring(f.car, car, f.scoring) if f.scoring is not None else None
+        return self._scoring(f.car, car, f.scoring, f.fuel) if f.scoring is not None else None
 
-    def _scoring(self, number: int, car: _Car, s: ScoringSample) -> RivalLap | None:
+    def _scoring(self, number: int, car: _Car, s: ScoringSample, fuel: float | None) -> RivalLap | None:
         if car.last_total is not None and s.total_laps > car.last_total:
             car.pending = (s, car.last_flag)
+            car.done_fuel, car.lap_fuel = car.lap_fuel, None
+        if car.lap_fuel is None:
+            car.lap_fuel = fuel
         car.last_total, car.last_flag = s.total_laps, s.count_lap_flag
         car.events.append(s)
         if car.pending is None:
@@ -110,7 +115,7 @@ class RivalLaps:
             return None
         raw = None
         cond = (self.info.track_name, car.model, car.compound, row.avg_path_wetness > self._wet, row.raining > 0)
-        faster = 0.0 < row.last_lap_time < self.best.get(cond, float("inf"))
+        faster = row.last_lap_time > 0.0 and not self._beaten(cond, row.last_lap_time, fuel_band(car.done_fuel))
         if faster:
             closed = [r for r in split_laps([self.info, *car.events]) if r.closed]
             if not closed and s.current_et - row.current_et <= 3.0:
@@ -124,6 +129,10 @@ class RivalLaps:
         if raw is None:
             return None
         return self._check(number, car, raw, row, flag, cond)
+
+    def _beaten(self, cond: tuple, lap_time: float, band: int) -> bool:
+        """A lap at least as fast is known with the same fuel or more (unknown fuel: only among its likes)."""
+        return any(t <= lap_time and (b >= band if band >= 0 else b < 0) for t, b in self.best.get(cond, []))
 
     @property
     def _wet(self) -> float:
@@ -147,12 +156,14 @@ class RivalLaps:
         if problems:
             self.stats.update(set(problems))
             return None
-        self.best[cond] = raw.lap_time
+        self.best.setdefault(cond, []).append((raw.lap_time, fuel_band(car.done_fuel)))
         self.stats["giri usabili"] += 1
+        self.stats["con carburante noto"] += car.done_fuel is not None
         return RivalLap(vehicle_model=car.model, track_name=self.info.track_name, track_length=raw.track_length,
                         compound=car.compound, raining=raw.raining, avg_path_wetness=raw.wetness,
                         lap_time=raw.lap_time, step=trace.step,
-                        channels={c: getattr(trace, c).astype(np.float32) for c in CHANNELS})
+                        channels={c: getattr(trace, c).astype(np.float32) for c in CHANNELS},
+                        fuel=car.done_fuel)
 
     def summary(self) -> str:
         if not self.stats:
@@ -163,7 +174,43 @@ class RivalLaps:
 
 def trace_of(lap: RivalLap) -> LapTrace:
     ch = {c: np.asarray(v, dtype=float) for c, v in lap.channels.items()}
-    return LapTrace(d=np.arange(len(ch["t"])) * lap.step, lap_time=lap.lap_time, label=RIVAL_LABEL, **ch)
+    return LapTrace(d=np.arange(len(ch["t"])) * lap.step, lap_time=lap.lap_time, label=RIVAL_LABEL,
+                    meta={"fuel": lap.fuel}, **ch)
+
+
+def fuel_band(fuel: float | None) -> int:
+    """Tenths of the tank; -1 when the game does not publish it."""
+    return -1 if fuel is None else min(int(fuel * 10), 9)
+
+
+@dataclass
+class RivalChoice:
+    trace: LapTrace | None = None
+    note: str = ""                      # what is known about its fuel (Italian)
+    lighter: LapTrace | None = None     # the fastest lap left out because that car was lighter
+
+
+def choose_rival(rivals: list[LapTrace], own_time: float, own_fuel: float | None, max_lighter: float) -> RivalChoice:
+    """The fastest lap worth following: never one set with clearly less fuel than the driver has.
+
+    A lap with known, comparable fuel wins over a faster one whose fuel is not published.
+    """
+    out = RivalChoice()
+    faster = sorted((r for r in rivals if r.lap_time < own_time), key=lambda r: r.lap_time)
+    unknown = None
+    for r in faster:
+        fuel = r.meta.get("fuel")
+        if fuel is None or own_fuel is None:
+            unknown = unknown or r
+        elif fuel < own_fuel - max_lighter:
+            out.lighter = out.lighter or r
+        elif out.trace is None:
+            out.trace, out.note = r, f"carburante {fuel:.0%}, tu {own_fuel:.0%}"
+    if out.trace is None and unknown is not None:
+        out.trace, out.note = unknown, "carburante non noto"
+    if out.trace is not None and out.lighter is not None and out.lighter.lap_time >= out.trace.lap_time:
+        out.lighter = None
+    return out
 
 
 # --------------------------------------------------------------------------- steps

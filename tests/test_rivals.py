@@ -16,10 +16,10 @@ from coach_lmu.config import load_defaults
 from coach_lmu.core.analysis import analyze
 from coach_lmu.core.live import LiveReference
 from coach_lmu.core.metrics import CornerMetrics
-from coach_lmu.core.rivals import (BRAKE_MISMATCH, GAPS, LOW_RATE, NOT_OFFICIAL, RIVAL_LABEL, RivalLaps,
+from coach_lmu.core.rivals import (BRAKE_MISMATCH, GAPS, LOW_RATE, NOT_OFFICIAL, RIVAL_LABEL, RivalLaps, choose_rival,
                                    step_targets, trace_of)
 from coach_lmu.live_pipeline import RivalWorker, make_analyze_fn
-from coach_lmu.sources.base import RivalFrame, RivalLap, ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.base import FuelSample, RivalFrame, RivalLap, ScoringSample, SessionInfo, TelemetrySample
 from coach_lmu.sources.lmu_native import LmuNativeSource
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
 from coach_lmu.storage import paths
@@ -112,8 +112,8 @@ def test_reference_is_the_faster_driver_and_targets_move_by_small_steps(me, riva
     events = [*me, *rival_laps]
     own = analyze(events, CFG).keys[0]
     ka = analyze(events, CFG, follow_fastest=True).keys[0]
-    assert not own.rival and own.reference_source != RIVAL_LABEL
-    assert ka.rival and ka.reference_source == RIVAL_LABEL
+    assert not own.rival and RIVAL_LABEL not in own.reference_source
+    assert ka.rival and ka.reference_source == f"{RIVAL_LABEL} · carburante non noto"
     assert ka.reference.lap_time < ka.own_best.lap_time == own.reference.lap_time
     assert not any(lap.is_reference for lap in ka.laps)
     ref = LiveReference.build("k", ka.reference, ka.corners, [s.ref for s in ka.corner_summaries], 50.0, ka.targets)
@@ -234,3 +234,90 @@ def test_saved_and_used_in_the_next_session(me, rival_laps):
     db = Database(paths.database_path())
     assert db.conn.execute("SELECT COUNT(*) FROM rival_laps").fetchone()[0] == 1
     db.close()
+
+
+# -- fuel -------------------------------------------------------------------------
+
+
+def _trace(lap, time, fuel):
+    return trace_of(replace(lap, lap_time=time, fuel=fuel))
+
+
+def test_a_lighter_car_is_not_followed(rival_laps):
+    lap = rival_laps[-1]
+    light, same, heavy, unknown = (_trace(lap, *x) for x in ((60.0, .1), (62.0, .55), (63.0, .9), (61.0, None)))
+    c = choose_rival([light, same, heavy, unknown], 70.0, 0.6, 0.1)
+    assert c.trace is same and c.lighter is light and c.note == "carburante 55%, tu 60%"
+    assert choose_rival([light, heavy], 70.0, 0.15, 0.1).trace is light          # in qualifying you are light too
+    c = choose_rival([light, unknown], 70.0, 0.6, 0.1)
+    assert c.trace is unknown and c.note == "carburante non noto" and c.lighter is light
+    c = choose_rival([light], 70.0, 0.6, 0.1)
+    assert c.trace is None and c.lighter is light
+    assert choose_rival([light, same], 59.0, 0.6, 0.1).lighter is None           # slower than you: no matter
+
+
+def test_a_light_lap_does_not_hide_a_comparable_one(fast):
+    """The same car is light in its fastest lap: the slower laps with more fuel are kept too."""
+    fuel = iter([0.9] * 10**6)
+    b = RivalLaps(CFG)
+    b.on_session(next(e for e in fast if isinstance(e, SessionInfo)))
+    laps = [x for f in _frames(fast) if (x := b.on_frame(replace(f, fuel=next(fuel)))) is not None]
+    assert laps and all(x.fuel == 0.9 for x in laps)
+    best = laps[-1].lap_time
+    assert b._beaten(next(iter(b.best)), best + 1, 2) and not b._beaten(next(iter(b.best)), best - 1, 2)
+    b.best = {k: [(best - 5, 1)] for k in b.best}                     # someone lighter was much faster
+    assert not b._beaten(next(iter(b.best)), best, 9)
+    assert not b._beaten(next(iter(b.best)), best, -1)
+
+
+def test_fuel_from_recording_to_reference(me, rival_laps, tmp_path):
+    i = next(n for n, e in enumerate(me) if isinstance(e, TelemetrySample))
+    heavy_me = [*me[:i], FuelSample(0.8), *me[i:]]
+    light = [replace(x, fuel=0.1) for x in rival_laps]
+    p = tmp_path / "f.clmu"
+    with RecordingWriter(p, {}) as w:
+        for ev in [*heavy_me, *light]:
+            w.write(ev)
+    ka = analyze(read_all(p)[1], CFG, follow_fastest=True).keys[0]
+    assert ka.laps[0].raw.fuel == 0.8
+    assert not ka.rival and ka.lighter.lap_time == pytest.approx(rival_laps[-1].lap_time)
+    ka = analyze([*heavy_me, *(replace(x, fuel=0.75) for x in rival_laps)], CFG, follow_fastest=True).keys[0]
+    assert ka.rival and "carburante 75%, tu 80%" in ka.reference_source
+
+
+def test_database_keeps_one_lap_per_fuel_band(rival_laps):
+    paths.ensure_dirs()
+    db = Database(paths.data_dir() / "bands.db")
+    db.conn.execute("PRAGMA foreign_keys = OFF")
+    for sid, time, fuel in ((1, 60.0, .1), (1, 62.0, .55), (2, 61.0, .58), (2, 59.0, None), (3, 50.0, .1)):
+        db.save_rival(sid, "k", _trace(rival_laps[-1], time, fuel))
+    got = {(tr.lap_time, tr.meta["fuel"]) for tr in db.prior_rivals("k", 3)}
+    assert got == {(60.0, .1), (61.0, .58), (59.0, None)}
+    db.close()
+
+
+def test_native_fuel_zero_means_not_published(fast):
+    syn = SyntheticSource(SyntheticScenario(laps=("flying",), abrupt_end_after_s=3.0))
+    game = FakeLmu()
+    game.write_session(next(e for e in syn.events if isinstance(e, SessionInfo)))
+    game.player_telem.mFuel, game.player_telem.mFuelCapacity = 57.5, 115.0
+    game.obj.telemetry.telemInfo[0].mVehicleModel = b"Synthetic GT3"
+    src = LmuNativeSource(open_view=game.view, open_waiter=None, monotonic=lambda: 0.0, rival_max_cars=4)
+    src.open()
+    out = []
+    n = 0
+    for ev in syn.events:
+        if isinstance(ev, TelemetrySample):
+            game.write_telemetry(ev)
+            game.as_rival().write_telemetry(ev)
+        elif isinstance(ev, ScoringSample):
+            n += 1
+            game.obj.scoring.vehScoringInfo[0].mFuelFraction = 0 if n < 5 else 51
+            game.write_scoring(ev)
+            game.as_rival().write_scoring(ev)
+        else:
+            continue
+        out += src.read()
+    assert [e.fuel for e in out if isinstance(e, FuelSample)] == [0.5]
+    fuels = [e.fuel for e in out if isinstance(e, RivalFrame) and e.scoring]
+    assert fuels[0] is None and fuels[-1] == pytest.approx(0.2)

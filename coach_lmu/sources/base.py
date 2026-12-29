@@ -127,6 +127,14 @@ class RivalFrame:
     compound: str
     telemetry: TelemetrySample | None = None
     scoring: ScoringSample | None = None
+    fuel: float | None = None    # share of the tank; None: the game does not publish it
+
+
+@dataclass(slots=True)
+class FuelSample:
+    """The player's fuel as a share of the tank, at the session start and whenever it changes. Recorded."""
+
+    fuel: float
 
 
 @dataclass(slots=True, eq=False)
@@ -142,9 +150,10 @@ class RivalLap:
     lap_time: float
     step: float
     channels: dict               # LapTrace channel -> float32 array
+    fuel: float | None = None    # share of the tank at the start of the lap; None: not published
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap]
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample]
 
 
 def as_dict(event: Event) -> dict:

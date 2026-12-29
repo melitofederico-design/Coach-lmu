@@ -254,8 +254,9 @@ def _analyze_session(ref: str):
         analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
                            stored_corners=db.corner_map, rivals=lambda key_id: db.prior_rivals(key_id, sid),
                            follow_fastest=follows_fastest())
-        for key_id, trace in analysis.rivals.items():
-            db.save_rival(sid, key_id, trace)
+        for key_id, traces in analysis.rivals.items():
+            for trace in traces:
+                db.save_rival(sid, key_id, trace)
         coachings = {}
         for ka in analysis.keys:
             key_id = ka.key.as_id()

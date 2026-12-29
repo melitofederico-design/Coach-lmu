@@ -30,7 +30,7 @@ from coach_lmu.core.reference import (
     inside_offset,
     trajectory,
 )
-from coach_lmu.core.rivals import RIVAL_LABEL, step_targets, trace_of
+from coach_lmu.core.rivals import RIVAL_LABEL, choose_rival, fuel_band, step_targets, trace_of
 from coach_lmu.sources.base import Event, RivalLap
 
 
@@ -95,6 +95,7 @@ class KeyAnalysis:
     prior_used: int
     own_best: LapTrace | None = None       # the driver's best valid lap (the reference, unless a rival is followed)
     rival: bool = False                    # the reference is a faster lap of another car of the same model
+    lighter: LapTrace | None = None        # a faster lap not followed: that car had clearly less fuel
     targets: list[tuple[float | None, float | None]] | None = None   # per corner: braking point and Vmin to aim at
 
     @property
@@ -107,7 +108,7 @@ class SessionAnalysis:
     keys: list[KeyAnalysis]
     rate_hz: float
     total_laps: int
-    rivals: dict[str, LapTrace] = field(default_factory=dict)   # key id -> fastest other car in these events
+    rivals: dict[str, list[LapTrace]] = field(default_factory=dict)   # key id -> fastest other car per fuel band
 
     def by_key(self, key: RefKey) -> KeyAnalysis | None:
         return next((k for k in self.keys if k.key == key), None)
@@ -156,15 +157,17 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
     """``prior``: valid laps of earlier sessions per ``RefKey.as_id()``;
     ``stored_corners``: corner map per ``track_id`` (dicts or lookup functions);
     ``rivals``: laps of other cars from earlier sessions, per key. With ``follow_fastest`` the reference is
-    the fastest of them (these events included) when it beats the driver's own best lap."""
+    the fastest of them (these events included) when it beats the driver's own best lap with comparable fuel."""
     events = events if isinstance(events, list) else list(events)
-    seen: dict[str, LapTrace] = {}
+    seen: dict[str, dict[int, LapTrace]] = {}
     for ev in events:
         if isinstance(ev, RivalLap):
             k = RefKey(ev.vehicle_model, ev.track_name, int(round(ev.track_length)),
                        conditions_of(ev.raining, ev.avg_path_wetness, cfg["conditions"]), ev.compound).as_id()
-            if k not in seen or ev.lap_time < seen[k].lap_time:
-                seen[k] = trace_of(ev)
+            bands = seen.setdefault(k, {})
+            band = fuel_band(ev.fuel)
+            if band not in bands or ev.lap_time < bands[band].lap_time:
+                bands[band] = trace_of(ev)
     raws = split_laps(events)
     rate = lap_filter.telemetry_rate(raws)
     step = cfg["resample"]["step_m"]
@@ -183,9 +186,9 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
             keys.append(r.key)
     out = [_analyze_key(k, [r for r in results if r.key == k], cfg, _lookup(prior, k.as_id()),
                         _lookup(stored_corners, track_id(k)),
-                        ([seen[k.as_id()]] if k.as_id() in seen else []) + list(_lookup(rivals, k.as_id()))
+                        list(seen.get(k.as_id(), {}).values()) + list(_lookup(rivals, k.as_id()))
                         if follow_fastest else []) for k in keys]
-    return SessionAnalysis(out, rate, len(results), seen)
+    return SessionAnalysis(out, rate, len(results), {k: list(b.values()) for k, b in seen.items()})
 
 
 def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapTrace],
@@ -197,9 +200,12 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     if not candidates:
         return empty
     own_time = min(tr.lap_time for tr in candidates)
-    rival = min(rivals, key=lambda tr: tr.lap_time, default=None)
-    if rival is not None and rival.lap_time >= own_time:
-        rival = None
+    # the fuel of the valid laps; before the first one, of the laps driven so far
+    fuels = [r.raw.fuel for r in valid if r.raw.fuel is not None] or [r.raw.fuel for r in laps
+                                                                      if r.raw.fuel is not None][-1:]
+    choice = choose_rival(rivals, own_time, float(np.median(fuels)) if fuels else None,
+                          cfg["rivals"]["max_lighter_fuel"])
+    rival = choice.trace
     candidates = _common(candidates + ([rival] if rival is not None else []))
     if rival is not None:
         rival = candidates.pop()
@@ -210,7 +216,7 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     own_best = ref = candidates[best_i]
     ref_source = "questa sessione" if best_i < len(valid) else ref.label
     if rival is not None:
-        ref, ref_source = rival, RIVAL_LABEL
+        ref, ref_source = rival, f"{RIVAL_LABEL} · {choice.note}"
     elif best_i < len(valid):
         valid[best_i].is_reference = True
     mcfg, ccfg = cfg["metrics"], cfg["corners"]
@@ -285,7 +291,7 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     comparison = min(compare, key=lambda lap: lap.trace.lap_time) if compare else None
     return KeyAnalysis(key, laps, ref, ref_source, corners, ideal, ideal_labels, summaries, traj,
                        len(valid), n_valid_total, enough, top, comparison, len(prior),
-                       own_best, rival is not None, targets)
+                       own_best, rival is not None, choice.lighter, targets)
 
 
 def _mean(values: list[float | None]) -> float | None:

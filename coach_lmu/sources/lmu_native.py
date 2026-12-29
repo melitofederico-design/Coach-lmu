@@ -12,7 +12,7 @@ from typing import Callable
 
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
-    Event, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    Event, FuelSample, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
 
@@ -136,6 +136,7 @@ class LmuNativeSource(TelemetrySource):
         self.rival_max_cars, self.rival_period = rival_max_cars, 1.0 / rival_hz
         self._rivals: list[tuple[int, int, int]] = []
         self._last_rival_et = -1e9
+        self._last_fuel: float | None = None
 
     # -- connection ---------------------------------------------------------------
     def open(self) -> None:
@@ -234,7 +235,7 @@ class LmuNativeSource(TelemetrySource):
             self._session_key = key
             self._last_et = None
             self._last_scoring_et = None
-            self._rivals, self._last_rival_et = [], -1e9
+            self._rivals, self._last_rival_et, self._last_fuel = [], -1e9, None
             out.append(session_from(snap, host_ns))
         new_sample = False
         if t is not None and snap.player_has_vehicle and t.mElapsedTime != self._last_et:
@@ -246,6 +247,11 @@ class LmuNativeSource(TelemetrySource):
             self._last_scoring_et = si.mCurrentET
             out.append(scoring_from(si, v, host_ns))
         if self.rival_max_cars > 0 and t is not None:
+            if new_scoring and t.mFuelCapacity > 0 and 0.0 <= t.mFuel <= t.mFuelCapacity:
+                fuel = t.mFuel / t.mFuelCapacity
+                if self._last_fuel is None or abs(fuel - self._last_fuel) >= 0.005:
+                    self._last_fuel = fuel
+                    out.append(FuelSample(round(fuel, 4)))
             self._emit_rivals(t, si, new_sample, new_scoring, host_ns, out)
         return new_sample
 
@@ -268,7 +274,9 @@ class LmuNativeSource(TelemetrySource):
                 continue
             out.append(RivalFrame(car, name, L.cstr(row.mFrontTireCompoundName) if row is not None else "",
                                   telemetry_from(row, host_ns) if row is not None and due else None,
-                                  scoring_from(si, score, host_ns) if score is not None else None))
+                                  scoring_from(si, score, host_ns) if score is not None else None,
+                                  # 0 is what the game writes in practice sessions: "not published", not "empty"
+                                  score.mFuelFraction / 255 if score is not None and score.mFuelFraction else None))
 
     def close(self) -> None:
         self._release()
