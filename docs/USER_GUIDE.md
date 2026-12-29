@@ -62,6 +62,19 @@ Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo de
 
 Per toglierli togli la spunta a **«Consigli vocali»** nella finestra principale. Se la finestra Coach LMU dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
 
+### Scegliere la voce
+In **Impostazioni → Voce** scegli tra le voci italiane installate e premi **«Prova la voce»** per sentirla. Con «Automatica» Coach LMU usa la più naturale che trova. Le voci di Windows normali (Elsa, Cosimo) suonano sintetiche.
+
+### Voci naturali (facoltative, più umane)
+Le voci «naturali» di Windows 11 sono pensate per l'Assistente vocale. Per usarle in Coach LMU serve un componente gratuito e open source, **NaturalVoiceSAPIAdapter** (licenza MIT, non fa parte di Coach LMU):
+
+1. **Scarica la voce:** Impostazioni di Windows → Accessibilità → Assistente vocale → **«Aggiungi voci naturali»**, scegli una voce italiana e installala. Funziona senza internet dopo il download.
+2. **Prepara il componente:** scarica dalla pagina GitHub del progetto lo ZIP `NaturalVoiceSAPIAdapter_v…_x86_x64.zip` ed estrailo in una cartella che non sposterai più, per esempio `%LOCALAPPDATA%\NaturalVoiceSAPIAdapter`.
+3. **Disattiva le voci online:** in `Installer.exe` togli la spunta a **«Enable Microsoft Edge online voices»** e **«Enable Azure online voices»**. Le voci online manderebbero a Microsoft il testo dei consigli; Coach LMU comunque non usa mai una voce con «Online» nel nome.
+4. Premi **Install** (chiede i permessi di amministratore) e riavvia Coach LMU: la voce compare nell'elenco come «naturale».
+
+Per toglierlo: riapri `Installer.exe` e premi **Uninstall**.
+
 ## Guida in VR: modalità solo audio
 In VR l'overlay non si vede: nella finestra principale spunta **«Solo audio, per la VR»** prima di avviare il coach. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
 
@@ -124,3 +137,4 @@ In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i
 | Niente delta né beep | Manca ancora un riferimento: completa un giro valido. |
 | Nessun consiglio a voce | Servono 3 giri validi; controlla anche la casella «Consigli vocali». |
 | «voce non disponibile» | Aggiungi la voce italiana in Windows; il beep funziona comunque. |
+| La voce suona robotica | Prova un'altra voce con «Prova la voce», o installa una voce naturale (sezione «Voci naturali»). |

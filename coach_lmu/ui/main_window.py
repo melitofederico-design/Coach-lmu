@@ -9,7 +9,7 @@ from typing import Callable
 
 from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDoubleSpinBox, QFormLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
                                QPlainTextEdit, QPushButton, QSlider, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
@@ -106,11 +106,19 @@ class MainWindow(QMainWindow):
         self.reaction.setRange(0.0, 0.6)
         self.reaction.setSingleStep(0.05)
         self.reaction.setSuffix(" s")
+        self.voice_combo = QComboBox()
+        self.voice_test = QPushButton("Prova la voce")
+        self.voice_test.clicked.connect(self.test_voice)
+        self._fill_voices()
+        voice_row = QHBoxLayout()
+        voice_row.addWidget(self.voice_combo, 1)
+        voice_row.addWidget(self.voice_test)
         self.opacity = QSlider(Qt.Orientation.Horizontal)
         self.opacity.setRange(20, 100)
         self.scale = QSlider(Qt.Orientation.Horizontal)
         self.scale.setRange(60, 200)
         form.addRow(self.voice)
+        form.addRow("Voce", voice_row)
         form.addRow(self.audio_only)
         form.addRow("Anticipo del beep (tempo di reazione)", self.reaction)
         form.addRow("Opacità dell'overlay", self.opacity)
@@ -120,6 +128,7 @@ class MainWindow(QMainWindow):
         for w in (self.voice, self.audio_only):
             w.toggled.connect(self._settings_changed)
         self.reaction.valueChanged.connect(self._settings_changed)
+        self.voice_combo.currentIndexChanged.connect(self._settings_changed)
         self.opacity.valueChanged.connect(self._settings_changed)
         self.scale.valueChanged.connect(self._settings_changed)
 
@@ -134,6 +143,27 @@ class MainWindow(QMainWindow):
         self.refresh_sessions()
 
     # -- settings --------------------------------------------------------------
+    def _fill_voices(self) -> None:
+        from coach_lmu.ui.audio import italian_voices
+        self._test_audio = None
+        self.voice_combo.blockSignals(True)
+        self.voice_combo.clear()
+        self.voice_combo.addItem("Automatica (la più naturale installata)", "")
+        for o in italian_voices():
+            self.voice_combo.addItem(o.label, o.key)
+        i = self.voice_combo.findData(self.settings.voice_name)
+        self.voice_combo.setCurrentIndex(max(i, 0))
+        self.voice_combo.blockSignals(False)
+
+    def test_voice(self) -> None:
+        """Speak a sample advice with the selected voice."""
+        from coach_lmu.ui.audio import SAMPLE_TEXT, QtAudio
+        self._test_audio = QtAudio(self.load_config()["hud"], paths.data_dir(), voice=True,
+                                   voice_name=self.settings.voice_name)
+        if self._test_audio.voice_available:
+            self._test_audio.say(SAMPLE_TEXT)
+        self.status.setText(f"Voce: {self._test_audio.voice_status}")
+
     def _sync_controls(self) -> None:
         s = self.settings
         for w, v in ((self.voice, s.voice), (self.audio_only, s.audio_only)):
@@ -150,6 +180,7 @@ class MainWindow(QMainWindow):
         s = self.settings
         s.voice, s.audio_only = self.voice.isChecked(), self.audio_only.isChecked()
         s.reaction_time_s = round(self.reaction.value(), 2)
+        s.voice_name = self.voice_combo.currentData() or ""
         s.opacity, s.scale = self.opacity.value() / 100, self.scale.value() / 100
         if self.settings_path is not None:
             s.save(self.settings_path)

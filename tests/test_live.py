@@ -552,3 +552,26 @@ def test_message_only_bundle_does_not_clear_the_live_reference():
     w.offer_reference(ReferenceBundle(None, [], ANALYSIS_FAILED, keep=True))
     assert w._swap_reference() == ANALYSIS_FAILED
     assert tracker.ref is sentinel
+
+
+def test_voice_ranking_prefers_local_natural_voices_and_never_online():
+    from coach_lmu.ui.audio import VoiceOption, pick_voice, rank_voices
+    opts = [VoiceOption("sapi", "Microsoft Elsa Desktop"), VoiceOption("winrt", "Microsoft Cosimo"),
+            VoiceOption("winrt", "Microsoft Elsa"),
+            VoiceOption("sapi", "Microsoft Isabella Online (Natural) - Italian (Italy)"),
+            VoiceOption("sapi", "Microsoft Diego (Natural) - Italian (Italy)")]
+    ranked = rank_voices(opts)
+    assert ranked[0].name == "Microsoft Diego (Natural) - Italian (Italy)"
+    assert all("Online" not in o.name for o in ranked)
+    assert [o.engine for o in ranked[1:]] == ["winrt", "winrt", "sapi"]
+    assert pick_voice(opts, "winrt/Microsoft Cosimo").name == "Microsoft Cosimo"
+    assert pick_voice(opts, "sapi/Microsoft Isabella Online (Natural) - Italian (Italy)") == ranked[0]
+    assert pick_voice(opts, "gone/voice") == ranked[0]
+    assert pick_voice([], "") is None
+
+
+def test_voice_name_setting_round_trips(tmp_path):
+    from coach_lmu.ui.overlay import OverlaySettings
+    p = tmp_path / "overlay.json"
+    OverlaySettings(voice_name="sapi/Microsoft Diego (Natural)").save(p)
+    assert OverlaySettings.load(p, OverlaySettings()).voice_name == "sapi/Microsoft Diego (Natural)"

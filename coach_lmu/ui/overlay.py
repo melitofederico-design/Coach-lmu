@@ -35,6 +35,7 @@ class OverlaySettings:
     voice: bool = True
     audio_only: bool = False
     reaction_time_s: float = 0.2
+    voice_name: str = ""             # "engine/name"; empty: the most natural Italian voice
 
     @staticmethod
     def load(path: Path, defaults: "OverlaySettings") -> "OverlaySettings":

@@ -75,6 +75,21 @@ def test_settings_are_saved(app):
     assert data["reaction_time_s"] == 0.3 and data["audio_only"] is True and data["opacity"] == 0.5
 
 
+
+def test_voice_choice_is_saved_and_can_be_tried(app, monkeypatch):
+    import coach_lmu.ui.audio as A
+    from coach_lmu.ui.audio import VoiceOption
+    fake = [VoiceOption("sapi", "Microsoft Diego (Natural) - Italian (Italy)"), VoiceOption("winrt", "Microsoft Elsa")]
+    monkeypatch.setattr(A, "italian_voices", lambda: A.rank_voices(fake))
+    w = _window()
+    labels = [w.voice_combo.itemText(i) for i in range(w.voice_combo.count())]
+    assert labels[0].startswith("Automatica") and "naturale" in labels[1] and "Elsa" in labels[2]
+    w.voice_combo.setCurrentIndex(2)
+    data = json.loads((paths.data_dir() / "overlay.json").read_text())
+    assert data["voice_name"] == "winrt/Microsoft Elsa"
+    w.test_voice()                                   # offscreen: no real engine, must not raise
+    assert w.status.text().startswith("Voce:")
+
 def test_live_from_the_main_window_then_report(app, opened, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     asked = []

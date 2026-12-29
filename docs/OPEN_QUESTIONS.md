@@ -16,3 +16,8 @@ Ogni punto è non verificato e **non** verrà usato come fatto finché non lo ch
 | Q10 | ~~Trascrizione propria o vendorizzata?~~ **Chiusa**: trascrizione propria (default, nessuna dipendenza), verificata sugli header ufficiali. | ADR-0002. | — |
 | Q11 | Usare anche il lock ufficiale (opzione B di ADR-0003) o restare in sola lettura pura con eventi di frame + lettura testimone (opzione A, raccomandata)? | Il lock richiede di scrivere in una mappatura condivisa con il gioco. | Tua risposta prima della Fase 2. |
 | Q12 | La dimensione della mappatura è 324 820 o 324 824 byte? | Padding finale (vedi TELEMETRY_FIELDS). | Regione osservata 327 680 byte (80 pagine): compatibile con entrambi; ininfluente per la lettura, che non va oltre 324 820. |
+
+## Q12 — Voci naturali: traffico di rete (aperta)
+NaturalVoiceSAPIAdapter usa lo Speech SDK di Microsoft, che contiene una DLL di telemetria. Con le voci online
+disattivate dovrebbe lavorare solo in locale: da verificare sul PC del pilota (per esempio con il firewall di
+Windows o Monitoraggio risorse → Rete) mentre la voce parla. Vedi ADR-0010.
