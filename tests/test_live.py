@@ -455,6 +455,9 @@ def test_overlay_settings_roundtrip_and_bad_file(tmp_path):
     p.write_text('{"x": 60, "y": 60, "opacity": 0.7, "scale": 1.0, "voice": true}')      # file of version 0.1.0
     old = OverlaySettings.load(p, OverlaySettings(reaction_time_s=0.25))
     assert old.opacity == 0.7 and old.reaction_time_s == 0.25 and old.elements == ["delta", "next", "count"]
+    p.write_text('{"beep_volume": 7, "voice_volume": -1}')
+    loud = OverlaySettings.load(p, OverlaySettings())
+    assert (loud.beep_volume, loud.voice_volume) == (1.0, 0.0)
     p.write_text('{"elements": ["gone", "map"], "positions": {"gone": [1, 2]}}')
     new = OverlaySettings.load(p, OverlaySettings())
     assert new.elements == ["map"] and new.positions == {}

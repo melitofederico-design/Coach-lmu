@@ -169,6 +169,22 @@ def test_settings_are_saved_and_shared_between_pages(app):
     assert not w.setup.audio_only.isChecked() and _settings_file()["audio_only"] is False
 
 
+def test_beep_and_voice_volumes_are_separate_saved_and_audible_at_once(app):
+    w = _window()
+    assert (w.setup.beep_volume.value(), w.setup.voice_volume.value()) == (80, 100)
+    w.setup.beep_test.click()
+    w.setup.voice_test.click()
+    w.setup.beep_volume.setValue(30)
+    w.setup.voice_volume.setValue(0)
+    data = _settings_file()
+    assert (data["beep_volume"], data["voice_volume"]) == (0.3, 0.0)
+    assert w.setup.voice_volume_text.text() == "muto"
+    assert w._test_beep._beep.volume() == pytest.approx(0.3, abs=0.01)
+    if w._test_audio.neural is not None:
+        assert w._test_audio.neural.volume == 0.0
+    assert _window().setup.beep_volume.value() == 30         # still there at the next start
+
+
 def test_hud_can_be_arranged_without_the_game(app):
     w = _window()
     w.setup.arrange.setChecked(True)
@@ -214,6 +230,8 @@ def test_live_from_the_main_window_then_analysis(app):
         assert run is not None and w.isVisible() and not w.home.start_btn.isEnabled()
         assert w.home.live.isVisible() and run.overlay.isVisible() and not w.home.top_box.isVisible()
         w.setup.opacity.setValue(w.setup.opacity.value() - 5)     # applied while driving
+        w.setup.beep_volume.setValue(w.setup.beep_volume.value() - 5)
+        assert run.audio._beep.volume() == pytest.approx(w.settings.beep_volume, abs=0.01)
         assert run.overlay.elements["delta"].windowOpacity() == pytest.approx(w.settings.opacity, abs=0.01)
         assert _wait(app, lambda: w.run is None and not w.busy, timeout=120)
         assert not run.overlay.isVisible() and w.home.start_btn.isEnabled()

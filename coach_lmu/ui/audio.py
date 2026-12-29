@@ -118,6 +118,10 @@ class NullAudio:
         self.spoken: list[str] = []
         self.voice_available = True
         self.voice_status = "voce finta (test)"
+        self.volumes: tuple[float, float] | None = None
+
+    def set_volumes(self, beep: float, voice: float) -> None:
+        self.volumes = (beep, voice)
 
     def beep(self) -> None:
         self.beeps.append(1)
@@ -127,7 +131,8 @@ class NullAudio:
 
 
 class QtAudio:
-    def __init__(self, hud_cfg: dict, wav_dir: Path, voice: bool = True, voice_name: str = "") -> None:
+    def __init__(self, hud_cfg: dict, wav_dir: Path, voice: bool = True, voice_name: str = "",
+                 beep_volume: float | None = None, voice_volume: float | None = None) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtMultimedia import QSoundEffect
         h = hud_cfg
@@ -137,7 +142,7 @@ class QtAudio:
             write_beep_wav(wav, h["beep_frequency_hz"], h["beep_duration_s"], 1.0)
         self._beep = QSoundEffect()
         self._beep.setSource(QUrl.fromLocalFile(str(wav)))
-        self._beep.setVolume(float(h["beep_volume"]))
+        self._voice_volume = 1.0
         self.tts = None
         self.neural: NeuralPlayer | None = None
         self.voice_available = False
@@ -151,6 +156,17 @@ class QtAudio:
                 self._use(choice)
             else:
                 self._use_system(choice)
+        self.set_volumes(h["beep_volume"] if beep_volume is None else beep_volume,
+                         h["voice_volume"] if voice_volume is None else voice_volume)
+
+    def set_volumes(self, beep: float, voice: float) -> None:
+        """0..1 each; also changes what is playing now."""
+        self._beep.setVolume(float(beep))
+        self._voice_volume = float(voice)
+        if self.neural is not None:
+            self.neural.set_volume(self._voice_volume)
+        if self.tts is not None:
+            self.tts.setVolume(self._voice_volume)
 
     def _use(self, choice: VoiceOption) -> None:
         self.voice_option, self.voice_status, self.voice_available = choice, choice.label, True
@@ -173,6 +189,7 @@ class QtAudio:
                 tts.setVoice(v)
                 break
         tts.setRate(self._rate)
+        tts.setVolume(self._voice_volume)
         self.tts = tts
         self._use(choice)
 
@@ -209,6 +226,7 @@ class NeuralPlayer:
             self.synth.submit(text, rate, cache_dir)
         self.pending: tuple[str, object] | None = None
         self.effect = None
+        self.volume = 1.0
         self.played: list[str] = []
         self.timer = QTimer()
         self.timer.setInterval(self.POLL_MS)
@@ -219,6 +237,11 @@ class NeuralPlayer:
             self.pending[1].cancel()
         self.pending = (text, self.synth.submit(text, self.rate, self.cache_dir))
         self.timer.start()
+
+    def set_volume(self, volume: float) -> None:
+        self.volume = volume
+        if self.effect is not None:
+            self.effect.setVolume(volume)
 
     def _poll(self) -> None:
         if self.pending is None or not self.pending[1].done():
@@ -236,5 +259,6 @@ class NeuralPlayer:
             self.effect.stop()
         self.effect = QSoundEffect()
         self.effect.setSource(QUrl.fromLocalFile(str(future.result())))
+        self.effect.setVolume(self.volume)
         self.effect.play()
         self.played.append(text)

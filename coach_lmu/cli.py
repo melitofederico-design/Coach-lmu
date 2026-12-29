@@ -413,7 +413,8 @@ def load_overlay_settings(config, settings_path: Path):
     from coach_lmu.ui.overlay import OverlaySettings
     hud = config["hud"]
     defaults = OverlaySettings(opacity=hud["opacity"], scale=hud["scale"], voice=hud["voice_enabled"],
-                               audio_only=hud["audio_only"], reaction_time_s=hud["reaction_time_s"])
+                               audio_only=hud["audio_only"], reaction_time_s=hud["reaction_time_s"],
+                               beep_volume=hud["beep_volume"], voice_volume=hud["voice_volume"])
     return OverlaySettings.load(settings_path, defaults)
 
 

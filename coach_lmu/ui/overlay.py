@@ -43,6 +43,8 @@ class OverlaySettings:
     audio_only: bool = False
     reaction_time_s: float = 0.2
     voice_name: str = ""             # "engine/name"; empty: the most natural Italian voice
+    beep_volume: float = 0.8         # 0..1
+    voice_volume: float = 1.0        # 0..1
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
@@ -53,6 +55,7 @@ class OverlaySettings:
             data = json.loads(path.read_text(encoding="utf-8"))
             s = OverlaySettings(**{**asdict(defaults), **{k: type(getattr(defaults, k))(v) for k, v in data.items()
                                                           if hasattr(defaults, k)}})
+            s.beep_volume, s.voice_volume = (min(1.0, max(0.0, v)) for v in (s.beep_volume, s.voice_volume))
             s.elements = [e for e in s.elements if e in ELEMENTS]
             s.positions = {k: [int(p[0]), int(p[1])] for k, p in s.positions.items() if k in ELEMENTS}
             return s

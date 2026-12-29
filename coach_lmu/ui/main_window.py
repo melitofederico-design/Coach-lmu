@@ -46,6 +46,7 @@ class MainWindow(QMainWindow):
         self._quit_when_done = False
         self._preview: Overlay | None = None
         self._test_audio = None
+        self._test_beep = None
         self.diagnose_lead_s = 10.0                 # time to switch back to the game before sampling
         self.setWindowTitle("Coach LMU")
         self.setMinimumSize(1170, 620)
@@ -88,6 +89,7 @@ class MainWindow(QMainWindow):
         self.sessions.selection_changed.connect(self._buttons)
         self.setup.changed.connect(self._settings_changed)
         self.setup.voice_test_requested.connect(self.test_voice)
+        self.setup.beep_test_requested.connect(self.test_beep)
         self.setup.arrange_toggled.connect(self.arrange_hud)
         self.setup.reset_requested.connect(self._reset_hud)
         self.setup.folder_requested.connect(lambda: self._open(paths.data_dir()))
@@ -180,6 +182,9 @@ class MainWindow(QMainWindow):
             self.run.controller.on_settings()                # applied to the HUD while driving, and saved
         elif self.settings_path is not None:
             self.settings.save(self.settings_path)
+        for audio in (self._test_audio, self._test_beep):    # a sample still playing follows the sliders
+            if audio is not None:
+                audio.set_volumes(self.settings.beep_volume, self.settings.voice_volume)
         if self._preview is not None:
             self._preview.apply_settings()
 
@@ -187,10 +192,17 @@ class MainWindow(QMainWindow):
         """Speak a sample advice with the selected voice."""
         from coach_lmu.ui.audio import SAMPLE_TEXT, QtAudio
         self._test_audio = QtAudio(self.load_config()["hud"], paths.data_dir(), voice=True,
-                                   voice_name=self.settings.voice_name)
+                                   voice_name=self.settings.voice_name, beep_volume=self.settings.beep_volume,
+                                   voice_volume=self.settings.voice_volume)
         if self._test_audio.voice_available:
             self._test_audio.say(SAMPLE_TEXT)
         self.setup.show_voice(f"Voce: {self._test_audio.voice_status}")
+
+    def test_beep(self) -> None:
+        from coach_lmu.ui.audio import QtAudio
+        self._test_beep = QtAudio(self.load_config()["hud"], paths.data_dir(), voice=False,
+                                  beep_volume=self.settings.beep_volume)
+        self._test_beep.beep()
 
     def arrange_hud(self, on: bool) -> None:
         """Show the HUD unlocked, without the game, to drag its elements where they are wanted."""

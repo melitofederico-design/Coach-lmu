@@ -574,6 +574,7 @@ class SessionsPage(QWidget):
 class SettingsPage(QWidget):
     changed = Signal()
     voice_test_requested = Signal()
+    beep_test_requested = Signal()
     arrange_toggled = Signal(bool)
     reset_requested = Signal()
     folder_requested = Signal()
@@ -594,12 +595,18 @@ class SettingsPage(QWidget):
         self.voice_test = QPushButton("▶  Prova la voce")
         self.voice_test.clicked.connect(self.voice_test_requested.emit)
         self._row(g, "Voce", self.voice_combo, self.voice_test)
+        self.voice_volume, self.voice_volume_text = self._slider(0, 100)
+        self._row(g, "Volume della voce", self.voice_volume, self.voice_volume_text)
         self.voice_note = label("", "muted", wrap=True)
         self.voice_note.hide()
         self._row(g, "", self.voice_note)
         self.fill_voices()
 
         g = self._section(lay, "SEGNALE DI STACCATA")
+        self.beep_volume, self.beep_volume_text = self._slider(0, 100)
+        self.beep_test = QPushButton("▶  Prova il beep")
+        self.beep_test.clicked.connect(self.beep_test_requested.emit)
+        self._row(g, "Volume del beep", self.beep_volume, self.beep_volume_text, self.beep_test)
         self.reaction, self.reaction_text = self._slider(0, 60)
         self._row(g, "Anticipo (tempo di reazione)", self.reaction, self.reaction_text)
         self._row(g, "", label("Il beep e «FRENA» arrivano questo tempo prima del punto di staccata del riferimento.",
@@ -639,7 +646,7 @@ class SettingsPage(QWidget):
         lay.addStretch(1)
         self.sync()
         self.voice_combo.currentIndexChanged.connect(self._changed)
-        for s in (self.reaction, self.opacity, self.scale):
+        for s in (self.reaction, self.opacity, self.scale, self.beep_volume, self.voice_volume):
             s.valueChanged.connect(self._changed)
 
     def _section(self, lay, title: str) -> QGridLayout:
@@ -695,13 +702,16 @@ class SettingsPage(QWidget):
         self.reaction_text.setText(f"{self.reaction.value() / 100:.2f} s".replace(".", ","))
         self.opacity_text.setText(f"{self.opacity.value()}%")
         self.scale_text.setText(f"{self.scale.value()}%")
+        for w, t in ((self.beep_volume, self.beep_volume_text), (self.voice_volume, self.voice_volume_text)):
+            t.setText(f"{w.value()}%" if w.value() else "muto")
 
     def sync(self) -> None:
         """Show the settings (they also change from the home page and while driving)."""
         s = self.settings
         self.voice_mode.set_value("off" if not s.voice else ("cues" if s.voice_cues else "straights"))
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
-                 (self.scale, round(s.scale * 100))]
+                 (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
+                 (self.voice_volume, round(s.voice_volume * 100))]
         for w, v in pairs:
             w.blockSignals(True)
             w.setValue(v)
@@ -725,6 +735,7 @@ class SettingsPage(QWidget):
         s = self.settings
         s.reaction_time_s = self.reaction.value() / 100
         s.opacity, s.scale = self.opacity.value() / 100, self.scale.value() / 100
+        s.beep_volume, s.voice_volume = self.beep_volume.value() / 100, self.voice_volume.value() / 100
         s.audio_only = self.audio_only.isChecked()
         s.voice_name = self.voice_combo.currentData() or ""
         s.elements = [k for k, b in self.element_chips.items() if b.isChecked()]

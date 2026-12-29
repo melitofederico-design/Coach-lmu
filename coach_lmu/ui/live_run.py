@@ -33,7 +33,8 @@ class LiveRun(QObject):
         hud["reaction_time_s"] = settings.reaction_time_s
         self.settings = settings
         self.out = paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu") if record else None
-        self.audio = QtAudio(hud, paths.data_dir(), voice=settings.voice, voice_name=settings.voice_name)
+        self.audio = QtAudio(hud, paths.data_dir(), voice=settings.voice, voice_name=settings.voice_name,
+                             beep_volume=settings.beep_volume, voice_volume=settings.voice_volume)
         self.session = LiveSession(source, config, lambda u: self.controller.post(u), self.out,
                                    paths.database_path(), audio_only=settings.audio_only,
                                    on_error=paths.append_crash_log,

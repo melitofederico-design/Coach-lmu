@@ -59,6 +59,9 @@ L'HUD ignora i clic, così non disturba il gioco. Per spostare gli elementi: **I
 ## Il segnale acustico
 Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo del tuo tempo di reazione (0,2 s di default, convertiti in metri alla velocità del momento). Così, se freni quando lo senti, inizi a frenare proprio nel punto di riferimento.
 
+## I volumi
+In **Impostazioni** regoli separatamente il **volume del beep** e il **volume della voce**, da 0 (muto) a 100%. «Prova il beep» e «Prova la voce» te li fanno sentire. I cursori funzionano anche mentre il coach è acceso e non toccano il volume del gioco. Se al 100% sono ancora coperti dal gioco, abbassa il volume di LMU.
+
 ## I consigli a voce
 - Arrivano **solo sui rettilinei**, mai in frenata o in curva, e solo se la frase finisce prima della frenata successiva.
 - Riguardano le curve dove perdi più tempo, una cosa alla volta e sempre con un numero, per esempio «Curva 4: più 3 all'apice» o «Curva 2: stacca 5 metri dopo».

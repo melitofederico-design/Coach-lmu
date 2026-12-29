@@ -106,6 +106,7 @@ class LiveController(QObject):
         if self.overlay is not None:
             self.overlay.apply_settings()
             self.overlay.setVisible(not s.audio_only)
+        self.audio.set_volumes(s.beep_volume, s.voice_volume)
         self.session.worker.coach.audio_only = s.audio_only
         self.session.worker.coach.cues = s.voice_cues
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
