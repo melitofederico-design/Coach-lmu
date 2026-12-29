@@ -350,3 +350,55 @@ def test_distance_without_scoring_spans_the_lap():
     d = rebuild_distance(lap)
     assert d[0] == 0.0 and d[-1] == pytest.approx(lap.track_length, rel=0.01)
     assert np.all(np.diff(d) >= 0)
+
+
+def _cut(lap: RawLap, keep: np.ndarray) -> RawLap:
+    arrays = {f.name: getattr(lap, f.name)[keep] for f in dataclasses.fields(lap)
+              if isinstance(getattr(lap, f.name), np.ndarray) and len(getattr(lap, f.name)) == lap.n}
+    return dataclasses.replace(lap, **arrays)
+
+
+def test_last_sample_short_of_the_line_still_covers_the_lap():
+    # real LMU laps (Watkins Glen, 100 Hz) end 1.5-3 m before the line
+    src = SyntheticSource(SyntheticScenario(laps=("flying", "flying")))
+    lap: RawLap = split_laps(src.events)[0]
+    lap.distance = rebuild_distance(lap)
+    short = _cut(lap, lap.distance <= lap.track_length - 3.0)
+    short.distance = None
+    tr = resample(short, 1.0, edge_fill_m=5.0)
+    assert not np.isnan(tr.speed).any() and not np.isnan(tr.t).any()
+    corners = detect_corners(tr, load_defaults()["corners"])
+    ms = lap_metrics(tr, corners, load_defaults()["metrics"], load_defaults()["corners"]["smoothing_m"])
+    assert all(m.segment_time is not None for m in ms)
+
+
+def test_lap_starting_past_the_line_has_finite_times_where_covered():
+    src = SyntheticSource(SyntheticScenario(laps=("flying", "flying")))
+    lap: RawLap = split_laps(src.events)[0]
+    lap.distance = rebuild_distance(lap)
+    late = _cut(lap, lap.distance >= 25.0)
+    late.distance = None
+    tr = resample(late, 1.0, edge_fill_m=5.0)
+    assert np.isnan(tr.t[:15]).all()
+    assert not np.isnan(tr.t[30:]).any()
+
+
+def test_lap_with_gaps_does_not_break_the_analysis(monkeypatch):
+    # regression: the report of a real 21-lap session crashed (None - float) on a
+    # lap whose trace had gaps; such a lap gets no corner deltas, the others do
+    import coach_lmu.core.analysis as A
+    real = A.resample
+
+    def gappy(raw, step, edge_fill_m=5.0):
+        tr = real(raw, step, edge_fill_m)
+        if raw.index == 0:
+            tr.t[-2:] = np.nan
+            tr.speed[-2:] = np.nan
+        return tr
+
+    monkeypatch.setattr(A, "resample", gappy)
+    src = SyntheticSource(SyntheticScenario(laps=("flying", "flying", "flying", "flying")))
+    ka = analyze(src.events, load_defaults()).keys[0]
+    assert ka.reference is not None and ka.corner_summaries
+    assert all(m.delta_ref is None for m in ka.laps[0].metrics)
+    assert all(s.loss_vs_ref is not None for s in ka.corner_summaries)

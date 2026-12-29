@@ -18,6 +18,7 @@ timeout_s = 0.5
 
 [resample]
 step_m = 1.0
+edge_fill_m = 5.0                # a lap whose first/last sample is this close to the line covers it
 
 [lap_filter]
 min_sample_fraction = 0.95       # of expected samples

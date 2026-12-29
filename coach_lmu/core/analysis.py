@@ -157,7 +157,7 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
         status = lap_filter.classify(raw, cfg["lap_filter"], rate)
         res = LapResult(raw, status, key_of(raw, cfg))
         if raw.closed:
-            res.trace = resample(raw, step)
+            res.trace = resample(raw, step, cfg["resample"]["edge_fill_m"])
         results.append(res)
 
     keys: list[RefKey] = []
@@ -224,9 +224,12 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
         for lap in laps:
             if lap.metrics:
                 m = lap.metrics[ci]
-                m.delta_ref = m.segment_time - ref_metrics[ci].segment_time
-                m.delta_ideal = m.segment_time - ideal_seg if ideal_seg is not None else None
-        losses = [lap.metrics[ci].delta_ref for lap in compare]
+                # a lap with gaps (out lap, partial lap) has no segment time: no delta, no crash
+                ok = m.segment_time is not None and ref_metrics[ci].segment_time is not None
+                m.delta_ref = m.segment_time - ref_metrics[ci].segment_time if ok else None
+                m.delta_ideal = (m.segment_time - ideal_seg
+                                 if m.segment_time is not None and ideal_seg is not None else None)
+        losses = [lap.metrics[ci].delta_ref for lap in compare if lap.metrics[ci].delta_ref is not None]
         losses_i = [lap.metrics[ci].delta_ideal for lap in compare if lap.metrics[ci].delta_ideal is not None]
         apex_i = int(np.clip(np.searchsorted(ref.d, c.apex_d), 0, n_ref - 1))
         inside = [inside_offset(float(offsets_by_lap[id(lap)][apex_i]), c) for lap in session_valid

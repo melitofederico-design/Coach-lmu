@@ -251,11 +251,13 @@ def lap_time_of(lap: RawLap) -> float:
     return float(lap.t[-1] - lap.t[0] + dt)
 
 
-def resample(lap: RawLap, step: float = 1.0) -> LapTrace:
+def resample(lap: RawLap, step: float = 1.0, edge_fill_m: float = 5.0) -> LapTrace:
     """Resample a lap on the distance grid 0, step, ... <= track length.
 
-    Grid points the lap does not cover (incomplete laps) are NaN. Time is
-    relative to the interpolated crossing of distance 0.
+    Grid points the lap does not cover (incomplete laps) are NaN. A gap of at
+    most ``edge_fill_m`` between the first/last sample and the line counts as
+    covered: at 100 Hz and 70 m/s the last real sample can be 2-3 m short of it.
+    Time is relative to the interpolated crossing of distance 0.
     """
     d = lap.distance if lap.distance is not None else rebuild_distance(lap)
     lap.distance = d
@@ -264,7 +266,8 @@ def resample(lap: RawLap, step: float = 1.0) -> LapTrace:
     d_k = np.maximum.accumulate(d)[keep]
     L = lap.track_length if lap.track_length > 0 else float(d_k[-1])
     grid = np.arange(0.0, math.floor(L / step) * step + step / 2, step)
-    covered = (grid >= d_k[0] - step) & (grid <= d_k[-1] + step)
+    edge = max(step, edge_fill_m)
+    covered = (grid >= d_k[0] - edge) & (grid <= d_k[-1] + edge)
 
     def ch(values: np.ndarray) -> np.ndarray:
         out = np.interp(grid, d_k, values[keep])
@@ -280,7 +283,8 @@ def resample(lap: RawLap, step: float = 1.0) -> LapTrace:
         if np.isnan(t[i]) and covered[i] and not np.isnan(t[i - 1]):
             v = max(float(lap.speed[keep][-1]), 1.0)
             t[i] = t[i - 1] + step / v
-    t0 = t[0]
+    finite = np.flatnonzero(~np.isnan(t))
+    t0 = t[finite[0]] if len(finite) else 0.0   # lap that misses the line: first covered point
     gear = lap.gear[keep]
     idx = np.clip(np.searchsorted(d_k, grid, side="right") - 1, 0, len(d_k) - 1)
     gear_grid = gear[idx].astype(float)
