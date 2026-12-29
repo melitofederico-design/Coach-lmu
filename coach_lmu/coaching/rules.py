@@ -72,7 +72,8 @@ def corner_advice(s: CornerSummary, recent: list[CornerMetrics], cfg: dict, max_
              estimate: bool = False) -> Advice:
         text, short = M.advice_texts(kind, name, amount, target, current, estimate)
         return Advice(s.corner.number, name, kind, amount, target, current, estimate, text, short,
-                      M.exercise_text(kind, name, amount, target, current, estimate), loss, cons,
+                      M.exercise_text(kind, name, amount, target, current, estimate,
+                                      braking=ref.brake_point is not None), loss, cons,
                       round(max(loss, 0.0) * cons, 4), s.confidence, metric, baseline, direction)
 
     if not losing and s.estimate is None:

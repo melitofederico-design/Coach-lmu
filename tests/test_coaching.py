@@ -220,3 +220,11 @@ def test_message_window_wraps_past_the_line():
     assert (3500.0, 4000.0) in windows
     assert can_deliver(3600.0, 300.0, windows, 3800.0)      # 3600 -> 3900 = 100 m into the next lap
     assert not can_deliver(3600.0, 500.0, windows, 3800.0)
+
+
+def test_vmin_drill_without_braking_does_not_mention_the_brake():
+    from coach_lmu.coaching.kinds import AdviceKind
+    from coach_lmu.coaching.messages_it import exercise_text
+    no_brake = exercise_text(AdviceKind.VMIN, "Curva 12", 5, 198, 193, braking=False)
+    assert "freno" not in no_brake and "198 km/h" in no_brake
+    assert "freno" in exercise_text(AdviceKind.VMIN, "Curva 3", 5, 120, 115)

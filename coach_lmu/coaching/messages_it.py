@@ -38,7 +38,8 @@ def advice_texts(kind: K, name: str, amount: float, target: float | None, curren
 
 
 def exercise_text(kind: K, name: str, amount: float, target: float | None, current: float | None,
-                  estimate: bool = False) -> str:
+                  estimate: bool = False, braking: bool = True) -> str:
+    """``braking``: the reference lap brakes in this corner (else the Vmin drill is about the lift)."""
     n = f"{amount:.0f}"
     if kind is K.BRAKE_CONSISTENCY:
         return (f"5 giri con lo stesso riferimento visivo per la staccata (cartello, "
@@ -53,8 +54,9 @@ def exercise_text(kind: K, name: str, amount: float, target: float | None, curre
         return (f"5 giri con un attacco del freno deciso, arrivando al "
                 f"{target * 100:.0f}% nei primi metri, poi rilascia progressivamente verso l'apice.")
     if kind is K.VMIN:
-        return (f"5 giri rilasciando il freno più dolcemente verso l'apice, "
-                f"per portare {target:.0f} km/h a centro curva (oggi {current:.0f}).")
+        how = ("rilasciando il freno più dolcemente verso l'apice" if braking
+               else "alzando meno il piede dal gas in ingresso")
+        return f"5 giri {how}, per portare {target:.0f} km/h a centro curva (oggi {current:.0f})."
     if kind is K.THROTTLE_ON:
         return (f"5 giri tornando sul gas {n} m prima, in modo progressivo; "
                 f"se la macchina allarga, riduci a metà.")
