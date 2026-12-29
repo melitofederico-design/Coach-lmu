@@ -115,7 +115,36 @@ class SourceStatus:
     host_ns: int = 0
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus]
+@dataclass(slots=True)
+class RivalFrame:
+    """New data of another car of the player's model. ``car`` is the game's slot id, never a person.
+
+    Not recorded and not sent to the HUD: only the rival stage (ADR-0013) reads it.
+    """
+
+    car: int
+    model: str
+    compound: str
+    telemetry: TelemetrySample | None = None
+    scoring: ScoringSample | None = None
+
+
+@dataclass(slots=True, eq=False)
+class RivalLap:
+    """A complete, checked lap of another car, on the 1 m grid. Recorded."""
+
+    vehicle_model: str
+    track_name: str
+    track_length: float
+    compound: str
+    raining: float
+    avg_path_wetness: float
+    lap_time: float
+    step: float
+    channels: dict               # LapTrace channel -> float32 array
+
+
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap]
 
 
 def as_dict(event: Event) -> dict:

@@ -105,3 +105,6 @@ telemetria a **50 FPS** dichiarati, 128 slot [S]. Ultimo commit dic. 2024. Vedi 
 Endpoint osservati in T e R (nessuna documentazione ufficiale): `/rest/sessions`,
 `/rest/sessions/weather`, `/rest/race/car`. Dopo l'aggiornamento LMU 1.3.3 `localhost`
 può non risolvere e serve il nome host locale [T]. Non necessaria per il v1 → ADR-0005.
+
+## Le altre auto (ADR-0013)
+`telemInfo[]` e `vehScoringInfo[]` contengono una riga per ogni auto, abbinate con `mID`. Delle auto con lo stesso `mVehicleModel` del pilota si leggono gli stessi campi usati per la sua. Verificato sui dump di `diagnose` (20 e 29 dicembre 2026): gas, freno, sterzo, marcia, rpm, posizione e mescola sono pubblicati anche per le auto remote (`mControl = 2`). `mDriverName` e Steam ID non vengono letti.

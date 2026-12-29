@@ -52,3 +52,11 @@ def append_crash_log(text: str) -> Path | None:
         return p
     except OSError:
         return None
+
+
+def append_rival_log(text: str) -> None:
+    """One line per session on the other cars' data (counts and rates only: no names, no ids)."""
+    import time
+    ensure_dirs()
+    with (data_dir() / "rivals.log").open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}\n")

@@ -45,6 +45,8 @@ class OverlaySettings:
     voice_name: str = ""             # "engine/name"; empty: the most natural Italian voice
     beep_volume: float = 0.8         # 0..1
     voice_volume: float = 1.0        # 0..1
+    check_updates: bool = True       # ask GitHub for a new version when the app starts
+    reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place

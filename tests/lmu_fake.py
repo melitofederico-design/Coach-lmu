@@ -60,6 +60,12 @@ class FakeLmu:
     def player_telem(self) -> L.TelemInfoV01:
         return self.obj.telemetry.telemInfo[self.obj.telemetry.playerVehicleIdx]
 
+    _t = property(lambda self: self.player_telem)
+    _v = property(lambda self: self.obj.scoring.vehScoringInfo[PLAYER_SCORING_IDX])
+
+    def as_rival(self) -> "RivalWriter":
+        return RivalWriter(self)
+
     def view(self, **kw) -> FakeView:
         return FakeView(self.buf, **kw)
 
@@ -82,7 +88,7 @@ class FakeLmu:
         v.mVehicleClass = info.vehicle_class.encode()
 
     def write_telemetry(self, s: TelemetrySample) -> None:
-        t = self.player_telem
+        t = self._t
         t.mElapsedTime = s.elapsed_time
         t.mLapNumber = s.lap_number
         t.mPos.x, t.mPos.y, t.mPos.z = s.pos_x, s.pos_y, s.pos_z
@@ -107,7 +113,7 @@ class FakeLmu:
         si.mGamePhase = s.game_phase
         si.mRaining = s.raining
         si.mAvgPathWetness = s.avg_path_wetness
-        v = self.obj.scoring.vehScoringInfo[PLAYER_SCORING_IDX]
+        v = self._v
         v.mLapDist = s.lap_dist
         v.mTotalLaps = s.total_laps
         v.mSector = s.sector
@@ -121,3 +127,13 @@ class FakeLmu:
         v.mBestLapTime = s.best_lap_time
         v.mLapStartET = s.lap_start_et
         self.set_events("SME_UPDATE_SCORING")
+
+
+class RivalWriter(FakeLmu):
+    """Writes telemetry and scoring into the other car's rows of an existing FakeLmu."""
+
+    def __init__(self, game: FakeLmu) -> None:
+        self.obj = game.obj
+
+    _t = property(lambda self: self.obj.telemetry.telemInfo[0])
+    _v = property(lambda self: self.obj.scoring.vehScoringInfo[0])

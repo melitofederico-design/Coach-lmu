@@ -16,6 +16,7 @@ from PySide6.QtGui import QDesktopServices, QFont, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
+from coach_lmu import __version__
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
 from coach_lmu.ui.gui_gc import ensure_gui_gc
@@ -31,6 +32,9 @@ HOME, ANALYSIS, SESSIONS, SETTINGS = range(4)
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
     report_ready = Signal(object)                   # Path | None
+    update_checked = Signal(object, bool)           # Update | None | str error, asked by the user
+    update_progress = Signal(int)
+    update_downloaded = Signal(object)              # Path | str error
     diagnose_done = Signal(object)                  # (ok, text, report path) | str error
 
     def __init__(self, load_config: Callable[[], dict], settings: OverlaySettings, settings_path: Path | None,
@@ -49,13 +53,18 @@ class MainWindow(QMainWindow):
         self._test_beep = None
         self.diagnose_lead_s = 10.0                 # time to switch back to the game before sampling
         self.setWindowTitle("Coach LMU")
-        self.setMinimumSize(1170, 620)
+        self.setMinimumSize(1250, 620)
         room = self.screen().availableGeometry()
         self.resize(min(1360, room.width()), min(900, room.height() - 40))
         queued = Qt.ConnectionType.QueuedConnection
         self.analysis_ready.connect(self._on_analysis, queued)
         self.report_ready.connect(self._on_report, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
+        self.update_checked.connect(self._on_update_checked, queued)
+        self.update_progress.connect(self._on_update_progress, queued)
+        self.update_downloaded.connect(self._on_update_downloaded, queued)
+        self.new_version = None                          # the newer version found, if any
+        self._updating = False
 
         root = QWidget()
         row = QHBoxLayout(root)
@@ -82,6 +91,7 @@ class MainWindow(QMainWindow):
         self.home.diagnose_requested.connect(self.run_diagnose)
         self.home.corner_opened.connect(self._open_home_corner)
         self.home.settings_changed.connect(self._settings_changed)
+        self.home.reference_changed.connect(self._reference_changed)
         self.home.live.settings_changed.connect(self._settings_changed)
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
@@ -90,6 +100,8 @@ class MainWindow(QMainWindow):
         self.setup.changed.connect(self._settings_changed)
         self.setup.voice_test_requested.connect(self.test_voice)
         self.setup.beep_test_requested.connect(self.test_beep)
+        self.setup.update_check_requested.connect(lambda: self.check_updates(asked=True))
+        self.setup.update_requested.connect(self.install_update)
         self.setup.arrange_toggled.connect(self.arrange_hud)
         self.setup.reset_requested.connect(self._reset_hud)
         self.setup.folder_requested.connect(lambda: self._open(paths.data_dir()))
@@ -126,6 +138,13 @@ class MainWindow(QMainWindow):
             lay.addWidget(b)
         self.nav.idClicked.connect(self.go)
         lay.addStretch(1)
+        self.update_btn = QPushButton()
+        self.update_btn.setObjectName("update")
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_btn.clicked.connect(self.install_update)
+        self.update_btn.hide()
+        lay.addWidget(self.update_btn)
+        lay.addSpacing(8)
         self.live_state = label("○  Coach spento", "muted", wrap=True)
         self.live_state.setContentsMargins(8, 0, 0, 0)
         lay.addWidget(self.live_state)
@@ -141,7 +160,10 @@ class MainWindow(QMainWindow):
         return self._jobs > 0
 
     def _buttons(self) -> None:
-        self.home.start_btn.setEnabled(self.run is None)
+        self.home.start_btn.setEnabled(self.run is None and not self._updating)
+        free = self.run is None and not self.busy and not self._updating
+        self.update_btn.setEnabled(free)                      # never while driving or saving
+        self.setup.update_btn.setEnabled(free if self.setup.update_ready else not self._updating)
         self.home.diag_btn.setEnabled(self.run is None and not self.busy)
         self.sessions.open_btn.setEnabled(self.sessions.selected() is not None and not self.busy)
         self.analysis.export_btn.setEnabled(self.result is not None and not self.busy)
@@ -223,6 +245,10 @@ class MainWindow(QMainWindow):
     def _reset_hud(self) -> None:
         self.settings.positions.clear()
         self._settings_changed()
+
+    def _reference_changed(self) -> None:
+        if self.home_result is not None and self.run is None and not self.busy:
+            self._analyze(str(self.home_result[0]), after_live=False, show=False)
 
     # -- sessions and analysis ---------------------------------------------------
     def load_latest(self) -> None:
@@ -346,6 +372,84 @@ class MainWindow(QMainWindow):
             self._buttons()
             if self._quit_when_done:
                 QApplication.instance().quit()
+
+    # -- updates ---------------------------------------------------------------
+    def check_updates(self, asked: bool = False) -> None:
+        """Ask GitHub for a newer version; silent when it was not the user who asked."""
+        if asked:
+            self.setup.show_update("Controllo…")
+
+        def work() -> None:
+            from coach_lmu import updater
+            try:
+                if not asked:
+                    updater.clean(paths.data_dir() / "updates")
+                res = updater.check()
+            except Exception as exc:
+                res = str(exc) if isinstance(exc, updater.UpdateError) else f"errore inatteso ({type(exc).__name__})"
+            try:
+                self.update_checked.emit(res, asked)
+            except RuntimeError:                             # the window is gone
+                pass
+
+        threading.Thread(target=work, name="update-check", daemon=True).start()
+
+    def _on_update_checked(self, res, asked: bool) -> None:
+        if isinstance(res, str):
+            if asked:
+                self.setup.show_update(f"Non riesco a controllare: {res}.")
+        elif res is None:
+            self.setup.show_update(f"Hai già l'ultima versione ({__version__}).")
+        else:
+            self.new_version = res
+            self.setup.show_update(f"È uscita la {res.version} (hai la {__version__}, {res.size / 1e6:.0f} MB). L'app si "
+                                   f"chiude, si aggiorna e si riapre da sola. Sessioni e impostazioni restano."
+                                   + (f"\n\nNovità:\n{res.notes.strip()}" if res.notes.strip() else ""), res.version)
+            self.update_btn.setText(f"⬇  Aggiorna alla {res.version}")
+            self.update_btn.show()
+        self._buttons()
+
+    def install_update(self) -> None:
+        from coach_lmu import updater
+        if self.new_version is None or self._updating or self.run is not None or self.busy:
+            return
+        if not updater.can_install():
+            self.status.setText("L'aggiornamento dall'app funziona solo con Coach LMU installato su Windows.")
+            return
+        self._updating = True
+        self.arrange_hud(False)
+        self._buttons()
+        self._on_update_progress(0)
+        up = self.new_version
+
+        def work() -> None:
+            try:
+                res = updater.download(up, paths.data_dir() / "updates", self.update_progress.emit)
+            except Exception as exc:
+                res = str(exc) if isinstance(exc, updater.UpdateError) else f"errore inatteso ({type(exc).__name__})"
+            try:
+                self.update_downloaded.emit(res)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _on_update_progress(self, pct: int) -> None:
+        self.status.setText(f"Scarico la versione {self.new_version.version}… {pct}%")
+
+    def _on_update_downloaded(self, res) -> None:
+        from coach_lmu import updater
+        if not isinstance(res, str):
+            try:
+                updater.launch_installer(res)
+                self.status.setText("Installo l'aggiornamento: Coach LMU si riapre da solo.")
+                QApplication.instance().quit()
+                return
+            except OSError as exc:
+                res = f"l'installer non parte ({exc})"
+        self._updating = False
+        self.status.setText(f"Aggiornamento non riuscito: {res}. La versione che hai continua a funzionare.")
+        self._buttons()
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:

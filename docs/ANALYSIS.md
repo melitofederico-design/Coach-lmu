@@ -88,3 +88,6 @@ Contenuto:
 ## Limiti noti
 - Validato solo su dati sintetici: la registrazione reale (Fase 2) è rimandata.
 - Una curva a cavallo del traguardo verrebbe divisa in due: la finestra della prima curva parte dal traguardo.
+
+## Riferimento di un altro pilota (ADR-0013)
+Con «Il più veloce con la tua auto» il riferimento è il giro più veloce visto per la stessa chiave, se batte il migliore del pilota. Curve, delta e perdite si calcolano su quel giro; giro ideale, stime, costanza e inviluppo solo sui giri del pilota. Controlli e soglie: sezione `[rivals]` della configurazione.

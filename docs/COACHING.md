@@ -56,3 +56,6 @@ Un messaggio lungo parte solo se finisce dentro la stessa finestra: la sua durat
 
 ### Flash dopo la curva
 Verde se la staccata non è più di `flash_green_brake_m` prima del riferimento e la Vmin non è più di `flash_green_vmin_kmh` sotto; giallo entro `flash_yellow_*`; rosso oltre. Staccare più tardi o portare più velocità non è un errore: resta verde. Dura `flash_duration_s` (1,5 s).
+
+## Seguire un pilota più veloce (ADR-0013)
+Il testo dice il passo da fare e la distanza dall'altro: «Stacca 5 m più tardi: il più veloce stacca 12 m dopo di te.» Beep, conto alla rovescia e velocità obiettivo usano il passo, non il valore dell'altro. Il passo successivo arriva quando la mediana degli ultimi 3 giri riusciti in quella curva si è spostata.

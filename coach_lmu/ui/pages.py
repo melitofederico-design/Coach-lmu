@@ -83,6 +83,7 @@ class HomePage(QWidget):
     diagnose_requested = Signal()
     corner_opened = Signal(int)
     settings_changed = Signal()
+    reference_changed = Signal()
 
     def __init__(self, settings: OverlaySettings) -> None:
         super().__init__()
@@ -104,6 +105,11 @@ class HomePage(QWidget):
                               "riferimento.", "muted", wrap=True)
         h.addWidget(self.title)
         h.addWidget(self.subtitle)
+        h.addSpacing(10)
+        h.addWidget(label("CHI VUOI SEGUIRE", "kicker"))
+        self.reference = ChipChoice([("fastest", "Il più veloce con la tua auto"), ("self", "Me stesso")],
+                                    settings.reference, self._reference)
+        h.addWidget(self.reference)
         h.addSpacing(10)
         h.addWidget(label("SU COSA LAVORI OGGI", "kicker"))
         self.focus = ChipChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
@@ -127,7 +133,8 @@ class HomePage(QWidget):
         side = QVBoxLayout()
         side.setSpacing(16)
         c1, l1 = card()
-        l1.addWidget(label("IL TUO RIFERIMENTO", "kicker"))
+        self.ref_title = label("IL TUO RIFERIMENTO", "kicker")
+        l1.addWidget(self.ref_title)
         self.ref_time = label("–", "big")
         self.ref_note = label("ancora nessun giro valido", "muted", wrap=True)
         l1.addWidget(self.ref_time)
@@ -144,7 +151,8 @@ class HomePage(QWidget):
         l3.addWidget(label("MARGINE", "kicker"))
         self.margin = label("–", "midgain")
         l3.addWidget(self.margin)
-        l3.addWidget(label("già dimostrato da te", "muted", wrap=True))
+        self.margin_note = label("già dimostrato da te", "muted", wrap=True)
+        l3.addWidget(self.margin_note)
         two.addWidget(c2)
         two.addWidget(c3)
         side.addLayout(two)
@@ -185,11 +193,17 @@ class HomePage(QWidget):
         self.settings.focus = key
         self.settings_changed.emit()
 
+    def _reference(self, key: str) -> None:
+        self.settings.reference = key
+        self.settings_changed.emit()
+        self.reference_changed.emit()
+
     def _mode(self, key: str) -> None:
         self.settings.audio_only = key == "audio"
         self.settings_changed.emit()
 
     def sync(self) -> None:
+        self.reference.set_value(self.settings.reference)
         self.focus.set_value(self.settings.focus)
         self.mode.set_value("audio" if self.settings.audio_only else "hud")
         self.live.sync()
@@ -203,10 +217,15 @@ class HomePage(QWidget):
         self.subtitle.setText(key_text(ka))
         ref = ka.reference
         self.ref_time.setText(fmt_lap(ref.lap_time) if ref else "–")
-        self.ref_note.setText(f"il tuo miglior giro valido · {ka.reference_source}" if ref
-                              else "ancora nessun giro valido")
+        self.ref_title.setText("IL PIÙ VELOCE" if ka.rival else "IL TUO RIFERIMENTO")
+        alone = " · con la tua auto non ho ancora visto nessuno più veloce" if self.settings.reference != "self" else ""
+        self.ref_note.setText("ancora nessun giro valido" if ref is None
+                              else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)}" if ka.rival
+                              else f"il tuo miglior giro valido · {ka.reference_source}{alone}")
         self.ideal_time.setText(fmt_lap(ka.ideal.time) if ka.ideal else "–")
-        self.margin.setText(f"{signed(ka.ideal.time - ref.lap_time, 3)} s" if ref and ka.ideal else "–")
+        goal = ref.lap_time if ka.rival else ka.ideal.time if ka.ideal else None
+        self.margin.setText(f"{signed(goal - ka.own_best.lap_time, 3)} s" if ref and goal is not None else "–")
+        self.margin_note.setText("dal più veloce" if ka.rival else "già dimostrato da te")
         clear(self.plan_row)
         for it in co.plan:
             f, fl = card("inner", (14, 12, 14, 14), 8)
@@ -387,7 +406,8 @@ class AnalysisPage(QWidget):
             return
         ideal = f" · ideale {fmt_lap(ka.ideal.time)}" if ka.ideal else ""
         self.subtitle.setText(f"Sessione #{self.sid} · riferimento {fmt_lap(ka.reference.lap_time)} "
-                              f"({ka.reference_source}){ideal}")
+                              f"({ka.reference_source}){ideal}"
+                              + (f" · tu {fmt_lap(ka.own_best.lap_time)}" if ka.rival else ""))
         clear(self.list)
         self.rows = {}
         scale = max((abs(s.loss_vs_ref) for s in ka.corner_summaries if s.loss_vs_ref is not None), default=0.0)
@@ -431,7 +451,7 @@ class AnalysisPage(QWidget):
             return "–" if v is None else f"{v:.{d}f} {unit}".replace(".", ",")
 
         clear(self.grid)
-        rows = [("", "riferimento", "tu, in media"),
+        rows = [("", "il più veloce" if self.ka.rival else "riferimento", "tu, in media"),
                 ("Staccata", "senza freno" if m.brake_point is None else n(m.brake_point, "m"),
                  n(s.brake_point_mean, "m") + (f" ±{s.brake_point_std:.0f}" if s.brake_point_std is not None else "")),
                 ("Velocità minima", n(m.vmin_kmh, "km/h"), n(s.vmin_mean, "km/h")),
@@ -575,6 +595,8 @@ class SettingsPage(QWidget):
     changed = Signal()
     voice_test_requested = Signal()
     beep_test_requested = Signal()
+    update_check_requested = Signal()
+    update_requested = Signal()
     arrange_toggled = Signal(bool)
     reset_requested = Signal()
     folder_requested = Signal()
@@ -638,6 +660,17 @@ class SettingsPage(QWidget):
         self._row(g, "Posizione", self.arrange, reset)
         self._row(g, "", label(FULLSCREEN_NOTE, "warn", wrap=True))
 
+        g = self._section(lay, "AGGIORNAMENTI")
+        self.update_btn = QPushButton("Cerca aggiornamenti")
+        self.update_btn.clicked.connect(self._update_clicked)
+        self.update_note = label(f"Hai la versione {__version__}.", "muted", wrap=True)
+        self._row(g, "Nuove versioni", self.update_btn)
+        self._row(g, "", self.update_note)
+        self.auto_update = chip("Controlla all'avvio", settings.check_updates)
+        self.auto_update.clicked.connect(self._auto_update)
+        self._row(g, "Automatico", self.auto_update)
+        self.update_ready = False
+
         g = self._section(lay, "DATI")
         folder = QPushButton("Apri la cartella dei dati")
         folder.clicked.connect(self.folder_requested.emit)
@@ -648,6 +681,19 @@ class SettingsPage(QWidget):
         self.voice_combo.currentIndexChanged.connect(self._changed)
         for s in (self.reaction, self.opacity, self.scale, self.beep_volume, self.voice_volume):
             s.valueChanged.connect(self._changed)
+
+    def _update_clicked(self) -> None:
+        (self.update_requested if self.update_ready else self.update_check_requested).emit()
+
+    def _auto_update(self, *_a) -> None:
+        self.settings.check_updates = self.auto_update.isChecked()
+        self.changed.emit()
+
+    def show_update(self, text: str, version: str | None = None) -> None:
+        """``version``: ready to install with the same button."""
+        self.update_ready = version is not None
+        self.update_btn.setText(f"⬇  Aggiorna alla {version}" if version else "Cerca aggiornamenti")
+        self.update_note.setText(text)
 
     def _section(self, lay, title: str) -> QGridLayout:
         c, cl = card()

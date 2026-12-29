@@ -35,6 +35,8 @@ _VS_ISPLAYER = L.VehicleScoringInfoV01.mIsPlayer.offset
 _VS_ID = L.VehicleScoringInfoV01.mID.offset
 _TI_ID = L.TelemInfoV01.mID.offset
 _TI_ET = L.TelemInfoV01.mElapsedTime.offset
+_TI_MODEL = L.TelemInfoV01.mVehicleModel.offset
+_VS_BEST = L.VehicleScoringInfoV01.mBestLapTime.offset
 _D = struct.Struct("<d")
 _I = struct.Struct("<i")
 
@@ -158,3 +160,31 @@ class LmuReader:
         self.total_retries += self.max_retries
         self.incoherent_reads += 1
         return None
+
+    # -- other cars (ADR-0013) ---------------------------------------------------
+    def rivals(self, model: bytes, player_id: int, max_cars: int) -> list[tuple[int, int, int]]:
+        """(mID, telemetry row, scoring row) of the other cars of ``model``, fastest best lap first."""
+        n = max(0, min(self._i32(_SI_NUMVEH), L.MAX_MAPPED_VEHICLES))
+        rows = {self._i32(self._row_off(L.OFF_VEH_SCORING, L.SIZE_VEH_SCORING, i) + _VS_ID): i for i in range(n)}
+        out = []
+        for i in range(min(self._telem_header()[0], L.MAX_MAPPED_VEHICLES)):
+            off = self._row_off(L.OFF_TELEM_INFO, L.SIZE_TELEM, i)
+            car = self._i32(off + _TI_ID)
+            if car == player_id or car not in rows:
+                continue
+            if self.view.read(off + _TI_MODEL, 30).split(b"\0")[0] != model:
+                continue
+            best = self._f64(self._row_off(L.OFF_VEH_SCORING, L.SIZE_VEH_SCORING, rows[car]) + _VS_BEST)
+            out.append((best if best > 0 else float("inf"), car, i, rows[car]))
+        return [(car, ti, si) for _, car, ti, si in sorted(out)[:max_cars]]
+
+    def telem_row(self, index: int, car: int) -> L.TelemInfoV01 | None:
+        """One coherent telemetry row, or None (the game was writing it, or the row is another car now)."""
+        off = self._row_off(L.OFF_TELEM_INFO, L.SIZE_TELEM, index)
+        row = L.TelemInfoV01.from_buffer_copy(self.view.read(off, L.SIZE_TELEM))
+        return row if row.mID == car and self._f64(off + _TI_ET) == row.mElapsedTime else None
+
+    def scoring_row(self, index: int, car: int) -> L.VehicleScoringInfoV01 | None:
+        row = L.VehicleScoringInfoV01.from_buffer_copy(
+            self.view.read(self._row_off(L.OFF_VEH_SCORING, L.SIZE_VEH_SCORING, index), L.SIZE_VEH_SCORING))
+        return row if row.mID == car else None

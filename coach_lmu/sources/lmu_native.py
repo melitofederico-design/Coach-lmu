@@ -12,7 +12,7 @@ from typing import Callable
 
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
-    Event, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    Event, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
 
@@ -111,6 +111,8 @@ class LmuNativeSource(TelemetrySource):
         open_waiter: Callable[[], FrameWaiter] | None = _default_waiter_opener,
         monotonic: Callable[[], float] = time.monotonic,
         clock_ns: Callable[[], int] = time.perf_counter_ns,
+        rival_max_cars: int = 0,
+        rival_hz: float = 50.0,
     ) -> None:
         super().__init__()
         self.stale_timeout_s = stale_timeout_s
@@ -131,6 +133,9 @@ class LmuNativeSource(TelemetrySource):
         self._last_scoring_et: float | None = None
         self._session_key: tuple | None = None
         self._last_message = ""
+        self.rival_max_cars, self.rival_period = rival_max_cars, 1.0 / rival_hz
+        self._rivals: list[tuple[int, int, int]] = []
+        self._last_rival_et = -1e9
 
     # -- connection ---------------------------------------------------------------
     def open(self) -> None:
@@ -229,16 +234,41 @@ class LmuNativeSource(TelemetrySource):
             self._session_key = key
             self._last_et = None
             self._last_scoring_et = None
+            self._rivals, self._last_rival_et = [], -1e9
             out.append(session_from(snap, host_ns))
         new_sample = False
         if t is not None and snap.player_has_vehicle and t.mElapsedTime != self._last_et:
             self._last_et = t.mElapsedTime
             out.append(telemetry_from(t, host_ns))
             new_sample = True
-        if v is not None and si.mCurrentET != self._last_scoring_et:
+        new_scoring = v is not None and si.mCurrentET != self._last_scoring_et
+        if new_scoring:
             self._last_scoring_et = si.mCurrentET
             out.append(scoring_from(si, v, host_ns))
+        if self.rival_max_cars > 0 and t is not None:
+            self._emit_rivals(t, si, new_sample, new_scoring, host_ns, out)
         return new_sample
+
+    def _emit_rivals(self, t: L.TelemInfoV01, si: L.ScoringInfoV01, new_sample: bool, new_scoring: bool,
+                     host_ns: int, out: list[Event]) -> None:
+        """The other cars of the player's model: telemetry at ``rival_hz``, scoring at every update."""
+        model = t.mVehicleModel
+        if new_scoring:
+            self._rivals = self.reader.rivals(model, t.mID, self.rival_max_cars) if model else []
+        due = new_sample and t.mElapsedTime - self._last_rival_et >= self.rival_period - 1e-3
+        if due:
+            self._last_rival_et = t.mElapsedTime
+        if not (due or new_scoring):
+            return
+        name = L.cstr(model)
+        for car, ti, vi in self._rivals:
+            row = self.reader.telem_row(ti, car)
+            score = self.reader.scoring_row(vi, car) if new_scoring else None
+            if row is None and score is None:
+                continue
+            out.append(RivalFrame(car, name, L.cstr(row.mFrontTireCompoundName) if row is not None else "",
+                                  telemetry_from(row, host_ns) if row is not None and due else None,
+                                  scoring_from(si, score, host_ns) if score is not None else None))
 
     def close(self) -> None:
         self._release()

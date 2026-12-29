@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Callable
 
-from coach_lmu.sources.base import Event, SourceState, SourceStatus, TelemetrySource
+from coach_lmu.sources.base import Event, RivalFrame, SessionInfo, SourceState, SourceStatus, TelemetrySource
 
 
 class AcquisitionThread(threading.Thread):
@@ -26,11 +26,13 @@ class AcquisitionThread(threading.Thread):
         outputs: list[queue.Queue],
         poll_interval_s: float = 0.002,
         sleep: Callable[[float], None] = time.sleep,
+        rival_output: queue.Queue | None = None,
     ) -> None:
         super().__init__(name=f"acquisition-{source.name}", daemon=True)
         self.source = source
         self.outputs = outputs
         self.poll_interval_s = poll_interval_s
+        self.rival_output = rival_output              # frames of the other cars go only here (lossy)
         self._sleep = sleep
         self._stop_event = threading.Event()
         self.dropped = [0] * len(outputs)
@@ -41,6 +43,13 @@ class AcquisitionThread(threading.Thread):
         self._stop_event.set()
 
     def _publish(self, event: Event) -> None:
+        if isinstance(event, (RivalFrame, SessionInfo)) and self.rival_output is not None:
+            try:
+                self.rival_output.put_nowait(event)
+            except queue.Full:
+                pass
+        if isinstance(event, RivalFrame):
+            return
         self.emitted += 1
         for i, q in enumerate(self.outputs):
             try:

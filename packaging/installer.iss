@@ -46,3 +46,11 @@ Name: "{autodesktop}\Coach LMU"; Filename: "{app}\CoachLMU.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{app}\CoachLMU.exe"; Description: "Avvia Coach LMU"; Flags: nowait postinstall skipifsilent
+; started from the app's own update button: open the new version again
+Filename: "{app}\CoachLMU.exe"; Flags: nowait; Check: IsAppUpdate
+
+[Code]
+function IsAppUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:UPDATE|0}') = '1');
+end;

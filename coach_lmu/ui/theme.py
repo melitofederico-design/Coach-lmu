@@ -54,6 +54,10 @@ QPushButton#primary { background: #ff8a1f; color: #1a0d00; border: none; font-si
                       padding: 12px 24px; }
 QPushButton#primary:hover { background: #ffa04a; }
 QPushButton#primary:disabled { background: #5a3a1c; color: #1a0d00; }
+QPushButton#update { background: #2a1c0d; border: 1px solid #ff8a1f; color: #ffb35c; font-weight: 700;
+                     padding: 9px 10px; }
+QPushButton#update:hover { background: #3a2610; }
+QPushButton#update:disabled { color: #7a5a35; border-color: #5a3a1c; }
 QPushButton#small { color: #8b93a3; padding: 3px 10px; font-size: 8pt; }
 QPushButton#nav { background: transparent; border: none; border-left: 3px solid transparent; border-radius: 8px;
                   color: #8b93a3; text-align: left; padding: 10px 12px; }

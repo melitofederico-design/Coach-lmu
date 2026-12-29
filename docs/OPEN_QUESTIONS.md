@@ -21,3 +21,6 @@ Ogni punto è non verificato e **non** verrà usato come fatto finché non lo ch
 NaturalVoiceSAPIAdapter usa lo Speech SDK di Microsoft, che contiene una DLL di telemetria. Con le voci online
 disattivate dovrebbe lavorare solo in locale: da verificare sul PC del pilota (per esempio con il firewall di
 Windows o Monitoraggio risorse → Rete) mentre la voce parla. Vedi ADR-0010.
+
+## Q13 — Precisione dei dati delle auto online (aperta)
+Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **remote**? E `mCountLapFlag` è affidabile per loro? I dump hanno un solo istante per auto e non bastano. Si chiude con `rivals.log` dopo una sessione online con altre auto dello stesso modello. Fino ad allora i giri che non superano i controlli vengono scartati e il riferimento resta il pilota.

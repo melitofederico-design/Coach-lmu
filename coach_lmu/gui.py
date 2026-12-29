@@ -60,6 +60,8 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     win = MainWindow(config_loader, settings, settings_path, source_factory(source, speed, config_loader))
     win.show()
     win.load_latest()
+    if settings.check_updates and not selftest and sys.platform == "win32" and getattr(sys, "frozen", False):
+        win.check_updates()
     if selftest:
         # checks that a packaged build has everything: config, database, Qt multimedia and speech
         from coach_lmu.ui.audio import QtAudio
@@ -71,6 +73,9 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
             wav = neural_voice.shared().submit("Curva 1: prova.", 0.0, paths.data_dir() / "voice").result(60)
             with report.open("a", encoding="utf-8") as f:
                 f.write(f"sintesi: ok, {wav.stat().st_size} byte\n")
+        import ssl                                   # the update button needs HTTPS and the system certificates
+        with report.open("a", encoding="utf-8") as f:
+            f.write(f"https: {'ok' if ssl.create_default_context().cert_store_stats()['x509_ca'] else 'no'}\n")
         QTimer.singleShot(500, app.quit)
     rc = app.exec()
     win.hide()

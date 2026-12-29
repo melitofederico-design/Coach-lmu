@@ -38,7 +38,8 @@ class LiveRun(QObject):
         self.session = LiveSession(source, config, lambda u: self.controller.post(u), self.out,
                                    paths.database_path(), audio_only=settings.audio_only,
                                    on_error=paths.append_crash_log,
-                                   focus=settings.focus, cues=settings.voice_cues)
+                                   focus=settings.focus, cues=settings.voice_cues,
+                                   follow=lambda: settings.reference != "self", rival_log=paths.append_rival_log)
         self.overlay = Overlay(settings)
         self.own_panel = panel is None                   # the command line has no main window
         self.panel = panel or LivePanel(settings)

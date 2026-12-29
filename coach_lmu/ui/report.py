@@ -366,7 +366,8 @@ def key_section(ka: KeyAnalysis, cfg: dict, co: Coaching | None = None) -> str:
 def render(analysis: SessionAnalysis, cfg: dict, title: str, coachings: dict[str, Coaching] | None = None) -> str:
     body = [f"<h1>Coach LMU · {_e(title)}</h1>",
             f'<p class="muted">Telemetria a {analysis.rate_hz:.0f} Hz · {analysis.total_laps} giri registrati. '
-            'Il riferimento è il tuo miglior giro valido; il giro ideale unisce i tuoi tratti migliori. '
+            'Il riferimento è il tuo miglior giro valido o, se l&#39;hai scelto, il giro più '
+            'veloce visto con la tua stessa auto; il giro ideale unisce i tuoi tratti migliori. '
             'Le stime sono indicate come tali.</p>']
     if not analysis.keys:
         body.append('<div class="note">La registrazione non contiene giri.</div>')

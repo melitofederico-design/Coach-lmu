@@ -59,7 +59,8 @@ def coach(ka: KeyAnalysis, cfg: dict, previous: list[dict] | None = None) -> Coa
             continue
         adv = out.advice.get(number)
         out.plan.append(PlanItem(number, names[number], loss, adv,
-                                 adv.exercise if adv is not None else M.NO_CLEAR_CAUSE))
+                                 adv.exercise if adv is not None
+                                 else M.NO_CLEAR_CAUSE_RIVAL if ka.rival else M.NO_CLEAR_CAUSE))
     for prev in previous or []:
         if prev["corner"] in recent_by_corner:
             r = reinforcement(prev, recent_by_corner[prev["corner"]], names[prev["corner"]], ccfg)

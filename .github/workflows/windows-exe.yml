@@ -1,6 +1,7 @@
 # Builds the Windows app of Coach LMU and its installer, after running the tests on Windows.
 # PyInstaller (programs) + Inno Setup (installer); see docs/adr/0008 and 0009.
-# Offline at run time: the app never needs a network connection.
+# Offline at run time: only the optional update check uses the network.
+# A version not released yet becomes a public GitHub release, which the app's update button installs (ADR-0014).
 name: Windows exe
 
 on:
@@ -53,6 +54,7 @@ jobs:
           $p = Start-Process dist\CoachLMU\CoachLMU.exe -ArgumentList "--selftest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
           Get-Content "$env:COACH_LMU_DATA_DIR\selftest.txt"
+          if (-not (Select-String -Path "$env:COACH_LMU_DATA_DIR\selftest.txt" -Pattern "https: ok" -Quiet)) { Write-Error "no https"; exit 1 }
           if (-not (Select-String -Path "$env:COACH_LMU_DATA_DIR\selftest.txt" -Pattern "sintesi: ok" -Quiet)) { Write-Error "voice missing"; exit 1 }
 
       - name: Build the installer (Inno Setup)
@@ -77,6 +79,20 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
           if (-not (Select-String -Path "$env:COACH_LMU_DATA_DIR\selftest.txt" -Pattern "sintesi: ok" -Quiet)) { Write-Error "voice missing after install"; exit 1 }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Coach LMU\Coach LMU.lnk")) { Write-Error "shortcut missing"; exit 1 }
+          # same command as the app's update button, over an installed copy just closed: it must open by itself
+          $old = Start-Process "$dir\CoachLMU.exe" -ArgumentList "--source", "synthetic" -PassThru
+          Start-Sleep -Seconds 5
+          Stop-Process -Id $old.Id
+          $p = Start-Process $setup.FullName -ArgumentList "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1" -Wait:$false -PassThru
+          $new = $null
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            $new = Get-Process CoachLMU -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$dir\CoachLMU.exe" }
+            if ($new -and $p.HasExited) { break }
+          }
+          if (-not $new) { Write-Error "the app did not reopen after the update"; exit 1 }
+          $new | Stop-Process -Force
+          Start-Sleep -Seconds 2
           $p = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
           Start-Sleep -Seconds 3
@@ -93,3 +109,29 @@ jobs:
           name: CoachLMU-portable
           path: dist/CoachLMU
           retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CoachLMU-Setup
+          path: setup
+      - name: Publish this version, once
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' coach_lmu/__init__.py)
+          test -f "setup/CoachLMU-Setup-$version.exe"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already published"
+            exit 0
+          fi
+          awk -v v="## $version" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "v$version" "setup/CoachLMU-Setup-$version.exe" --target "$GITHUB_SHA" --title "Coach LMU $version" --notes-file notes.md --latest

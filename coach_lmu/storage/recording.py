@@ -6,7 +6,8 @@ Layout::
     record*  where record = u8 type | u32 payload length | u32 crc32(payload) | payload
 
 Record types: 0 header (JSON), 1 telemetry (fixed struct), 2 scoring (fixed
-struct), 3 session info (JSON), 4 source status (JSON).
+struct), 3 session info (JSON), 4 source status (JSON), 5 lap of another car
+(JSON line, then compressed numpy arrays).
 
 The file is append-only and flushed periodically. A crash leaves at most a
 partial final record; the reader stops at the last record whose CRC checks
@@ -16,6 +17,7 @@ out and reports the file as truncated.
 from __future__ import annotations
 
 import enum
+import io
 import json
 import struct
 import time
@@ -24,8 +26,11 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
+import numpy as np
+
 from coach_lmu.sources.base import (
     Event,
+    RivalLap,
     ScoringSample,
     SessionInfo,
     SourceState,
@@ -47,6 +52,7 @@ class RecordType(enum.IntEnum):
     SCORING = 2
     SESSION = 3
     STATUS = 4
+    RIVAL_LAP = 5
 
 
 class RecordingError(ValueError):
@@ -74,6 +80,11 @@ def encode_event(event: Event) -> tuple[RecordType, bytes]:
     if isinstance(event, SourceStatus):
         payload = {"state": event.state.value, "message": event.message, "host_ns": event.host_ns}
         return RecordType.STATUS, json.dumps(payload, sort_keys=True).encode("utf-8")
+    if isinstance(event, RivalLap):
+        head = {k: v for k, v in as_dict(event).items() if k != "channels"}
+        buf = io.BytesIO()
+        np.savez_compressed(buf, **event.channels)
+        return RecordType.RIVAL_LAP, json.dumps(head, sort_keys=True).encode("utf-8") + b"\n" + buf.getvalue()
     raise TypeError(f"cannot record {type(event).__name__}")
 
 
@@ -87,6 +98,10 @@ def decode_event(rtype: int, payload: bytes) -> Event:
     if rtype == RecordType.STATUS:
         data = json.loads(payload)
         return SourceStatus(SourceState(data["state"]), data["message"], data["host_ns"])
+    if rtype == RecordType.RIVAL_LAP:
+        head, _, blob = payload.partition(b"\n")
+        with np.load(io.BytesIO(blob)) as data:
+            return RivalLap(**json.loads(head), channels={k: data[k] for k in data.files})
     raise RecordingError(f"unknown record type {rtype}")
 
 

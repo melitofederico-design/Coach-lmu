@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import queue
 import sys
 import time
@@ -58,7 +59,9 @@ def _make_source(args, config) -> TelemetrySource | None:
         acq = config["acquisition"]
         return LmuNativeSource(stale_timeout_s=acq["stale_timeout_s"],
                                reconnect_interval_s=acq["reconnect_interval_s"],
-                               max_retries=acq["read_retries"])
+                               max_retries=acq["read_retries"],
+                               rival_max_cars=int(config["rivals"]["max_cars"]),
+                               rival_hz=config["rivals"]["sample_hz"])
     if args.source == "synthetic":
         laps = ("out",) + ("flying",) * args.laps + ("in",)
         scenario = SyntheticScenario(laps=laps, seed=args.seed if args.seed is not None else config["synthetic"]["seed"],
@@ -79,8 +82,11 @@ def cmd_record(args) -> int:
     q: queue.Queue = queue.Queue()  # recorder queue is lossless
     writer = RecordingWriter(out, header, config["recording"]["flush_interval_s"])
     recorder = RecorderThread(q, writer)
-    acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"])
+    from coach_lmu.live_pipeline import RivalWorker
+    rivals = RivalWorker(config, [q], paths.append_rival_log)
+    acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"], rival_output=rivals.frames)
     recorder.start()
+    rivals.start()
     acq.start()
     if source.name == "lmu":
         print(f"Registrazione in corso su {out}. Premi Ctrl+C per terminare.")
@@ -95,8 +101,12 @@ def cmd_record(args) -> int:
         print("Interrotto: chiudo la registrazione…", file=sys.stderr)
         acq.stop()
         acq.join()
+        rivals.stop()
+        rivals.join()
         recorder.stop()
     recorder.join()
+    rivals.stop()
+    rivals.join()
     if acq.dropped[0]:
         print(f"Attenzione: {acq.dropped[0]} eventi persi in registrazione.", file=sys.stderr)
     if acq.error or recorder.error:
@@ -217,6 +227,15 @@ def _open_session(db: Database, ref: str) -> tuple[int, Path] | None:
     return db.add_session(path, summary, info.truncated), path
 
 
+def follows_fastest() -> bool:
+    """The choice made in the app: follow the fastest driver (default) or only yourself."""
+    try:
+        data = json.loads((paths.data_dir() / "overlay.json").read_text(encoding="utf-8"))
+        return data.get("reference", "fastest") != "self"
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 def _analyze_session(ref: str):
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze, track_id
@@ -233,7 +252,10 @@ def _analyze_session(ref: str):
             print(f"Impossibile leggere {path}: {exc}", file=sys.stderr)
             return None
         analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
-                           stored_corners=db.corner_map)
+                           stored_corners=db.corner_map, rivals=lambda key_id: db.prior_rivals(key_id, sid),
+                           follow_fastest=follows_fastest())
+        for key_id, trace in analysis.rivals.items():
+            db.save_rival(sid, key_id, trace)
         coachings = {}
         for ka in analysis.keys:
             key_id = ka.key.as_id()
@@ -265,6 +287,7 @@ def cmd_analyze(args) -> int:
             print("  Nessun giro valido completo: niente analisi.")
             continue
         print(f"  Riferimento {_fmt_time(ka.reference.lap_time)} ({ka.reference_source})"
+              + (f" · tu {_fmt_time(ka.own_best.lap_time)}" if ka.rival else "")
               + (f" · ideale {_fmt_time(ka.ideal.time)}" if ka.ideal else ""))
         if not ka.enough_laps:
             print(f"  Servono almeno {config['reference']['min_valid_laps']} giri validi per stime e priorità "

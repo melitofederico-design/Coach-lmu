@@ -63,12 +63,15 @@ class LiveReference:
 
     @staticmethod
     def build(key_id: str, trace: LapTrace, corners: list[CornerDef], metrics: list[CornerMetrics],
-              exit_distance_m: float) -> "LiveReference":
+              exit_distance_m: float,
+              targets: list[tuple[float | None, float | None]] | None = None) -> "LiveReference":
+        """``targets``: braking point and Vmin to aim at now, when the trace is another driver's lap."""
         live = []
-        for c, m in zip(corners, metrics):
+        for i, (c, m) in enumerate(zip(corners, metrics)):
+            brake, vmin = targets[i] if targets is not None else (m.brake_point, m.vmin_kmh)
             apex = m.apex if m.apex is not None else c.apex_d
             exit_d = max(m.full_throttle or 0.0, apex + exit_distance_m)
-            live.append(LiveCorner(c.number, c.name, m.brake_point, apex, m.vmin_kmh or 0.0, m.min_gear,
+            live.append(LiveCorner(c.number, c.name, brake, apex, vmin or 0.0, m.min_gear,
                                    c.seg_start, c.seg_end, min(exit_d, c.seg_end)))
         return LiveReference(key_id, trace.label, trace.lap_time, trace.d.copy(), trace.t.copy(),
                              trace.x.copy(), trace.z.copy(), live, trace.throttle.copy(), trace.brake.copy())

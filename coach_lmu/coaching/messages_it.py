@@ -37,6 +37,22 @@ def advice_texts(kind: K, name: str, amount: float, target: float | None, curren
     raise ValueError(kind)
 
 
+def rival_text(text: str, kind: K, theirs: float | None, yours: float | None) -> str:
+    """The same advice when the reference is a faster driver: the step is yours, the comparison is theirs."""
+    if theirs is None or yours is None:
+        return text
+    gap = abs(theirs - yours)
+    if kind is K.BRAKE_LATER:
+        return text.replace(", come nel tuo giro migliore.", f": il più veloce stacca {gap:.0f} m dopo di te.")
+    if kind is K.BRAKE_EARLIER:
+        return text.split(": arrivi lungo")[0] + f": il più veloce stacca {gap:.0f} m prima di te."
+    if kind is K.VMIN:
+        return f"{text} Il più veloce passa a {theirs:.0f} km/h."
+    if kind in (K.THROTTLE_ON, K.FULL_THROTTLE):
+        return f"{text} Il più veloce lo fa {gap:.0f} m prima di te."
+    return text
+
+
 def exercise_text(kind: K, name: str, amount: float, target: float | None, current: float | None,
                   estimate: bool = False, braking: bool = True) -> str:
     """``braking``: the reference lap brakes in this corner (else the Vmin drill is about the lift)."""
@@ -90,6 +106,8 @@ NOT_ENOUGH_LAPS = ("Servono almeno {n} giri validi con questa auto, pista e cond
 NO_ADVICE = "Nessuna correzione: in questa curva sei già vicino al tuo meglio."
 NO_CLEAR_CAUSE = ("Qui perdi tempo, ma staccata, freno, velocità minima e gas sono vicini al tuo giro migliore: "
                   "guarda nell'analisi il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
+NO_CLEAR_CAUSE_RIVAL = NO_CLEAR_CAUSE.replace("al tuo giro migliore", "a quelli del più veloce").replace(
+    "il giro migliore", "la sua linea")
 NO_ADVICE_ANY = "Nessuna correzione: in tutte le curve sei già vicino al tuo meglio."
 
 

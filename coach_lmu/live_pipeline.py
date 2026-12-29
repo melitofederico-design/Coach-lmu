@@ -26,7 +26,8 @@ from typing import Callable
 
 from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
-from coach_lmu.sources.base import (Event, ScoringSample, SessionInfo, SourceState, SourceStatus,
+from coach_lmu.core.rivals import RivalLaps
+from coach_lmu.sources.base import (Event, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
 
 _TERMINAL = (SourceState.ENDED, SourceState.ERROR)
@@ -113,6 +114,48 @@ class AnalysisWorker(threading.Thread):
                 self.deliver(bundle)
 
 
+class RivalWorker(threading.Thread):
+    """Builds the laps of the other cars and publishes the ones worth keeping. Never touches the live loop."""
+
+    def __init__(self, cfg: dict, outputs: list[queue.Queue], log: Callable[[str], None] | None = None) -> None:
+        super().__init__(name="rivals", daemon=True)
+        self.frames: queue.Queue = queue.Queue(maxsize=20000)
+        self.builder, self.outputs, self.log = RivalLaps(cfg), outputs, log
+        self._stop_event = threading.Event()
+        self.error: BaseException | None = None
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def run(self) -> None:
+        try:
+            while True:
+                try:
+                    ev = self.frames.get(timeout=0.1)
+                except queue.Empty:
+                    if self._stop_event.is_set():
+                        break
+                    continue
+                if isinstance(ev, RivalFrame):
+                    lap = self.builder.on_frame(ev)
+                    if lap is not None:
+                        for q in self.outputs:
+                            try:
+                                q.put(lap, timeout=1.0)
+                            except queue.Full:
+                                pass
+                else:
+                    self.builder.on_session(ev)
+        except Exception as exc:                      # the coach goes on with the driver's own laps
+            self.error = exc
+        text = f"errore: {type(self.error).__name__}: {self.error}" if self.error else self.builder.summary()
+        if text and self.log is not None:
+            try:
+                self.log(text)
+            except OSError:
+                pass
+
+
 class LiveWorker(threading.Thread):
     def __init__(self, events: queue.Queue, tracker: LiveTracker, coach: LiveCoach,
                  on_update: Callable[[LiveUpdate], None], analysis: AnalysisWorker | None = None,
@@ -168,11 +211,14 @@ class LiveWorker(threading.Thread):
                 self.history.append(ev)
                 if isinstance(ev, SessionInfo):
                     self.tracker.on_session(ev)
-                    self.history = [ev]
+                    self.history = [ev] + [e for e in self.history if isinstance(e, RivalLap)]
                     self._session_t0 = None
                     self._first_done = False
                 elif isinstance(ev, ScoringSample):
                     self.tracker.on_scoring(ev)
+                elif isinstance(ev, RivalLap):
+                    if self.analysis is not None and self._first_done:
+                        self.analysis.submit(list(self.history))
                 elif isinstance(ev, SourceStatus):
                     self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
                                               processed_ns=time.perf_counter_ns()))
@@ -209,10 +255,12 @@ class LiveWorker(threading.Thread):
 # --------------------------------------------------------------------------- analysis -> reference
 
 
-def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto") -> AnalyzeFn:
+def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
+                    follow: Callable[[], bool] = lambda: False) -> AnalyzeFn:
     """Full analysis of the session so far + earlier sessions in the DB -> live reference and advice.
 
     ``focus`` (see ``kinds.FOCUS_KINDS``) limits the live advice to what the driver wants to work on.
+    ``follow()``: use the fastest lap of another car of the same model as the reference.
     """
     from coach_lmu.coaching import messages_it as M
     from coach_lmu.coaching.session_plan import coach
@@ -227,7 +275,8 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto") -> Ana
             big = 1 << 62                                  # the live session is not in the DB yet
             prior = (lambda k: db.prior_traces(k, big)) if db else None
             stored = db.corner_map if db else None
-            analysis = analyze(events, cfg, prior=prior, stored_corners=stored)
+            analysis = analyze(events, cfg, prior=prior, stored_corners=stored, follow_fastest=follow(),
+                               rivals=(lambda k: db.prior_rivals(k, big)) if db else None)
             if not analysis.keys:
                 return None
             current = max((lap for ka in analysis.keys for lap in ka.laps), key=lambda lap: lap.raw.index)
@@ -236,7 +285,7 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto") -> Ana
                 return ReferenceBundle(None, [], "Nessun riferimento: completa un giro valido.")
             ref_metrics = [s.ref for s in ka.corner_summaries]
             live_ref = LiveReference.build(ka.key.as_id(), ka.reference, ka.corners, ref_metrics,
-                                           cfg["metrics"]["exit_speed_distance_m"])
+                                           cfg["metrics"]["exit_speed_distance_m"], ka.targets)
             key_id = ka.key.as_id()
             co = coach(ka, cfg, db.previous_advice(key_id, big) if db else None)
             history = co.history() if co.enough_laps else (db.previous_advice(key_id, big) if db else [])
@@ -264,7 +313,8 @@ class LiveSession:
     def __init__(self, source: TelemetrySource, cfg: dict, on_update: Callable[[LiveUpdate], None],
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
                  analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None,
-                 focus: str = "auto", cues: bool = False) -> None:
+                 focus: str = "auto", cues: bool = False, follow: Callable[[], bool] = lambda: False,
+                 rival_log: Callable[[str], None] | None = None) -> None:
         from coach_lmu import __version__
         from coach_lmu.sources.runner import AcquisitionThread
         from coach_lmu.storage.recorder import RecorderThread
@@ -281,12 +331,14 @@ class LiveSession:
                                      cfg["recording"]["flush_interval_s"])
             self.recorder = RecorderThread(rec_q, writer)
             outputs.append(rec_q)
-        self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"])
+        self.rivals = RivalWorker(cfg, outputs, rival_log)
+        self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],
+                                     rival_output=self.rivals.frames)
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
         live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues)
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"])
-        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus), self.worker.offer_reference,
+        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis
 
@@ -295,6 +347,7 @@ class LiveSession:
             self.recorder.start()
         self.analysis.start()
         self.worker.start()
+        self.rivals.start()
         self.acq.start()
 
     def stop(self) -> None:
@@ -302,6 +355,8 @@ class LiveSession:
 
     def join(self, timeout: float | None = None) -> None:
         self.acq.join(timeout)
+        self.rivals.stop()
+        self.rivals.join(timeout)
         self.worker.stop()
         self.worker.join(timeout)
         if self.recorder:

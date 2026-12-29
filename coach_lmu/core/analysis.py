@@ -30,7 +30,8 @@ from coach_lmu.core.reference import (
     inside_offset,
     trajectory,
 )
-from coach_lmu.sources.base import Event
+from coach_lmu.core.rivals import RIVAL_LABEL, step_targets, trace_of
+from coach_lmu.sources.base import Event, RivalLap
 
 
 @dataclass
@@ -72,6 +73,7 @@ class CornerSummary:
     inside_at_apex: float | None           # mean offset towards the inside at the apex (m)
     confidence: float
     estimate: BrakingEstimate | None
+    rival: bool = False                    # ``ref`` is another driver's lap
 
 
 @dataclass
@@ -91,6 +93,9 @@ class KeyAnalysis:
     top_corners: list[int]                 # corner numbers, most time lost first
     comparison: LapResult | None           # best valid session lap that is not the reference
     prior_used: int
+    own_best: LapTrace | None = None       # the driver's best valid lap (the reference, unless a rival is followed)
+    rival: bool = False                    # the reference is a faster lap of another car of the same model
+    targets: list[tuple[float | None, float | None]] | None = None   # per corner: braking point and Vmin to aim at
 
     @property
     def valid_laps(self) -> list[LapResult]:
@@ -102,6 +107,7 @@ class SessionAnalysis:
     keys: list[KeyAnalysis]
     rate_hz: float
     total_laps: int
+    rivals: dict[str, LapTrace] = field(default_factory=dict)   # key id -> fastest other car in these events
 
     def by_key(self, key: RefKey) -> KeyAnalysis | None:
         return next((k for k in self.keys if k.key == key), None)
@@ -145,9 +151,20 @@ def _lookup(source, key: str) -> list:
 
 
 def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
-            stored_corners: CornerSource = None) -> SessionAnalysis:
+            stored_corners: CornerSource = None, rivals: PriorSource = None,
+            follow_fastest: bool = False) -> SessionAnalysis:
     """``prior``: valid laps of earlier sessions per ``RefKey.as_id()``;
-    ``stored_corners``: corner map per ``track_id`` (dicts or lookup functions)."""
+    ``stored_corners``: corner map per ``track_id`` (dicts or lookup functions);
+    ``rivals``: laps of other cars from earlier sessions, per key. With ``follow_fastest`` the reference is
+    the fastest of them (these events included) when it beats the driver's own best lap."""
+    events = events if isinstance(events, list) else list(events)
+    seen: dict[str, LapTrace] = {}
+    for ev in events:
+        if isinstance(ev, RivalLap):
+            k = RefKey(ev.vehicle_model, ev.track_name, int(round(ev.track_length)),
+                       conditions_of(ev.raining, ev.avg_path_wetness, cfg["conditions"]), ev.compound).as_id()
+            if k not in seen or ev.lap_time < seen[k].lap_time:
+                seen[k] = trace_of(ev)
     raws = split_laps(events)
     rate = lap_filter.telemetry_rate(raws)
     step = cfg["resample"]["step_m"]
@@ -165,26 +182,36 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
         if r.key not in keys:
             keys.append(r.key)
     out = [_analyze_key(k, [r for r in results if r.key == k], cfg, _lookup(prior, k.as_id()),
-                        _lookup(stored_corners, track_id(k))) for k in keys]
-    return SessionAnalysis(out, rate, len(results))
+                        _lookup(stored_corners, track_id(k)),
+                        ([seen[k.as_id()]] if k.as_id() in seen else []) + list(_lookup(rivals, k.as_id()))
+                        if follow_fastest else []) for k in keys]
+    return SessionAnalysis(out, rate, len(results), seen)
 
 
 def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapTrace],
-                 stored: list[CornerDef]) -> KeyAnalysis:
+                 stored: list[CornerDef], rivals: list[LapTrace]) -> KeyAnalysis:
     valid = [lap for lap in laps if lap.valid and lap.trace is not None]
     candidates = [lap.trace for lap in valid] + list(prior)
     empty = KeyAnalysis(key, laps, None, "", [], None, [], [], None, len(valid), len(candidates),
                         False, [], None, len(prior))
     if not candidates:
         return empty
-    candidates = _common(candidates)
+    own_time = min(tr.lap_time for tr in candidates)
+    rival = min(rivals, key=lambda tr: tr.lap_time, default=None)
+    if rival is not None and rival.lap_time >= own_time:
+        rival = None
+    candidates = _common(candidates + ([rival] if rival is not None else []))
+    if rival is not None:
+        rival = candidates.pop()
     for lap, tr in zip(valid, candidates):
         lap.trace = tr
     prior = candidates[len(valid):]
     best_i = int(np.argmin([tr.lap_time for tr in candidates]))
-    ref = candidates[best_i]
+    own_best = ref = candidates[best_i]
     ref_source = "questa sessione" if best_i < len(valid) else ref.label
-    if best_i < len(valid):
+    if rival is not None:
+        ref, ref_source = rival, RIVAL_LABEL
+    elif best_i < len(valid):
         valid[best_i].is_reference = True
     mcfg, ccfg = cfg["metrics"], cfg["corners"]
     corners = detect_corners(ref, ccfg)
@@ -199,6 +226,13 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
             lap.delta_ref = lap.trace.lap_time - ref.lap_time
     ref_metrics = lap_metrics(ref, corners, mcfg, ccfg["smoothing_m"])
     prior_metrics = [lap_metrics(tr, corners, mcfg, ccfg["smoothing_m"]) for tr in prior]
+
+    own_metrics = (lap_metrics(own_best, corners, mcfg, ccfg["smoothing_m"]) if rival is not None else ref_metrics)
+    targets = None
+    if rival is not None:
+        own = prior_metrics + [lap.metrics for lap in valid if lap.metrics]
+        targets = [step_targets(rm, [m[i] for m in own], cfg["rivals"], cfg["braking_margin"]["max_shift_m"])
+                   for i, rm in enumerate(ref_metrics)]
 
     bounds = corner_bounds(corners, ref)
     ideal = ideal_lap(candidates, bounds, cfg["reference"]["ideal_junction_max_dv_kmh"])
@@ -216,7 +250,7 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     summaries = []
     for ci, c in enumerate(corners):
         recent = [lap.metrics[ci] for lap in session_valid[-last_n:]]
-        all_m = [lap.metrics[ci] for lap in session_valid] + [pm[ci] for pm in prior_metrics] + [ref_metrics[ci]]
+        all_m = [lap.metrics[ci] for lap in session_valid] + [pm[ci] for pm in prior_metrics] + [own_metrics[ci]]
         b_std = std_or_none([m.brake_point for m in recent])
         ideal_seg = None
         if ideal is not None:
@@ -243,13 +277,15 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
             loss_vs_ref=_mean(losses), loss_vs_ideal=_mean(losses_i), ideal_segment_time=ideal_seg,
             inside_at_apex=_mean(inside),
             confidence=confidence(n_valid_total, b_std, cfg["reference"], cfg["coaching"]["inconsistent_brake_std_m"]),
-            estimate=braking_estimate(c.number, ref_metrics[ci], all_m, cfg["braking_margin"]) if enough else None,
+            estimate=braking_estimate(c.number, own_metrics[ci], all_m, cfg["braking_margin"]) if enough else None,
+            rival=rival is not None,
         ))
     ranked = sorted((s for s in summaries if s.loss_vs_ref is not None), key=lambda s: -s.loss_vs_ref)
     top = [s.corner.number for s in ranked[: cfg["report"]["top_corners"]]]
     comparison = min(compare, key=lambda lap: lap.trace.lap_time) if compare else None
     return KeyAnalysis(key, laps, ref, ref_source, corners, ideal, ideal_labels, summaries, traj,
-                       len(valid), n_valid_total, enough, top, comparison, len(prior))
+                       len(valid), n_valid_total, enough, top, comparison, len(prior),
+                       own_best, rival is not None, targets)
 
 
 def _mean(values: list[float | None]) -> float | None:

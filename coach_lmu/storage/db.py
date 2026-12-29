@@ -10,6 +10,7 @@ import numpy as np
 
 from coach_lmu.core.corners import CornerDef
 from coach_lmu.core.laps import LapTrace
+from coach_lmu.core.rivals import RIVAL_LABEL
 from coach_lmu.core.session_summary import SessionSummary
 
 TRACE_CHANNELS = ("d", "t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
@@ -88,6 +89,16 @@ MIGRATIONS: list[str] = [
     ALTER TABLE advice_history ADD COLUMN short TEXT NOT NULL DEFAULT '';
     ALTER TABLE advice_history ADD COLUMN target REAL;
     ALTER TABLE advice_history ADD COLUMN priority REAL NOT NULL DEFAULT 0;
+    """,
+    # v5: the fastest lap of another car of the same model, per session and reference key (ADR-0013)
+    """
+    CREATE TABLE rival_laps (
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        key_id TEXT NOT NULL,
+        lap_time REAL NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (session_id, key_id)
+    );
     """,
 ]
 
@@ -183,6 +194,18 @@ class Database:
                               f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
                               {"session_id": r["session_id"], "game_session": r["game_session"],
                                "lap_number": r["lap_number"]}) for r in rows]
+
+    # -- laps of other cars ----------------------------------------------------
+    def save_rival(self, session_id: int, key_id: str, trace: LapTrace) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO rival_laps (session_id, key_id, lap_time, data) "
+                              "VALUES (?,?,?,?)", (session_id, key_id, trace.lap_time, trace_to_blob(trace)))
+
+    def prior_rivals(self, key_id: str, before_session_id: int) -> list[LapTrace]:
+        """The fastest lap of another car seen in earlier sessions for this key (empty or one)."""
+        row = self.conn.execute("SELECT * FROM rival_laps WHERE key_id = ? AND session_id < ? "
+                                "ORDER BY lap_time, session_id LIMIT 1", (key_id, before_session_id)).fetchone()
+        return [] if row is None else [blob_to_trace(row["data"], row["lap_time"], RIVAL_LABEL, {})]
 
     def trace_keys(self, before_session_id: int) -> list[str]:
         return [r[0] for r in self.conn.execute(

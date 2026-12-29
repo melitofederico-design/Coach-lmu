@@ -4,12 +4,12 @@ Coach LMU ti allena usando **la tua** guida in Le Mans Ultimate. Impara dai tuoi
 - **mentre guidi**, con un piccolo HUD sopra il gioco, un segnale acustico al punto di staccata e, se vuoi, consigli a voce;
 - **a fine sessione**, con l'analisi curva per curva dentro l'app e un piano di esercizi per la sessione successiva.
 
-Il riferimento è sempre il meglio che **tu** hai già fatto con quella auto, su quella pista e in quelle condizioni: il tuo giro migliore valido e il «giro ideale» ricomposto dai tuoi tratti migliori. Coach LMU non calcola una traiettoria perfetta teorica. Quando propone qualcosa che non hai ancora fatto (per esempio staccare un po' più tardi), lo scrive sempre come **stima** e non chiede mai più di 5 m per volta.
+Il riferimento è un giro **vero**, fatto con la tua auto, su quella pista e in quelle condizioni: quello del pilota più veloce che hai incontrato in pista oppure il tuo migliore. Scegli tu (vedi «Chi vuoi seguire»). Il «giro ideale» è ricomposto dai tuoi tratti migliori. Coach LMU non calcola una traiettoria perfetta teorica. Quando propone qualcosa che non hai ancora fatto (per esempio staccare un po' più tardi), lo scrive sempre come **stima** e non chiede mai più di 5 m per volta.
 
 ## Cosa fa e cosa non fa
 - Legge **soltanto** la memoria condivisa che LMU pubblica da sé (`LMU_Data`). Non installa DLL, non legge la memoria del gioco, non invia comandi al gioco e non modifica i suoi file.
-- Tutti i dati restano sul tuo PC, in `%APPDATA%\CoachLMU`. Non serve internet e nessun dato viene inviato in rete.
-- Non dà consigli di setup e non ti confronta con altri piloti.
+- Tutti i dati restano sul tuo PC, in `%APPDATA%\CoachLMU`. I tuoi dati non vengono mai inviati in rete. Internet serve solo per gli aggiornamenti.
+- Non dà consigli di setup.
 
 ## Prima di iniziare
 1. In LMU tieni attiva l'opzione **Enable Plugins** (Impostazioni → Gameplay).
@@ -17,14 +17,17 @@ Il riferimento è sempre il meglio che **tu** hai già fatto con quella auto, su
 3. Installa Coach LMU (vedi sotto).
 
 ## Installazione
-1. Su GitHub, nella scheda *Actions* del repository, apri l'ultima esecuzione riuscita di «Windows exe» e scarica l'artifact **CoachLMU-Setup** (uno ZIP che contiene `CoachLMU-Setup-<versione>.exe`).
-2. Estrai lo ZIP e fai doppio clic su `CoachLMU-Setup-<versione>.exe`. Non servono i permessi di amministratore: Coach LMU si installa solo per il tuo utente.
+1. Apri le [versioni pubblicate](https://github.com/melitofederico-design/Coach-lmu/releases/latest) e scarica `CoachLMU-Setup-<versione>.exe`.
+2. Fai doppio clic sul file. Non servono i permessi di amministratore: Coach LMU si installa solo per il tuo utente.
 3. Windows può mostrare «PC protetto da Windows», perché l'installer non è firmato: *Ulteriori informazioni → Esegui comunque*.
 4. Alla fine trovi **Coach LMU** nel menu Start (e sul desktop, se l'hai scelto).
 
 Per disinstallare: Impostazioni di Windows → App → Coach LMU → Disinstalla. Le tue sessioni in `%APPDATA%\CoachLMU` restano: se vuoi cancellarle, elimina quella cartella.
 
-Senza installare: l'artifact **CoachLMU-portable** contiene la stessa app in una cartella da estrarre dove vuoi. Chi sviluppa può usare la versione Python ([`SETUP.md`](SETUP.md)).
+Senza installare: su GitHub, nella scheda *Actions*, l'artifact **CoachLMU-portable** contiene la stessa app in una cartella da estrarre dove vuoi. Chi sviluppa può usare la versione Python ([`SETUP.md`](SETUP.md)).
+
+### Aggiornare
+Quando esce una nuova versione, in basso a sinistra compare **«Aggiorna alla …»**. Un clic la scarica e la installa; l'app si chiude e si riapre da sola. Sessioni e impostazioni restano. Il pulsante è spento mentre il coach è acceso. In **Impostazioni → Aggiornamenti** puoi cercarla a mano, leggere le novità e spegnere il controllo all'avvio.
 
 ## L'app
 Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso vedi se il coach è acceso.
@@ -41,6 +44,15 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 3. Premi **«Avvia il coach»** e torna in gioco. L'app resta aperta e mostra connessione e riferimento.
 4. Guida. Il primo giro valido diventa il riferimento; se hai già guidato con quella auto su quella pista, c'è già dal primo giro.
 5. Premi **«Termina sessione e analizza»**: la sessione viene salvata e si apre l'analisi. Se chiudi la finestra mentre il coach è acceso, la sessione viene salvata lo stesso.
+
+## Chi vuoi seguire
+Nella pagina «In pista»:
+- **Il più veloce con la tua auto:** mentre il coach è acceso, l'app impara anche dai giri delle altre auto **del tuo stesso modello**, online comprese. Il più veloce, a parità di pista, condizioni e mescola, diventa il riferimento per delta, mappa, grafici e consigli. Viene ricordato per le sessioni successive. Se nessuno è più veloce di te, il riferimento sei tu.
+- **Me stesso:** conta solo il tuo giro migliore.
+
+Serve prima un tuo giro valido. Il **beep non salta alla staccata dell'altro**: parte da dove freni tu e si sposta di 5 m al massimo verso la sua. Il passo dopo arriva quando quello precedente ti riesce, cioè quando la curva non diventa più lenta. Anche la velocità obiettivo sale a piccoli passi. Assetto e carburante dell'altro possono essere diversi: se la macchina non ci sta, fermati prima.
+
+L'app non legge né salva i nomi dei piloti. I giri con dati imprecisi vengono scartati.
 
 ## L'HUD durante la guida
 Ogni elemento è una piccola finestra a sé, che accendi, spegni e sposti dove vuoi. All'inizio sono accesi i primi tre.

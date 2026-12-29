@@ -301,3 +301,58 @@ def test_cli_exe_without_arguments_prints_help():
                        cwd=Path(__file__).resolve().parents[1],
                        env={**__import__("os").environ, "PYTHONPATH": str(script.parents[1])})
     assert r.returncode == 0 and b"usage" in r.stdout
+
+
+def test_update_button(app, monkeypatch, tmp_path):
+    from coach_lmu import updater
+    up = updater.Update("9.1.0", "CoachLMU-Setup-9.1.0.exe", "u", 128_000_000, "0" * 64, "- Una novità")
+    answers = [updater.UpdateError("GitHub non risponde"), None, up]
+
+    def check():
+        res = answers.pop(0)
+        if isinstance(res, Exception):
+            raise res
+        return res
+    monkeypatch.setattr(updater, "check", check)
+    win = _window()
+    win.show()
+    note = win.setup.update_note
+    for expected in ("GitHub non risponde", "Hai già l'ultima versione"):
+        win.setup.update_btn.click()
+        assert _wait(app, lambda: expected in note.text(), 10) and not win.update_btn.isVisible()
+    win.setup.update_btn.click()
+    assert _wait(app, win.update_btn.isVisible, 10)
+    assert "9.1.0" in win.update_btn.text() and "Una novità" in note.text()
+
+    win.run = object()                                          # driving: never update
+    win._buttons()
+    assert not win.update_btn.isEnabled() and not win.setup.update_btn.isEnabled()
+    win.install_update()
+    assert not win._updating
+    win.run = None
+    win._buttons()
+
+    started, quits = [], []
+    monkeypatch.setattr(updater, "can_install", lambda: True)
+    monkeypatch.setattr(updater, "launch_installer", started.append)
+    monkeypatch.setattr(QtWidgets.QApplication, "quit", staticmethod(lambda: quits.append(1)))
+
+    def broken(*_a):
+        raise updater.UpdateError("il file scaricato non corrisponde")
+    monkeypatch.setattr(updater, "download", broken)
+    win.update_btn.click()
+    assert _wait(app, lambda: "Aggiornamento non riuscito" in win.status.text(), 10)
+    assert not started and win.update_btn.isEnabled() and win.home.start_btn.isEnabled()
+    monkeypatch.setattr(updater, "download", lambda *_a: tmp_path / "setup.exe")
+    win.update_btn.click()
+    assert not win.home.start_btn.isEnabled()                   # no session can start meanwhile
+    assert _wait(app, lambda: quits, 10) and started == [tmp_path / "setup.exe"]
+    win.hide()
+
+
+def test_choice_of_whom_to_follow_is_saved(app):
+    win = _window()
+    win.home.reference.set_value("self")
+    win.home._reference("self")
+    assert json.loads((paths.data_dir() / "overlay.json").read_text(encoding="utf-8"))["reference"] == "self"
+    win.hide()

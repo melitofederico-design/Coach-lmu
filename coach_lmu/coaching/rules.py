@@ -71,6 +71,8 @@ def corner_advice(s: CornerSummary, recent: list[CornerMetrics], cfg: dict, max_
     def make(kind: K, amount: float, target, current, metric: str, baseline: float, direction: int,
              estimate: bool = False) -> Advice:
         text, short = M.advice_texts(kind, name, amount, target, current, estimate)
+        if s.rival and not estimate:
+            text = M.rival_text(text, kind, getattr(ref, metric, None), current)
         return Advice(s.corner.number, name, kind, amount, target, current, estimate, text, short,
                       M.exercise_text(kind, name, amount, target, current, estimate,
                                       braking=ref.brake_point is not None), loss, cons,
