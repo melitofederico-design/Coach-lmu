@@ -66,6 +66,11 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
         audio = QtAudio(config_loader()["hud"], paths.data_dir(), voice=True)
         report = paths.data_dir() / "selftest.txt"
         report.write_text(f"ok\nsessioni: {win.sessions.table.rowCount()}\nvoce: {audio.voice_status}\n", encoding="utf-8")
+        from coach_lmu.ui import neural_voice
+        if neural_voice.available():
+            wav = neural_voice.shared().submit("Curva 1: prova.", 0.0, paths.data_dir() / "voice").result(60)
+            with report.open("a", encoding="utf-8") as f:
+                f.write(f"sintesi: ok, {wav.stat().st_size} byte\n")
         QTimer.singleShot(500, app.quit)
     rc = app.exec()
     win.hide()

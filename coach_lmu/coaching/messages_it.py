@@ -142,6 +142,10 @@ def cue(kind: K) -> str:
     return _CUES[kind]
 
 
+def all_cues() -> list[str]:
+    return list(_CUES.values())
+
+
 FOCUS_LABELS = {"auto": "Automatico", "braking": "Frenata", "vmin": "Velocità in curva", "exit": "Uscita e gas",
                 "consistency": "Costanza"}
 FOCUS_EMPTY = "nessun consiglio su «{focus}»: uso l'automatico"

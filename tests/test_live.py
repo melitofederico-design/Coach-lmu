@@ -434,6 +434,7 @@ def test_audio_without_voice_engine_keeps_the_beep(tmp_path, monkeypatch):
     from coach_lmu.ui.audio import QtAudio
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(QTextToSpeech, "availableEngines", staticmethod(lambda: []))
+    monkeypatch.setattr("coach_lmu.ui.neural_voice.available", lambda: False)
     a = QtAudio(HUD, tmp_path, voice=True)
     assert not a.voice_available and "nessun motore" in a.voice_status
     a.beep()

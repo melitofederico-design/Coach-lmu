@@ -34,6 +34,8 @@ py -3.12 -m venv .venv
 
 PySide6 (circa 200 MB) serve per l'overlay, il beep e la voce di `live`; il resto funziona anche senza.
 
+Per la voce Paola nella versione Python: `pip install piper-tts==1.9.3`, poi `python packaging/fetch_voice.py`. Senza, si usa la voce di Windows.
+
 Verifica che tutto funzioni anche su Windows (deve finire con `passed`):
 
 ```powershell

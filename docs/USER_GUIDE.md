@@ -70,10 +70,7 @@ Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo de
 In **Impostazioni → Consigli a voce** scegli «Frasi e parole brevi prima delle curve», «Solo sui rettilinei» (senza promemoria) o «Spenta». Se l'app dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
 
 ### Scegliere la voce
-In **Impostazioni → Voce** scegli tra le voci italiane installate e premi **«Prova la voce»** per sentirla. Con «Automatica» Coach LMU usa la più naturale che trova. Le voci di Windows normali (Elsa, Cosimo) suonano sintetiche.
-
-### Voci naturali
-Le voci «naturali» dell'Assistente vocale di Windows 11 **non esistono in italiano**, quindi oggi non c'è modo di usarle in Coach LMU. Non serve installare NaturalVoiceSAPIAdapter.
+La voce di serie è **Paola**, una voce naturale inclusa in Coach LMU: funziona senza internet e senza installare altro. In **Impostazioni → Voce** puoi scegliere anche le voci di Windows (Elsa, Cosimo), più sintetiche, e premere **«Prova la voce»** per sentirle. Se Paola non dovesse partire, Coach LMU passa da solo alla voce di Windows.
 
 ## Guida in VR: modalità solo audio
 In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»**. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
@@ -144,5 +141,5 @@ In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i
 | L'HUD non si vede in gioco | LMU è in schermo intero esclusivo: passa a «finestra senza bordi». |
 | Niente delta né beep | Manca ancora un riferimento: completa un giro valido. |
 | Nessun consiglio a voce | Servono 3 giri validi; controlla anche Impostazioni → Consigli a voce. |
-| «voce non disponibile» | Aggiungi la voce italiana in Windows; il beep funziona comunque. |
-| La voce suona robotica | Prova un'altra voce con «Prova la voce». |
+| «voce non disponibile» | Reinstalla Coach LMU, oppure aggiungi la voce italiana in Windows; il beep funziona comunque. |
+| La voce suona robotica | In Impostazioni → Voce scegli «Automatica» o «Paola». |

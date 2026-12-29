@@ -2,9 +2,10 @@
 
 - Beep: a short sine WAV generated once in the local data folder and played
   with ``QSoundEffect`` (low latency, preloaded).
-- Voice: ``QTextToSpeech`` with the operating system's engines (on Windows
-  ``winrt`` and ``sapi``). Only Italian voices; the most natural one is chosen
-  unless the user picked one. Voices whose name says "Online" are never used:
+- Voice: the app's own neural voice (``neural_voice.py``), or ``QTextToSpeech``
+  with the operating system's engines (on Windows ``winrt`` and ``sapi``), which
+  is also the fallback if the neural voice fails. Only Italian voices; the most
+  natural one is chosen unless the user picked one. Voices whose name says "Online" are never used:
   they would send the advice text over the network. If no engine is available
   the voice is disabled and the reason is reported, the beep keeps working.
 """
@@ -17,7 +18,10 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
-ENGINE_ORDER = ("winrt", "sapi")         # winrt: OneCore voices; sapi: desktop + natural (via adapter)
+from coach_lmu.storage import paths
+from coach_lmu.ui import neural_voice
+
+ENGINE_ORDER = ("piper", "winrt", "sapi")    # piper: the app's own voice; winrt: OneCore; sapi: desktop
 SAMPLE_TEXT = "Curva 3: stacca 5 metri più tardi, tieni 4 chilometri orari in più a centro curva."
 
 
@@ -32,8 +36,13 @@ class VoiceOption:
 
     @property
     def label(self) -> str:
+        if self.engine == "piper":
+            return f"{self.name} (naturale, inclusa in Coach LMU)"
         kind = "naturale" if is_natural(self.name) else "standard"
         return f"{self.name} ({kind}, {self.engine})"
+
+
+PAOLA = VoiceOption("piper", "Paola")
 
 
 def is_natural(name: str) -> bool:
@@ -50,7 +59,7 @@ def rank_voices(options: list[VoiceOption]) -> list[VoiceOption]:
 
     def score(o: VoiceOption) -> tuple:
         eng = ENGINE_ORDER.index(o.engine) if o.engine in ENGINE_ORDER else len(ENGINE_ORDER)
-        return (0 if is_natural(o.name) else 1, eng, o.name)
+        return (0 if o.engine == "piper" or is_natural(o.name) else 1, eng, o.name)
     return sorted(local, key=score)
 
 
@@ -63,7 +72,11 @@ def pick_voice(options: list[VoiceOption], wanted: str) -> VoiceOption | None:
 
 
 def italian_voices() -> list[VoiceOption]:
-    """Italian voices of every real engine, ranked. Needs a Qt application."""
+    """The app's own voice and the Italian voices of every system engine, ranked. Needs a Qt application."""
+    return rank_voices(([PAOLA] if neural_voice.available() else []) + system_voices())
+
+
+def system_voices() -> list[VoiceOption]:
     try:
         from PySide6.QtCore import QLocale
         from PySide6.QtTextToSpeech import QTextToSpeech
@@ -78,7 +91,7 @@ def italian_voices() -> list[VoiceOption]:
             continue
         out += [VoiceOption(engine, v.name()) for v in tts.availableVoices()
                 if v.locale().language() == QLocale.Language.Italian]
-    return rank_voices(out)
+    return out
 
 
 def write_beep_wav(path: Path, freq_hz: float, duration_s: float, volume: float, rate: int = 44100) -> Path:
@@ -126,39 +139,102 @@ class QtAudio:
         self._beep.setSource(QUrl.fromLocalFile(str(wav)))
         self._beep.setVolume(float(h["beep_volume"]))
         self.tts = None
+        self.neural: NeuralPlayer | None = None
         self.voice_available = False
         self.voice_status = "voce disattivata"
         self.voice_option: VoiceOption | None = None
+        self._rate = float(h["voice_rate"])
         if voice:
-            self._init_voice(h, voice_name)
+            choice = pick_voice(italian_voices(), voice_name)
+            if choice == PAOLA:
+                self.neural = NeuralPlayer(self._rate, wav_dir / "voice", self._neural_failed)
+                self._use(choice)
+            else:
+                self._use_system(choice)
 
-    def _init_voice(self, h: dict, voice_name: str) -> None:
+    def _use(self, choice: VoiceOption) -> None:
+        self.voice_option, self.voice_status, self.voice_available = choice, choice.label, True
+
+    def _use_system(self, choice: VoiceOption | None) -> None:
+        self.voice_available = False
         try:
             from PySide6.QtTextToSpeech import QTextToSpeech
         except ImportError as exc:                       # pragma: no cover - PySide6 without the module
             self.voice_status = f"voce non disponibile ({exc})"
             return
-        engines = [e for e in QTextToSpeech.availableEngines() if e != "mock"]
-        if not engines:
-            self.voice_status = "voce non disponibile: nessun motore di sintesi vocale nel sistema"
-            return
-        choice = pick_voice(italian_voices(), voice_name)
         if choice is None:
-            self.voice_status = "voce non disponibile: nessuna voce italiana installata"
+            engines = [e for e in QTextToSpeech.availableEngines() if e != "mock"]
+            why = "nessuna voce italiana installata" if engines else "nessun motore di sintesi vocale nel sistema"
+            self.voice_status = f"voce non disponibile: {why}"
             return
         tts = QTextToSpeech(choice.engine)
         for v in tts.availableVoices():
             if v.name() == choice.name:
                 tts.setVoice(v)
                 break
-        tts.setRate(float(h["voice_rate"]))
-        self.tts, self.voice_option = tts, choice
-        self.voice_status = choice.label
-        self.voice_available = True
+        tts.setRate(self._rate)
+        self.tts = tts
+        self._use(choice)
+
+    def _neural_failed(self, text: str, error: BaseException) -> None:
+        """Say it with a system voice, now and from here on."""
+        paths.append_crash_log(f"voce Paola: {type(error).__name__}: {error}")
+        self.neural = None
+        self._use_system(pick_voice(system_voices(), ""))
+        self.say(text)
 
     def beep(self) -> None:
         self._beep.play()
 
+    def say(self, text: str) -> None:                    # replaces anything still being spoken
+        if self.neural is not None:
+            self.neural.say(text)
+        elif self.tts is not None:
+            self.tts.say(text)
+
+
+class NeuralPlayer:
+    """Plays the phrases of ``neural_voice``. Lives on the GUI thread and only polls the worker,
+    so the worker thread never owns a Qt object."""
+
+    POLL_MS = 10
+
+    def __init__(self, rate: float, cache_dir: Path, on_error) -> None:
+        from PySide6.QtCore import QTimer
+        from coach_lmu.coaching.messages_it import all_cues
+        self.rate, self.cache_dir, self.on_error = rate, cache_dir, on_error
+        self.synth = neural_voice.shared()
+        self.synth.warm_up()
+        for text in all_cues():                          # said right before a corner: must start at once
+            self.synth.submit(text, rate, cache_dir)
+        self.pending: tuple[str, object] | None = None
+        self.effect = None
+        self.played: list[str] = []
+        self.timer = QTimer()
+        self.timer.setInterval(self.POLL_MS)
+        self.timer.timeout.connect(self._poll)
+
     def say(self, text: str) -> None:
-        if self.tts is not None:
-            self.tts.say(text)                           # replaces anything still being spoken
+        if self.pending is not None:
+            self.pending[1].cancel()
+        self.pending = (text, self.synth.submit(text, self.rate, self.cache_dir))
+        self.timer.start()
+
+    def _poll(self) -> None:
+        if self.pending is None or not self.pending[1].done():
+            return
+        text, future = self.pending
+        self.pending = None
+        self.timer.stop()
+        error = future.exception()
+        if error is not None:
+            self.on_error(text, error)
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtMultimedia import QSoundEffect
+        if self.effect is not None:
+            self.effect.stop()
+        self.effect = QSoundEffect()
+        self.effect.setSource(QUrl.fromLocalFile(str(future.result())))
+        self.effect.play()
+        self.played.append(text)

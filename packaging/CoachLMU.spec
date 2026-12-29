@@ -5,17 +5,27 @@
 import os
 import sys
 
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
+
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 ICON = os.path.join(SPECPATH, "coach_lmu.ico")
 ICON = ICON if sys.platform == "win32" and os.path.exists(ICON) else None
 DATAS = [(os.path.join(ROOT, "coach_lmu", "default_config.toml"), "coach_lmu")]
-HIDDEN = ["PySide6.QtMultimedia", "PySide6.QtTextToSpeech"]
+VOICES = os.path.join(ROOT, "coach_lmu", "voices")          # python packaging/fetch_voice.py
+if not os.path.exists(os.path.join(VOICES, "it_IT-paola-medium.onnx")):
+    raise SystemExit("Voice missing: run python packaging/fetch_voice.py")
+DATAS += [(VOICES, "coach_lmu/voices")]
+DATAS += collect_data_files("piper_tts", includes=["espeak-ng-data/**"])
+DATAS += copy_metadata("piper-tts")                        # with the licence texts
+DATAS += [(os.path.join(ROOT, "docs", "THIRD_PARTY.md"), ".")]
+BINARIES = collect_dynamic_libs("onnxruntime")
+HIDDEN = ["PySide6.QtMultimedia", "PySide6.QtTextToSpeech", "piper_tts.voice", "piper_tts.espeakbridge"]
 EXCLUDES = ["tkinter", "pytest", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore",
             "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtPdf"]
 
 
 def analysis(script):
-    return Analysis([script], pathex=[ROOT], datas=DATAS, hiddenimports=HIDDEN, excludes=EXCLUDES)
+    return Analysis([script], pathex=[ROOT], binaries=BINARIES, datas=DATAS, hiddenimports=HIDDEN, excludes=EXCLUDES)
 
 
 gui = analysis("coach_lmu_gui.py")

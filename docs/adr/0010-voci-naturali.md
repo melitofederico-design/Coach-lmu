@@ -1,6 +1,6 @@
 # ADR-0010 — Voci naturali tramite NaturalVoiceSAPIAdapter (facoltativo, fuori dall'app)
 
-Stato: **abbandonata** (2026-12-29). Restano validi l'ordine di scelta delle voci e il divieto di quelle online.
+Stato: **abbandonata** (2026-12-29), sostituita da ADR-0012. Restano validi l'ordine di scelta delle voci e il divieto di quelle online.
 
 Motivo, verificato sulle fonti:
 - la [tabella Microsoft](https://support.microsoft.com/en-us/Accessibility/windows/narrator/appendix-a-supported-languages-and-voices)

@@ -8,3 +8,4 @@ build/
 dist/
 packaging/coach_lmu.ico
 dist-installer/
+coach_lmu/voices/
