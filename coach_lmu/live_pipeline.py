@@ -49,6 +49,11 @@ class ReferenceBundle:
     ref: LiveReference | None
     advice: list[LiveAdvice]
     text: str
+    keep: bool = False                  # only a message: the current reference stays
+
+
+ANALYSIS_FAILED = ("Analisi del giro non riuscita: il riferimento resta quello di prima "
+                   "(dettagli in crash.log).")
 
 
 AnalyzeFn = Callable[[list[Event]], ReferenceBundle | None]
@@ -57,9 +62,10 @@ AnalyzeFn = Callable[[list[Event]], ReferenceBundle | None]
 class AnalysisWorker(threading.Thread):
     """Runs ``analyze_fn`` on event snapshots; keeps only the latest request."""
 
-    def __init__(self, analyze_fn: AnalyzeFn, deliver: Callable[[ReferenceBundle], None]) -> None:
+    def __init__(self, analyze_fn: AnalyzeFn, deliver: Callable[[ReferenceBundle], None],
+                 on_error: Callable[[str], None] | None = None) -> None:
         super().__init__(name="lap-analysis", daemon=True)
-        self.analyze_fn, self.deliver = analyze_fn, deliver
+        self.analyze_fn, self.deliver, self.on_error = analyze_fn, deliver, on_error
         self._jobs: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
         self.runs = 0
@@ -93,7 +99,13 @@ class AnalysisWorker(threading.Thread):
                 bundle = self.analyze_fn(job)
             except Exception as exc:                  # a bad lap must not kill the live session
                 self.error = exc
-                bundle = None
+                if self.on_error is not None:
+                    import traceback
+                    try:
+                        self.on_error(traceback.format_exc())
+                    except Exception:
+                        pass
+                bundle = ReferenceBundle(None, [], ANALYSIS_FAILED, keep=True)
             self.last_duration_s = time.perf_counter() - t0
             self.runs += 1
             if bundle is not None:
@@ -130,6 +142,9 @@ class LiveWorker(threading.Thread):
                 b = self._pending_ref.get_nowait()
             except queue.Empty:
                 return text
+            if b.keep:
+                text = b.text
+                continue
             self.tracker.set_reference(b.ref)
             self.coach.set_reference(b.ref, b.advice)
             text = b.text
@@ -234,7 +249,7 @@ class LiveSession:
 
     def __init__(self, source: TelemetrySource, cfg: dict, on_update: Callable[[LiveUpdate], None],
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
-                 analyze_fn: AnalyzeFn | None = None) -> None:
+                 analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None) -> None:
         from coach_lmu import __version__
         from coach_lmu.sources.runner import AcquisitionThread
         from coach_lmu.storage.recorder import RecorderThread
@@ -256,7 +271,8 @@ class LiveSession:
         live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only)
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"])
-        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path), self.worker.offer_reference)
+        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path), self.worker.offer_reference,
+                                       on_error)
         self.worker.analysis = self.analysis
 
     def start(self) -> None:

@@ -39,3 +39,16 @@ def user_config_path() -> Path:
 def ensure_dirs() -> None:
     for d in (data_dir(), recordings_dir(), reports_dir()):
         d.mkdir(parents=True, exist_ok=True)
+
+
+def append_crash_log(text: str) -> Path | None:
+    """Append a traceback to crash.log in the data folder (never raises)."""
+    import time
+    try:
+        ensure_dirs()
+        p = data_dir() / "crash.log"
+        with p.open("a", encoding="utf-8") as f:
+            f.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}")
+        return p
+    except OSError:
+        return None

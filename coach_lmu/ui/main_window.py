@@ -331,12 +331,4 @@ def _has_laps(path: Path) -> bool:
 
 
 def _log_error(text: str) -> Path | None:
-    import time
-    try:
-        paths.ensure_dirs()
-        p = paths.data_dir() / "crash.log"
-        with p.open("a", encoding="utf-8") as f:
-            f.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}")
-        return p
-    except OSError:
-        return None
+    return paths.append_crash_log(text)

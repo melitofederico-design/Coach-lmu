@@ -368,6 +368,30 @@ def test_analysis_error_does_not_stop_the_live_session(tmp_path, other_session):
     assert sess.worker.error is None
 
 
+
+def test_failed_analysis_is_reported_and_keeps_the_reference():
+    from coach_lmu.live_pipeline import ANALYSIS_FAILED, ReferenceBundle
+    got, errors = [], []
+    calls = iter([ReferenceBundle(None, [], "Riferimento 1:36.313"), None])
+
+    def fn(ev):
+        r = next(calls)
+        if r is None:
+            raise TypeError("unsupported operand")
+        return r
+
+    w = AnalysisWorker(fn, got.append, errors.append)
+    w.start()
+    w.submit([1])
+    time.sleep(0.2)
+    w.submit([2])
+    time.sleep(0.2)
+    w.stop()
+    w.join(2)
+    assert [b.text for b in got] == ["Riferimento 1:36.313", ANALYSIS_FAILED]
+    assert got[1].keep and not got[0].keep
+    assert len(errors) == 1 and "TypeError" in errors[0]
+
 def test_live_session_records_the_raw_session(tmp_path, other_session):
     path = _record(tmp_path / "in.clmu", other_session.events[:5000])
     out = tmp_path / "rec.clmu"
@@ -514,3 +538,17 @@ def test_diagnose_rates_ignore_a_stale_sample_of_an_earlier_session():
     per_wall, per_game = _rate(game, wall)
     assert per_game == pytest.approx(100.0, rel=0.01)
     assert per_wall == pytest.approx(100.0, rel=0.02)
+
+
+def test_message_only_bundle_does_not_clear_the_live_reference():
+    import queue as _q
+    from coach_lmu.coaching.live_coach import LiveCoach
+    from coach_lmu.core.live import LiveTracker
+    from coach_lmu.live_pipeline import ANALYSIS_FAILED, LiveWorker, ReferenceBundle
+    tracker = LiveTracker(CFG["hud"], CFG["metrics"])
+    sentinel = object()
+    tracker.ref = sentinel
+    w = LiveWorker(_q.Queue(), tracker, LiveCoach(CFG["coaching"], CFG["hud"]), lambda u: None)
+    w.offer_reference(ReferenceBundle(None, [], ANALYSIS_FAILED, keep=True))
+    assert w._swap_reference() == ANALYSIS_FAILED
+    assert tracker.ref is sentinel

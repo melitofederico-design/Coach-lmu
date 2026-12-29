@@ -31,7 +31,8 @@ class LiveRun(QObject):
         self.out = paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu") if record else None
         self.audio = QtAudio(hud, paths.data_dir(), voice=settings.voice)
         self.session = LiveSession(source, config, lambda u: self.controller.post(u), self.out,
-                                   paths.database_path(), audio_only=settings.audio_only)
+                                   paths.database_path(), audio_only=settings.audio_only,
+                                   on_error=paths.append_crash_log)
         self.overlay = Overlay(settings)
         self.panel = ControlPanel(settings, self.audio.voice_status)
         self.controller = LiveController(self.session, self.overlay, self.panel, self.audio, settings, settings_path)
