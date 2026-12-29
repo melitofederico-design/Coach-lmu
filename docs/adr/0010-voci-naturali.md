@@ -1,6 +1,12 @@
 # ADR-0010 — Voci naturali tramite NaturalVoiceSAPIAdapter (facoltativo, fuori dall'app)
 
-Stato: accettata (richiesta del pilota, 2026-12-29)
+Stato: **abbandonata** (2026-12-29). Restano validi l'ordine di scelta delle voci e il divieto di quelle online.
+
+Motivo, verificato sulle fonti:
+- la [tabella Microsoft](https://support.microsoft.com/en-us/Accessibility/windows/narrator/appendix-a-supported-languages-and-voices)
+  delle voci naturali non contiene l'italiano (solo Elsa e Cosimo, standard);
+- la [wiki del componente](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter/wiki/Narrator-natural-voice-download-links)
+  dice che le voci attuali dello Store non funzionano più, perché è cambiata la chiave di decifrazione, e non elenca voci italiane.
 
 ## Contesto
 Prova in pista: la voce di Windows usata dall'app (Microsoft Elsa, motore `winrt`) è giudicata di scarsa qualità.
