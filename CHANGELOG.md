@@ -2,6 +2,15 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.19.1
+- Se la sessione riparte nel gioco con il coach acceso, non perdi più i giri: né in archivio, né nei consumi di «Strategia».
+- «Aggiungi» lascia in elenco le uscite che non riesce ad aggiungere, così puoi riprovare.
+- L'ingegnere giudica una prova solo con i giri fatti dopo averla iniziata, anche se aggiungi un'uscita vecchia.
+- Se la registrazione si ferma, il coach non parte o un dato del gioco dà errore, l'app te lo dice e continua dove può.
+- Gare lunghe: circa cinque volte meno memoria, e analisi di fine giro più rapida.
+- Una sola copia dell'app alla volta: due avrebbero dato due beep.
+- Un aggiornamento dell'archivio interrotto a metà riparte da capo; un errore in `config.toml` non blocca più l'avvio.
+
 ## 0.19.0
 - Nuova pagina «Strategia» per le endurance: giri, soste, turni dei piloti con le loro disponibilità, finestre per fermarsi e piano per la pioggia. Si copia nella chat della squadra.
 - Lico (lift and coast): ti dice se conviene, quanto consumare a giro e in quanti giri farlo. Misura risparmio e tempo perso dai tuoi giri, curva per curva.

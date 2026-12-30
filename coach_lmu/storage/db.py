@@ -300,9 +300,9 @@ class Database:
 
     def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
         """Valid laps of this key recorded in earlier sessions, without the warm-up ones (deterministic order)."""
-        before, args = self._before(before_session_id)
+        before, args = self._before(before_session_id, "t.session_id")
         rows = self.conn.execute(
-            f"""SELECT t.*, 0 AS is_warm FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+            f"""SELECT t.*, 0 AS is_warm FROM lap_traces t LEFT JOIN sessions s ON s.id = t.session_id
                WHERE t.key_id = ? AND {before} AND NOT {_WARM}
                ORDER BY s.recorded_at, t.session_id, t.game_session, t.lap_number""", (key_id, *args)).fetchall()
         return [self._own_trace(r) for r in rows]
