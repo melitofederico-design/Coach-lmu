@@ -257,7 +257,12 @@ class Database:
 
     # -- lap traces (reference / ideal across sessions) ----------------------
     def save_traces(self, session_id: int, key_id: str, traces: list[LapTrace], warm: list[LapTrace] = ()) -> None:
+        new = {(tr.meta["game_session"], tr.meta["lap_number"]): tr.lap_time for tr in (*traces, *warm)}
         with self.conn:
+            for r in self.conn.execute("SELECT id, game_session, lap_number, lap_time FROM lap_traces WHERE session_id = ? AND key_id = ?",
+                                       (session_id, key_id)).fetchall():
+                if (r["game_session"], r["lap_number"]) not in new and r["lap_time"] in new.values():
+                    self.conn.execute("DELETE FROM lap_traces WHERE id = ?", (r["id"],))     # the same lap, numbered anew
             self.conn.executemany(
                 """INSERT OR REPLACE INTO lap_traces (session_id, key_id, game_session, lap_number,
                    lap_time, data, fuel, track, warm) VALUES (?,?,?,?,?,?,?,?,?)""",

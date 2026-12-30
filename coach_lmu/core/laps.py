@@ -106,6 +106,28 @@ def counted(laps: list[LapTrace]) -> list[LapTrace]:
 RESTART = 100
 
 
+class SessionNumbers:
+    """A number of its own for every session of a recording, also when the game uses the same one again."""
+
+    def __init__(self) -> None:
+        self.now = 0
+        self._used: set[int] = set()
+
+    def start(self, number: int) -> int:
+        while number in self._used:
+            number += RESTART
+        self.now = number
+        return number
+
+    def driven(self) -> None:
+        """There is data: the next session cannot have this number."""
+        self._used.add(self.now)
+
+    def restart(self) -> int:
+        self.driven()
+        return self.start(self.now)
+
+
 # --------------------------------------------------------------------------- split
 
 
@@ -158,6 +180,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
     """
     laps: list[RawLap] = []
     info: SessionInfo | None = None
+    number = SessionNumbers()
     game_session = 0
     cur: _LapAccumulator | None = None
     last_total: int | None = None
@@ -177,7 +200,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
         if isinstance(ev, SessionInfo):
             close(False)
             info = ev
-            game_session = ev.session
+            game_session = number.start(ev.session)
             last_total = None
             fuel = track = None
         elif isinstance(ev, FuelSample):
@@ -195,8 +218,9 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
                 back = ev.lap_number < cur.lap_number
                 close(ev.lap_number == cur.lap_number + 1)
                 if back:
-                    game_session += RESTART
+                    game_session = number.restart()
             if cur is None:
+                number.driven()
                 cur = _LapAccumulator(info, game_session, ev.lap_number, len(laps))
                 cur.fuel, cur.track = fuel, track
                 if pending_scoring is not None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from coach_lmu.core.laps import RESTART
+from coach_lmu.core.laps import SessionNumbers
 from coach_lmu.sources.base import Event, ScoringSample, SessionInfo, SourceStatus, TelemetrySample
 
 
@@ -48,6 +48,7 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
     out = SessionSummary()
     tel_t: list[float] = []
     sco_t: list[float] = []
+    number = SessionNumbers()
     session_no = 0
     last_total: int | None = None
     lap_invalid = False
@@ -57,7 +58,7 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
     for ev in events:
         if isinstance(ev, SessionInfo):
             out.sessions.append(ev)
-            session_no = ev.session
+            session_no = number.start(ev.session)
             last_total = None
             if seg_start is not None:
                 duration += seg_last - seg_start
@@ -65,6 +66,8 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
         elif isinstance(ev, SourceStatus):
             out.statuses.append(ev.state.value)
         elif isinstance(ev, TelemetrySample):
+            if out.telemetry_count == 0 or seg_start is None:
+                number.driven()
             out.telemetry_count += 1
             tel_t.append(ev.elapsed_time)
             if seg_start is None:
@@ -76,7 +79,7 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
             out.scoring_count += 1
             sco_t.append(ev.current_et)
             if last_total is not None and ev.total_laps < last_total:
-                session_no += RESTART
+                session_no = number.restart()
                 lap_invalid = False
             if last_total is not None and ev.total_laps > last_total:
                 out.laps.append(
