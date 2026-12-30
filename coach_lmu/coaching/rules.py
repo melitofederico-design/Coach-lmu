@@ -5,6 +5,8 @@ One advice per corner, one change at a time, always with a number:
 2. braking point vs your reference, 3. brake pressure, 4. minimum speed,
 5. throttle pick-up, 6. full throttle;
 7. only if you already match your best: the braking-margin estimate ("stima").
+When the cause of the loss is known (core/causes.py), the advice is only about the phase where it is born:
+no braking advice for time lost with the throttle, and none at all when it is not lost in this corner.
 Priority = mean time lost in the corner x consistency factor.
 """
 
@@ -17,6 +19,7 @@ import numpy as np
 from coach_lmu.coaching import messages_it as M
 from coach_lmu.coaching.kinds import AdviceKind as K
 from coach_lmu.core.analysis import CornerSummary
+from coach_lmu.core.causes import CauseKind
 from coach_lmu.core.metrics import CornerMetrics
 
 
@@ -82,7 +85,16 @@ def corner_advice(s: CornerSummary, recent: list[CornerMetrics], cfg: dict, max_
         return None
     if std is not None and std > cfg["inconsistent_brake_std_m"] and ref.brake_point is not None:
         return make(K.BRAKE_CONSISTENCY, std, cfg["inconsistent_brake_std_m"], std, "brake_point_std", std, -1)
-    if losing:
+    cause = s.cause if losing else None
+    if cause is not None and cause.kind in (CauseKind.MISTAKES, CauseKind.PREVIOUS, CauseKind.STRAIGHT):
+        return None
+    entry, leaving = cause is None or cause.origin == "entry", cause is None or cause.origin == "exit"
+    if cause is not None and cause.kind is CauseKind.TOO_FAST_IN:
+        bp = metric_value("brake_point", recent)
+        if ref.brake_point is not None and bp is not None:
+            amount = min(max(bp - ref.brake_point, cfg["brake_min_diff_m"]), max_shift_m)
+            return make(K.BRAKE_EARLIER, amount, bp - amount, bp, "brake_point", bp, -1)
+    if losing and entry:
         bp = metric_value("brake_point", recent)
         if ref.brake_point is not None and bp is not None:
             diff = ref.brake_point - bp
@@ -99,13 +111,14 @@ def corner_advice(s: CornerSummary, recent: list[CornerMetrics], cfg: dict, max_
         if ref.vmin_kmh is not None and vmin is not None and ref.vmin_kmh - vmin >= cfg["vmin_min_diff_kmh"]:
             amount = min(ref.vmin_kmh - vmin, cfg["max_vmin_step_kmh"])
             return make(K.VMIN, amount, vmin + amount, vmin, "vmin_kmh", vmin, +1)
+    if losing and leaving:
         for kind, metric in ((K.THROTTLE_ON, "throttle_on"), (K.FULL_THROTTLE, "full_throttle")):
             cur = metric_value(metric, recent)
             ref_v = getattr(ref, metric)
             if ref_v is not None and cur is not None and cur - ref_v >= cfg["throttle_min_diff_m"]:
                 amount = min(cur - ref_v, cfg["max_throttle_step_m"])
                 return make(kind, amount, cur - amount, cur, metric, cur, -1)
-    if s.estimate is not None:
+    if s.estimate is not None and entry:
         bp = metric_value("brake_point", recent)
         if bp is not None:
             return make(K.BRAKE_LATER, s.estimate.shift_m, bp + s.estimate.shift_m, bp, "brake_point", bp, +1,

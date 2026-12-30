@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from coach_lmu.coaching import messages_it as M
 from coach_lmu.coaching.rules import Advice, Reinforcement, corner_advice, reinforcement
 from coach_lmu.core.analysis import KeyAnalysis
+from coach_lmu.core.causes import Cause
 
 
 @dataclass
@@ -34,6 +35,12 @@ class Coaching:
                  "priority": a.priority} for a in self.advice.values()]
 
 
+def _without_advice(cause: Cause | None, rival: bool) -> str:
+    if cause is None:
+        return M.NO_CLEAR_CAUSE_RIVAL if rival else M.NO_CLEAR_CAUSE
+    return " ".join(t for t in (M.cause_text(cause), M.CAUSE_EXERCISES.get(cause.kind)) if t)
+
+
 def coach(ka: KeyAnalysis, cfg: dict, previous: list[dict] | None = None) -> Coaching:
     """``cfg`` is the whole config; ``previous`` the advice history of the last earlier session."""
     ccfg = cfg["coaching"]
@@ -51,6 +58,7 @@ def coach(ka: KeyAnalysis, cfg: dict, previous: list[dict] | None = None) -> Coa
             out.advice[s.corner.number] = adv
     n = ccfg["session_plan_corners"]
     out.priorities = sorted(out.advice.values(), key=lambda a: (-a.priority, -a.loss_s, a.corner))[:n]
+    causes = {s.corner.number: s.cause for s in ka.corner_summaries}
     names = {s.corner.number: s.corner.name for s in ka.corner_summaries}
     losses = {s.corner.number: s.loss_vs_ref for s in ka.corner_summaries}
     for number in ka.top_corners:
@@ -60,12 +68,12 @@ def coach(ka: KeyAnalysis, cfg: dict, previous: list[dict] | None = None) -> Coa
         adv = out.advice.get(number)
         out.plan.append(PlanItem(number, names[number], loss, adv,
                                  adv.exercise if adv is not None
-                                 else M.NO_CLEAR_CAUSE_RIVAL if ka.rival else M.NO_CLEAR_CAUSE))
+                                 else _without_advice(causes[number], ka.rival)))
     for prev in previous or []:
         if prev["corner"] in recent_by_corner:
             r = reinforcement(prev, recent_by_corner[prev["corner"]], names[prev["corner"]], ccfg)
             if r is not None:
                 out.reinforcements.append(r)
-    if not out.advice:
+    if not out.advice and not any(causes.values()):
         out.note = M.NO_ADVICE_ANY
     return out

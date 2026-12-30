@@ -96,7 +96,7 @@ message_gap_after_exit_m = 20.0      # ... until this far after full throttle
 min_laps = 3                     # laps other than the reference
 main_share = 0.5                 # the main origin holds at least this share of the time lost
 repeat_share = 0.6               # laps in which it must cost time
-throttle_share_min_diff = 0.05   # mean throttle on the approach: below the reference by this is a lift
+mistake_s = 1.0                  # a lap this much slower than the usual loss in a corner is a mistake, left out
 
 [hud]
 reaction_time_s = 0.2

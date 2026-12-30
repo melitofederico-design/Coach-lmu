@@ -350,6 +350,10 @@ class AnalysisPage(QWidget):
         self.grid.setVerticalSpacing(4)
         self.grid.setColumnStretch(0, 1)
         dl.addLayout(self.grid)
+        self.c_why_title = label("Perché perdi tempo", "kicker")
+        self.c_why = label("", wrap=True)
+        dl.addWidget(self.c_why_title)
+        dl.addWidget(self.c_why)
         ac, al = card("advice", (12, 10, 12, 10), 4)
         al.addWidget(label("Il consiglio", "accent"))
         self.c_advice = label("", wrap=True)
@@ -479,9 +483,15 @@ class AnalysisPage(QWidget):
                 self.grid.addWidget(label(text, name), i, j, Qt.AlignmentFlag.AlignLeft if j == 0
                                     else Qt.AlignmentFlag.AlignRight)
         adv = co.advice.get(number)
+        why = M.cause_text(s.cause) if s.cause is not None and co.enough_laps else ""
+        self.c_why.setText(why)
+        self.c_why_title.setVisible(bool(why))
+        self.c_why.setVisible(bool(why))
         text = (without_name(adv.text, s.corner.name) if adv is not None
                 else co.note if not co.enough_laps else "Nessuna correzione qui: sei già vicino al tuo meglio."
-                if (s.loss_vs_ref or 0.0) < 0.05 else "Perdi tempo senza una causa chiara: confronta grafici e mappa.")
+                if (s.loss_vs_ref or 0.0) < 0.05
+                else M.CAUSE_EXERCISES.get(s.cause.kind, "Confronta la tua linea con il riferimento in «Traiettoria».")
+                if s.cause is not None else "Perdi tempo senza una causa chiara: confronta grafici e mappa.")
         self.c_advice.setText(text)
         self.c_exercise.setText(f"Esercizio: {adv.exercise}" if adv is not None else "")
         self._view()

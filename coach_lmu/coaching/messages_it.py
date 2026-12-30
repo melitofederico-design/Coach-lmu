@@ -7,6 +7,7 @@ Rules (brief §4): one change per corner, a concrete action with a number.
 from __future__ import annotations
 
 from coach_lmu.coaching.kinds import AdviceKind as K
+from coach_lmu.core.causes import Cause, CauseKind as C
 
 
 def advice_texts(kind: K, name: str, amount: float, target: float | None, current: float | None,
@@ -45,11 +46,49 @@ def rival_text(text: str, kind: K, theirs: float | None, yours: float | None) ->
     if kind is K.BRAKE_LATER:
         return text.replace(", come nel tuo giro migliore.", f": il più veloce stacca {gap:.0f} m dopo di te.")
     if kind is K.BRAKE_EARLIER:
+        if yours - theirs < 1.0:            # brakes at the same point, but carries too much speed
+            return text
         return text.split(": arrivi lungo")[0] + f": il più veloce stacca {gap:.0f} m prima di te."
     if kind is K.VMIN:
         return f"{text} Il più veloce passa a {theirs:.0f} km/h."
     if kind in (K.THROTTLE_ON, K.FULL_THROTTLE):
         return f"{text} Il più veloce lo fa {gap:.0f} m prima di te."
+    return text
+
+
+def cause_text(c: Cause) -> str:
+    """Why the time is lost in a corner: where it is born, how much, what differs from the reference lap."""
+    if c.kind is C.MISTAKES:
+        n = f"un errore in 1 giro su {c.laps}" if c.mistakes == 1 else f"errori in {c.mistakes} giri su {c.laps}"
+        return f"Il tempo lo perdi per {n}: negli altri sei vicino al riferimento."
+    lost, a = f"{c.loss_s:.2f} s".replace(".", ","), f"{c.amount:.0f}"
+    slower = c.apex_dv_kmh <= -1.0
+    at_apex = f"{abs(c.apex_dv_kmh):.0f} km/h in {'meno' if slower else 'più'}"
+    if c.kind is C.PREVIOUS:
+        text = f"Perdi {lost} già prima di frenare: esci più piano dalla curva precedente. Lavora su quella."
+    elif c.kind is C.EARLY_BRAKE:
+        text = f"Perdi {lost} in ingresso: freni {a} m prima del riferimento"
+        text += f" e arrivi a centro curva con {at_apex}." if slower else "."
+    elif c.kind is C.SOFT_BRAKE:
+        text = f"Perdi {lost} in ingresso: freni con {a} punti di pressione in meno del riferimento."
+    elif c.kind is C.OVER_SLOW:
+        text = f"Perdi {lost} perché rallenti troppo: {a} km/h in meno a centro curva, che paghi anche in uscita."
+    elif c.kind is C.TOO_FAST_IN:
+        why = f"arrivi a centro curva con {at_apex}" if c.apex_dv_kmh >= 1.0 else "freni più tardi del riferimento"
+        text = f"Perdi {lost} in uscita, ma nasce in ingresso: {why} e riapri il gas {a} m dopo."
+    elif c.kind is C.LATE_THROTTLE:
+        text = f"Perdi {lost} in uscita: riapri il gas {a} m dopo il riferimento."
+    elif c.kind is C.SLOW_THROTTLE:
+        text = f"Perdi {lost} in uscita: arrivi a gas pieno {a} m dopo il riferimento."
+    elif c.kind is C.STRAIGHT:
+        text = (f"Perdi {lost} sul rettilineo dopo la curva, già a gas pieno: può essere scia, benzina o assetto, "
+                f"non la tua guida in curva.")
+    elif c.kind is C.ENTRY_OTHER:
+        text = f"Perdi {lost} in ingresso, ma freno e velocità sono simili al riferimento: guarda la traiettoria."
+    else:
+        text = f"Perdi {lost} in uscita, ma il gas è simile al riferimento: guarda la traiettoria."
+    if c.mistakes:
+        text += f" ({'Un giro con un errore non è contato' if c.mistakes == 1 else f'{c.mistakes} giri con un errore non sono contati'}.)"
     return text
 
 
@@ -106,6 +145,11 @@ NOT_ENOUGH_LAPS = ("Servono almeno {n} giri validi con questa auto, pista e cond
 NO_ADVICE = "Nessuna correzione: in questa curva sei già vicino al tuo meglio."
 NO_CLEAR_CAUSE = ("Qui perdi tempo, ma staccata, freno, velocità minima e gas sono vicini al tuo giro migliore: "
                   "guarda nell'analisi il delta e la traiettoria di questa curva e prova a imitare il giro migliore.")
+CAUSE_EXERCISES = {
+    C.MISTAKES: "5 giri puliti di fila in questa curva, senza cercare il tempo: conta non sbagliare.",
+    C.PREVIOUS: "Cura l'uscita della curva precedente: è lì che nasce questa perdita.",
+    C.STRAIGHT: "Niente da allenare qui: ricontrolla dopo qualche giro da solo e con benzina simile.",
+}
 NO_CLEAR_CAUSE_RIVAL = NO_CLEAR_CAUSE.replace("al tuo giro migliore", "a quelli del più veloce").replace(
     "il giro migliore", "la sua linea")
 NO_ADVICE_ANY = "Nessuna correzione: in tutte le curve sei già vicino al tuo meglio."
