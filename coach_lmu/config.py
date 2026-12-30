@@ -44,3 +44,17 @@ def load_config(user_file: Path | None = None) -> Config:
         with user_file.open("rb") as fh:
             config = merge(config, tomllib.load(fh))
     return config
+
+
+def config_problem(user_file: Path) -> str:
+    """Why the user's file cannot be used; empty when it can."""
+    try:
+        load_config(user_file)
+        return ""
+    except (OSError, ValueError) as exc:                 # ConfigError, bad TOML and bad text are ValueErrors
+        return str(exc)
+
+
+def safe_config(user_file: Path) -> Config:
+    """The user's settings, or the defaults when a mistake in the file makes it unusable (the app says so at start)."""
+    return load_defaults() if config_problem(user_file) else load_config(user_file)

@@ -174,9 +174,9 @@ class EngineerPage(QWidget):
         lay.addLayout(row)
 
     def _cfg(self) -> dict:
-        from coach_lmu.config import load_config
+        from coach_lmu.config import safe_config
         from coach_lmu.storage import paths
-        return load_config(paths.user_config_path())
+        return safe_config(paths.user_config_path())
 
     def _topic(self, t, active: bool) -> None:
         title, lines = T.topic_text(t, self.view.rival)

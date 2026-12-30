@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, fields, replace
 
 
 @dataclass(frozen=True)
@@ -27,8 +27,16 @@ class Race:
 
     @staticmethod
     def load(data: dict) -> "Race":
-        base = Race()
-        ok = {k: type(getattr(base, k))(v) for k, v in data.items() if hasattr(base, k)}
+        """What was saved; a value that makes no sense becomes the default one."""
+        base, ok = Race(), {}
+        for f in fields(Race):
+            try:
+                value = type(getattr(base, f.name))(data[f.name])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            low = 0.01 if f.name in ("hours", "lap_s", "fuel_l", "tank_l") else 0.0
+            if not isinstance(value, float) or (math.isfinite(value) and low <= value <= 1000.0):
+                ok[f.name] = value
         return replace(base, **ok)
 
     def as_dict(self) -> dict:

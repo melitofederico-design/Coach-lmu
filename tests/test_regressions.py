@@ -332,3 +332,28 @@ def test_only_one_copy_of_the_app(app, tmp_path, monkeypatch):
     lock = gui.only_one(tmp_path)
     assert lock is not None
     lock.unlock()
+
+
+# --------------------------------------------------------------------------- 11. files with mistakes
+
+
+@pytest.mark.parametrize("text", ["x =", "[hud]\nbeep_volume = 'a'", "[nuovo]\na = 1", "\xff\xfe"])
+def test_a_mistake_in_the_config_file_does_not_stop_the_app(text):
+    from coach_lmu.config import config_problem, safe_config
+    paths.ensure_dirs()
+    f = paths.user_config_path()
+    f.write_bytes(text.encode("latin-1"))
+    assert config_problem(f) and safe_config(f) == load_defaults()
+    assert _analyze_session(str(record("s", drive(2)))) is not None
+    f.write_text("[hud]\nbeep_volume = 0.5")
+    assert not config_problem(f) and safe_config(f)["hud"]["beep_volume"] == 0.5
+
+
+@pytest.mark.parametrize("race", ['{"tank_l": 0}', '{"lap_s": NaN}', '{"hours": 1e9, "energy_pct": NaN}', '{"hours": "x", "stop_s": -5}', "3"])
+def test_impossible_values_in_the_saved_plan(race):
+    from coach_lmu import strategy
+    from coach_lmu.core.strategy import Race, plan
+    paths.ensure_dirs()
+    (paths.data_dir() / "strategy.json").write_text(f'{{"race": {race}}}')
+    r, _ = strategy.saved()
+    assert plan(r) is not None and r == Race()

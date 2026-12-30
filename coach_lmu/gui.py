@@ -52,7 +52,7 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     from PySide6.QtWidgets import QApplication
 
     from coach_lmu.cli import load_overlay_settings
-    from coach_lmu.config import load_config
+    from coach_lmu.config import config_problem, safe_config
     from coach_lmu.storage import paths
     from coach_lmu.ui.main_window import MainWindow
     from coach_lmu.ui.theme import apply_theme
@@ -70,7 +70,12 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(None, "Coach LMU", "Coach LMU è già aperto: cerca la sua finestra nella barra delle applicazioni.")
             return 0
-    config_loader = lambda: load_config(paths.user_config_path())
+    config_loader = lambda: safe_config(paths.user_config_path())
+    problem = config_problem(paths.user_config_path())
+    if problem and not selftest:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.warning(None, "Coach LMU", "Il file config.toml contiene un errore: uso i valori normali finché non lo correggi.\n\n"
+                                               f"{problem}\n\n{paths.user_config_path()}")
     settings_path = paths.data_dir() / "overlay.json"
     settings = load_overlay_settings(config_loader(), settings_path)
     win = MainWindow(config_loader, settings, settings_path, source_factory(source, speed, config_loader))

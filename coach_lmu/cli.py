@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from coach_lmu import __version__
-from coach_lmu.config import load_config
+from coach_lmu.config import load_config, safe_config
 from coach_lmu.core.session_summary import SessionSummary, summarize
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.sources.replay import ReplaySource
@@ -242,7 +242,7 @@ def follows_fastest() -> bool:
 def _analyze_session(ref: str):
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze, track_id
-    config = load_config(paths.user_config_path())
+    config = safe_config(paths.user_config_path())
     db = Database(paths.database_path())
     try:
         opened = _open_session(db, ref)
