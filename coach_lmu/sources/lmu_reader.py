@@ -178,6 +178,14 @@ class LmuReader:
             out.append((best if best > 0 else float("inf"), car, i, rows[car]))
         return [(car, ti, si) for _, car, ti, si in sorted(out)[:max_cars]]
 
+    def field(self) -> list[L.VehicleScoringInfoV01]:
+        """Every scoring row of one update; empty if the game was writing it."""
+        et, n = self._f64(_SI_ET), max(0, min(self._i32(_SI_NUMVEH), L.MAX_MAPPED_VEHICLES))
+        raw = self.view.read(L.OFF_VEH_SCORING, L.SIZE_VEH_SCORING * n) if n else b""
+        if self._f64(_SI_ET) != et or self._i32(_SI_NUMVEH) != n:
+            return []
+        return [L.VehicleScoringInfoV01.from_buffer_copy(raw, i * L.SIZE_VEH_SCORING) for i in range(n)]
+
     def telem_row(self, index: int, car: int) -> L.TelemInfoV01 | None:
         """One coherent telemetry row, or None (the game was writing it, or the row is another car now)."""
         off = self._row_off(L.OFF_TELEM_INFO, L.SIZE_TELEM, index)

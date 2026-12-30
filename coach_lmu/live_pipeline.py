@@ -25,9 +25,11 @@ from pathlib import Path
 from typing import Callable
 
 from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
+from coach_lmu.coaching.race_coach import RaceCoach
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
+from coach_lmu.core.race import RaceInfo, RaceTracker
 from coach_lmu.core.rivals import RivalLaps
-from coach_lmu.sources.base import (CarState, Event, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
+from coach_lmu.sources.base import (CarState, Event, RaceFrame, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
 
 _TERMINAL = (SourceState.ENDED, SourceState.ERROR)
@@ -44,6 +46,7 @@ class LiveUpdate:
     reference: str | None = None        # human text when the reference changes
     live_ref: LiveReference | None = None   # the new reference itself (HUD map), with ``reference``
     processed_ns: int = 0               # time.perf_counter_ns() when the update was ready
+    race: RaceInfo | None = None
 
 
 @dataclass
@@ -159,11 +162,14 @@ class RivalWorker(threading.Thread):
 class LiveWorker(threading.Thread):
     def __init__(self, events: queue.Queue, tracker: LiveTracker, coach: LiveCoach,
                  on_update: Callable[[LiveUpdate], None], analysis: AnalysisWorker | None = None,
-                 first_analysis_after_s: float = 2.0) -> None:
+                 first_analysis_after_s: float = 2.0, race: RaceTracker | None = None,
+                 race_coach: RaceCoach | None = None) -> None:
         super().__init__(name="live", daemon=True)
         self.events, self.tracker, self.coach = events, tracker, coach
         self.on_update, self.analysis = on_update, analysis
         self.first_analysis_after_s = first_analysis_after_s
+        self.race, self.race_coach = race, race_coach
+        self._state: HudState | None = None
         self._pending_ref: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
         self.history: list[Event] = []               # this session, for the analysis worker
@@ -210,6 +216,9 @@ class LiveWorker(threading.Thread):
                     continue
                 if isinstance(ev, CarState):              # only for the recording
                     continue
+                if isinstance(ev, RaceFrame):
+                    self._race(ev, ref_text)
+                    continue
                 self.history.append(ev)
                 if isinstance(ev, SessionInfo):
                     self.tracker.on_session(ev)
@@ -233,9 +242,26 @@ class LiveWorker(threading.Thread):
         ref, self._new_ref = self._new_ref, None
         return ref
 
+    def _race(self, f: RaceFrame, ref_text: str | None) -> None:
+        info = self.race.update(f) if self.race is not None else None
+        says = []
+        if self.race_coach is not None and self._state is not None:
+            st = self._state
+            if info is not None:
+                text = self.race_coach.fuel_warning(info)
+                if text:
+                    self.coach.pending.append(Say(text, "race", 0))          # waits for a straight
+            text = self.race_coach.traffic(f, st.game_t >= self.coach.busy_until, st.brake > 0.05)
+            if text:
+                self.coach.busy_until = st.game_t + len(text) / self.coach.hud["voice_chars_per_s"]
+                says.append(Say(text, "traffic", 0))
+        self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), race=info,
+                                  processed_ns=time.perf_counter_ns()))
+
     def _sample(self, s: TelemetrySample, ref_text: str | None) -> None:
         self.history.append(s)
         state, events = self.tracker.on_sample(s)
+        self._state = state
         says = self.coach.update(state, events)
         beeps = [e for e in events if isinstance(e, Beep)]
         results = [e for e in events if isinstance(e, CornerResult)]
@@ -315,7 +341,7 @@ class LiveSession:
     def __init__(self, source: TelemetrySource, cfg: dict, on_update: Callable[[LiveUpdate], None],
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
                  analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None,
-                 focus: str = "auto", cues: bool = False, follow: Callable[[], bool] = lambda: False,
+                 focus: str = "auto", cues: bool = False, traffic: str = "classes", follow: Callable[[], bool] = lambda: False,
                  rival_log: Callable[[str], None] | None = None) -> None:
         from coach_lmu import __version__
         from coach_lmu.sources.runner import AcquisitionThread
@@ -335,11 +361,13 @@ class LiveSession:
             outputs.append(rec_q)
         self.rivals = RivalWorker(cfg, outputs, rival_log)
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],
-                                     rival_output=self.rivals.frames)
+                                     rival_output=self.rivals.frames, race_output=live_q)
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
         live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues)
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
-                                 first_analysis_after_s=cfg["hud"]["first_analysis_after_s"])
+                                 first_analysis_after_s=cfg["hud"]["first_analysis_after_s"],
+                                 race=RaceTracker(cfg["race"]),
+                                 race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic))
         self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis

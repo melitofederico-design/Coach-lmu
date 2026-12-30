@@ -70,6 +70,8 @@ class LiveController(QObject):
             self.overlay.set_status(u.reference)
         if u.live_ref is not None and self.overlay is not None:
             self.overlay.set_reference(u.live_ref)
+        if u.race is not None and self.overlay is not None:
+            self.overlay.set_race(u.race)
         if u.status is not None:
             text = STATE_TEXT.get(u.status.state, u.status.state.value)
             if u.status.message:
@@ -109,6 +111,7 @@ class LiveController(QObject):
         self.audio.set_volumes(s.beep_volume, s.voice_volume)
         self.session.worker.coach.audio_only = s.audio_only
         self.session.worker.coach.cues = s.voice_cues
+        self.session.worker.race_coach.mode = s.traffic
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
         self.save_settings()
 

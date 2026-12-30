@@ -90,6 +90,18 @@ In **Impostazioni → Consigli a voce** scegli «Frasi e parole brevi prima dell
 ### Scegliere la voce
 La voce di serie è **Paola**, una voce naturale inclusa in Coach LMU: funziona senza internet e senza installare altro. In **Impostazioni → Voce** puoi scegliere anche le voci di Windows (Elsa, Cosimo), più sintetiche, e premere **«Prova la voce»** per sentirle. Se Paola non dovesse partire, Coach LMU passa da solo alla voce di Windows.
 
+## In gara
+Accendi il riquadro **«Gara: carburante e distacchi»** in *Impostazioni → HUD in gioco*.
+- **Carburante ed energia:** per quanti giri bastano e quanto avanza (verde), basta appena (giallo) o manca (rosso) all'arrivo. La stima parte dopo 2 giri completi senza box e usa la media degli ultimi 5.
+- **Giri rimasti:** nelle gare a tempo sono una stima, perché dipendono dal passo del primo assoluto. Bandiere gialle e soste la cambiano.
+- **Davanti e dietro:** distacco da chi è vicino in classifica nella tua classe e quanto è più veloce o lento al giro, sugli ultimi 3 giri.
+- **Voce:** ti avvisa a 3 giri e a 1 giro di autonomia, solo se non arrivi alla fine e solo in rettilineo.
+
+### Traffico
+In *Impostazioni → Traffico*:
+- **Classi più veloci in arrivo:** per esempio «Hypercar dietro, 3 secondi». Mai mentre freni.
+- **Anche auto affiancate (sperimentale):** «auto a destra», «auto a sinistra», «libero». La precisione delle posizioni online non è ancora misurata: **non usarla al posto degli specchietti.**
+
 ## Guida in VR: modalità solo audio
 In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»**. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
 

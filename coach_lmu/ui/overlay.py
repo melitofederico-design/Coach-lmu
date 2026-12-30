@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QPolyg
 from PySide6.QtWidgets import QWidget
 
 from coach_lmu.core.live import Flash, HudState, LiveReference
+from coach_lmu.core.race import Neighbour, RaceInfo, Stock
 from coach_lmu.ui.theme import ACCENT, GAIN, LOSS, REF, WARN
 
 DELTA_RANGE_S = 1.0
@@ -47,6 +48,7 @@ class OverlaySettings:
     voice_volume: float = 1.0        # 0..1
     check_updates: bool = True       # ask GitHub for a new version when the app starts
     reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
+    traffic: str = "classes"         # spoken traffic: "off", "classes" (faster ones behind), "all" (+ cars alongside)
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
@@ -180,6 +182,9 @@ class HudElement(QWidget):
         pass
 
     def set_status(self, text: str) -> None:
+        pass
+
+    def set_race(self, info: RaceInfo) -> None:
         pass
 
     def paintEvent(self, _event) -> None:
@@ -446,6 +451,71 @@ class InputsElement(HudElement):
             p.drawPolyline(poly)
 
 
+def _num(v: float, digits: int = 1) -> str:
+    return f"{v:.{digits}f}".replace(".", ",")
+
+
+class RaceElement(HudElement):
+    """Fuel and energy to the finish, place, gaps and pace in class."""
+
+    id, label, base, anchor = "race", "Gara: carburante e distacchi", (300, 178), (0.0, 0.5)
+
+    def __init__(self, settings: OverlaySettings) -> None:
+        super().__init__(settings)
+        self.rows: list[tuple[str, str, QColor]] = []
+        self.title = "Gara"
+
+    def key(self, st):
+        return None                                          # changes only with set_race
+
+    def set_race(self, info: RaceInfo) -> None:
+        title = f"Gara · {info.place}° di {info.of} in classe" if info.race and info.place else "Consumi"
+        if info.laps_to_go is not None:
+            title += f" · {_num(info.laps_to_go)} giri"
+        rows = [self._stock("Carburante", info.fuel, " L")]
+        if info.energy is not None:
+            rows.append(self._stock("Energia", info.energy, "%"))
+        if info.race:
+            rows += [self._car("Davanti", info.ahead), self._car("Dietro", info.behind)]
+        if (title, rows) != (self.title, self.rows):
+            self.title, self.rows = title, rows
+            self.update()
+
+    @staticmethod
+    def _stock(name: str, s: Stock, unit: str) -> tuple[str, str, QColor]:
+        if s.laps is None:
+            return name, f"{_num(s.left)}{unit}", WHITE
+        text = f"{_num(s.laps)} giri"
+        if s.spare is None:
+            return name, f"{text} · {_num(s.per_lap)}{unit}/giro", WHITE
+        if s.spare < 0:
+            return name, f"{text} · mancano {_num(-s.spare)}{unit}", LOSS
+        return name, f"{text} · avanzano {_num(s.spare)}{unit}", WARN if s.tight else GAIN
+
+    @staticmethod
+    def _car(name: str, n: Neighbour | None) -> tuple[str, str, QColor]:
+        if n is None:
+            return name, "–", SOFT
+        text = f"{n.laps} gir{'o' if n.laps == 1 else 'i'}" if n.gap_s is None else f"{_num(n.gap_s)} s"
+        if n.pace_diff is not None and abs(n.pace_diff) >= 0.05:
+            text += f" · {_num(abs(n.pace_diff))} s/giro più {'lento' if n.pace_diff > 0 else 'veloce'}"
+        return name, text, WHITE
+
+    def draw(self, p, w, h):
+        self.glass(p, w, h)
+        self.kicker(p, self.title, w)
+        rows = self.rows or [("Carburante", "in attesa di LMU", SOFT)]
+        for i, (name, text, color) in enumerate(rows):
+            y = 32 + i * 35
+            p.setPen(SOFT)
+            p.setFont(_font(11))
+            p.drawText(QRectF(14, y, w - 28, 14), Qt.AlignmentFlag.AlignLeft, name)
+            p.setPen(color)
+            p.setFont(_font(14, True))
+            p.drawText(QRectF(14, y + 13, w - 28, 20), Qt.AlignmentFlag.AlignLeft,
+                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(w - 28)))
+
+
 def fit_track(x: np.ndarray, z: np.ndarray, left: float, top: float, w: float, h: float) -> np.ndarray:
     """World x/z -> widget points, same scale on both axes, z upwards."""
     x0, x1, z0, z1 = np.nanmin(x), np.nanmax(x), np.nanmin(z), np.nanmax(z)
@@ -455,7 +525,8 @@ def fit_track(x: np.ndarray, z: np.ndarray, left: float, top: float, w: float, h
 
 
 ELEMENTS: dict[str, type[HudElement]] = {
-    c.id: c for c in (DeltaElement, NextCornerElement, CountElement, MapElement, PedalsElement, InputsElement)}
+    c.id: c for c in (DeltaElement, NextCornerElement, CountElement, MapElement, PedalsElement, InputsElement,
+                    RaceElement)}
 
 
 # --------------------------------------------------------------------------- the whole HUD
@@ -520,6 +591,10 @@ class Overlay(QObject):
     def set_status(self, text: str) -> None:
         for e in self.elements.values():
             e.set_status(text)
+
+    def set_race(self, info: RaceInfo) -> None:
+        for e in self.elements.values():
+            e.set_race(info)
 
     def close(self) -> None:
         self._visible = False

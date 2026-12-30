@@ -218,11 +218,11 @@ class NeuralPlayer:
 
     def __init__(self, rate: float, cache_dir: Path, on_error) -> None:
         from PySide6.QtCore import QTimer
-        from coach_lmu.coaching.messages_it import all_cues
+        from coach_lmu.coaching.messages_it import all_cues, side_calls
         self.rate, self.cache_dir, self.on_error = rate, cache_dir, on_error
         self.synth = neural_voice.shared()
         self.synth.warm_up()
-        for text in all_cues():                          # said right before a corner: must start at once
+        for text in all_cues() + side_calls():                          # said right before a corner: must start at once
             self.synth.submit(text, rate, cache_dir)
         self.pending: tuple[str, object] | None = None
         self.effect = None

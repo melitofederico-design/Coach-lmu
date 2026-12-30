@@ -60,7 +60,7 @@ def _make_source(args, config) -> TelemetrySource | None:
         return LmuNativeSource(stale_timeout_s=acq["stale_timeout_s"],
                                reconnect_interval_s=acq["reconnect_interval_s"],
                                max_retries=acq["read_retries"],
-                               car_state_hz=acq["car_state_hz"],
+                               car_state_hz=acq["car_state_hz"], race=True,
                                rival_max_cars=int(config["rivals"]["max_cars"]),
                                rival_hz=config["rivals"]["sample_hz"])
     if args.source == "synthetic":

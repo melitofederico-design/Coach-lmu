@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.7.0
+- Nuovo riquadro dell'HUD «Gara»: per quanti giri bastano carburante ed energia, quanto avanza o manca all'arrivo, distacco e passo di chi hai davanti e dietro in classe. Si accende in Impostazioni → HUD in gioco.
+- La voce ti avvisa quando il carburante o l'energia bastano per 3 giri e per 1 giro, se non arrivi alla fine.
+- La voce annuncia le auto di classi più veloci in arrivo da dietro. Si spegne in Impostazioni → Traffico.
+- Sperimentale, spento all'inizio: «auto a destra», «auto a sinistra» e «libero».
+
 ## 0.6.0
 - Analisi → «Traiettoria»: ogni curva vista dall'alto, con la tua linea sopra quella del riferimento e i punti in cui frenate, toccate l'apice e riaprite il gas.
 - Nuova pagina «Progressi»: come cambiano giro migliore, giro tipico e tempi in curva da una sessione all'altra.

@@ -164,6 +164,37 @@ def all_cues() -> list[str]:
     return list(_CUES.values())
 
 
+def side_calls() -> list[str]:
+    """Said the moment a car is alongside: prepared in advance like the cues."""
+    return [side(frozenset(s)) for s in (("left",), ("right",), ("left", "right"))] + [SIDE_CLEAR]
+
+
 FOCUS_LABELS = {"auto": "Automatico", "braking": "Frenata", "vmin": "Velocità in curva", "exit": "Uscita e gas",
                 "consistency": "Costanza"}
 FOCUS_EMPTY = "nessun consiglio su «{focus}»: uso l'automatico"
+
+
+# -- race and traffic --------------------------------------------------------------
+SIDE_CLEAR = "libero"
+_CLASS_NAMES = {"hyper": "Hypercar", "lmp2": "LMP2", "lmp3": "LMP3", "gt3": "GT3", "lmgt3": "GT3", "gte": "GTE"}
+
+
+def class_name(raw: str) -> str:
+    """"LMP2_ELMS" -> "LMP2"; an unknown class keeps the game's name."""
+    return _CLASS_NAMES.get(raw.split("_")[0].split(" ")[0].lower(), raw)
+
+
+def faster_class(raw: str, gap_s: float) -> str:
+    n = max(1, round(gap_s))
+    return f"{class_name(raw)} dietro, {'un secondo' if n == 1 else f'{n} secondi'}"
+
+
+def side(sides: frozenset[str]) -> str:
+    return "auto ai due lati" if len(sides) == 2 else f"auto a {'sinistra' if 'left' in sides else 'destra'}"
+
+
+def fuel_laps(laps: int, energy: bool) -> str:
+    what = "Energia" if energy else "Carburante"
+    if laps < 1:
+        return f"{what} finito: rientra in questo giro."
+    return f"{what} per {'un giro' if laps == 1 else f'{laps} giri'}."

@@ -12,7 +12,7 @@ from typing import Callable
 
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
-    CarState, Event, FuelSample, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    CarState, Event, FuelSample, RaceCar, RaceFrame, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
 
@@ -82,6 +82,26 @@ def car_state_from(t: L.TelemInfoV01) -> CarState:
     return CarState(t.mElapsedTime, tuple(float(v) for v in car), tuple(wheels))
 
 
+_NO_LAP_LIMIT = 999_999          # the game writes a huge number when a race is by time only
+
+
+def race_from(si: L.ScoringInfoV01, t: L.TelemInfoV01, me: L.VehicleScoringInfoV01,
+              rows: list[L.VehicleScoringInfoV01]) -> RaceFrame:
+    cars = []
+    for v in rows:
+        dx, dy, dz = v.mPos.x - me.mPos.x, v.mPos.y - me.mPos.y, v.mPos.z - me.mPos.z
+        # world -> player's frame (the columns of mOri): local +x is the car's left, +z its rear
+        o = me.mOri
+        local = [o[0].x * dx + o[1].x * dy + o[2].x * dz, 0.0, o[0].z * dx + o[1].z * dy + o[2].z * dz]
+        lv = v.mLocalVel
+        cars.append(RaceCar(v.mID, bool(v.mIsPlayer), L.cstr(v.mVehicleClass), v.mPlace, v.mTotalLaps, v.mLapDist,
+                            (lv.x ** 2 + lv.y ** 2 + lv.z ** 2) ** 0.5, v.mLastLapTime, v.mBestLapTime,
+                            bool(v.mInPits), v.mTimeBehindLeader, v.mLapsBehindLeader, -local[2], local[0]))
+    return RaceFrame(si.mCurrentET, max(0.0, si.mEndET - si.mCurrentET) if si.mEndET >= 1 else None,
+                     si.mMaxLaps if 0 < si.mMaxLaps < _NO_LAP_LIMIT else None, si.mSession, si.mGamePhase, si.mLapDist,
+                     t.mFuel, t.mFuelCapacity, t.mVirtualEnergy, tuple(cars))
+
+
 def session_from(snap: Snapshot, host_ns: int) -> SessionInfo:
     si, v, t = snap.scoring_info, snap.vehicle, snap.telem
     return SessionInfo(
@@ -125,6 +145,7 @@ class LmuNativeSource(TelemetrySource):
         rival_max_cars: int = 0,
         rival_hz: float = 50.0,
         car_state_hz: float = 0.0,
+        race: bool = False,
     ) -> None:
         super().__init__()
         self.stale_timeout_s = stale_timeout_s
@@ -150,6 +171,7 @@ class LmuNativeSource(TelemetrySource):
         self._last_rival_et = -1e9
         self._last_fuel: float | None = None
         self.car_state_hz = car_state_hz
+        self.race = race
         self._last_state_et = -1e9
 
     # -- connection ---------------------------------------------------------------
@@ -264,6 +286,10 @@ class LmuNativeSource(TelemetrySource):
         if new_scoring:
             self._last_scoring_et = si.mCurrentET
             out.append(scoring_from(si, v, host_ns))
+        if self.race and new_scoring and t is not None:
+            rows = self.reader.field()
+            if rows:
+                out.append(race_from(si, t, v, rows))
         if self.rival_max_cars > 0 and t is not None:
             if new_scoring and t.mFuelCapacity > 0 and 0.0 <= t.mFuel <= t.mFuelCapacity:
                 fuel = t.mFuel / t.mFuelCapacity

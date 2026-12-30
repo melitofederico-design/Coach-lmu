@@ -716,6 +716,9 @@ class SettingsPage(QWidget):
         self.voice_mode = ChipChoice([("cues", "Frasi e parole brevi prima delle curve"),
                                       ("straights", "Solo sui rettilinei"), ("off", "Spenta")], "cues", self._voice)
         self._row(g, "Consigli a voce", self.voice_mode)
+        self.traffic = ChipChoice([("off", "No"), ("classes", "Classi più veloci in arrivo"),
+                                   ("all", "Anche auto affiancate (sperimentale)")], settings.traffic, self._traffic)
+        self._row(g, "Traffico", self.traffic)
         self.voice_combo = QComboBox()
         self.voice_test = QPushButton("▶  Prova la voce")
         self.voice_test.clicked.connect(self.voice_test_requested.emit)
@@ -857,6 +860,7 @@ class SettingsPage(QWidget):
     def sync(self) -> None:
         """Show the settings (they also change from the home page and while driving)."""
         s = self.settings
+        self.traffic.set_value(s.traffic)
         self.voice_mode.set_value("off" if not s.voice else ("cues" if s.voice_cues else "straights"))
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
                  (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
@@ -870,6 +874,10 @@ class SettingsPage(QWidget):
             w.setChecked(on)
             w.blockSignals(False)
         self._texts()
+
+    def _traffic(self, key: str) -> None:
+        self.settings.traffic = key
+        self.changed.emit()
 
     def _voice(self, key: str) -> None:
         self.settings.voice = key != "off"

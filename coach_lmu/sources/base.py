@@ -116,6 +116,42 @@ class SourceStatus:
 
 
 @dataclass(slots=True)
+class RaceCar:
+    """One car at one scoring update. ``car`` is the game's slot id, never a person."""
+
+    car: int
+    player: bool
+    vclass: str
+    place: int
+    laps: int                    # completed
+    lap_dist: float
+    speed: float                 # m/s
+    last_lap: float              # <= 0: none
+    best_lap: float
+    in_pits: bool
+    behind_leader: float         # s
+    laps_behind_leader: int
+    ahead_m: float               # position in the player's own frame
+    left_m: float
+
+
+@dataclass(slots=True)
+class RaceFrame:
+    """The whole field at one scoring update (5 Hz). Live only: not recorded."""
+
+    et: float
+    time_left: float | None      # s; None: no time limit
+    max_laps: int | None         # None: no lap limit
+    session: int                 # 10-13: race
+    phase: int                   # 5: green flag
+    track_length: float
+    fuel: float                  # litres
+    fuel_capacity: float
+    energy: float                # share 0..1; 0: the car does not use it
+    cars: tuple[RaceCar, ...]
+
+
+@dataclass(slots=True)
 class RivalFrame:
     """New data of another car of the player's model. ``car`` is the game's slot id, never a person.
 
@@ -171,7 +207,7 @@ class RivalLap:
     fuel: float | None = None    # share of the tank at the start of the lap; None: not published
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, CarState]
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, CarState, RaceFrame]
 
 
 def as_dict(event: Event) -> dict:
