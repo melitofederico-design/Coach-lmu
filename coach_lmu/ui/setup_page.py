@@ -38,7 +38,7 @@ class SetupView:
     laps_used: tuple[int, int] = (0, 0)                          # laps driven in them, all valid laps
 
 
-def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
+def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> SetupView:
     """Everything the page shows for one key (default: the one driven last). Reads files: not for the GUI thread."""
     from pathlib import Path
     from coach_lmu.core.analysis import track_id
@@ -73,6 +73,8 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
         if v.best and not v.best.is_last and not (since and any(d.field == "CONTROLS.SteerLock" for d in since.changes)):
             then = next(laps for sid, _, laps in sessions if sid == v.best.session_id)
             v.seen = B.compare(v.seen, laps, track.alike(then, v.track, v.cfg), corners, bal)
+    if not with_tyres:                                   # they need the whole recording
+        return v
     try:
         v.tyres = tyres(read_all(Path(db.session(last)["recording_path"]))[1], cfg["setup"])
     except (OSError, RecordingError):

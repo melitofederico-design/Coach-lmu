@@ -145,6 +145,32 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE lap_traces ADD COLUMN track TEXT;",
     # v11: the setup file itself, byte for byte; NULL when only its values were kept
     "ALTER TABLE session_setups ADD COLUMN raw BLOB;",
+    # v12: the engineer's diary: what was tried, why, what should happen and what happened (ADR-0022)
+    """
+    CREATE TABLE trials (
+        id INTEGER PRIMARY KEY,
+        key_id TEXT NOT NULL,
+        session_id INTEGER NOT NULL,
+        corner INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        direction INTEGER NOT NULL,
+        step REAL NOT NULL,
+        current REAL NOT NULL,
+        chained INTEGER NOT NULL,
+        phase TEXT NOT NULL,
+        title TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        action TEXT NOT NULL,
+        prediction TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        result TEXT NOT NULL DEFAULT '',
+        decision TEXT NOT NULL DEFAULT '',
+        closed_session INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    """,
 ]
 
 
@@ -294,6 +320,27 @@ class Database:
 
     def setups_used(self, key_id: str) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM session_setups WHERE key_id = ? ORDER BY session_id", (key_id,)).fetchall()
+
+    # -- the engineer's diary -------------------------------------------------------
+    def add_trial(self, key_id: str, session_id: int, **values) -> None:
+        cols = {"key_id": key_id, "session_id": session_id, **values}
+        with self.conn:
+            self.conn.execute(f"INSERT INTO trials ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", tuple(cols.values()))
+
+    def trial(self, trial_id: int) -> dict:
+        return dict(self.conn.execute("SELECT * FROM trials WHERE id = ?", (trial_id,)).fetchone())
+
+    def trials(self, key_id: str) -> list[dict]:
+        """Newest first."""
+        return [dict(r) for r in self.conn.execute("SELECT * FROM trials WHERE key_id = ? ORDER BY id DESC", (key_id,))]
+
+    def open_trial(self, key_id: str) -> dict | None:
+        return next((r for r in self.trials(key_id) if r["status"] == "open"), None)
+
+    def close_trial(self, trial_id: int, session_id: int, status: str, result: str, decision: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE trials SET status = ?, result = ?, decision = ?, closed_session = ? WHERE id = ? AND status = 'open'",
+                              (status, result, decision, session_id, trial_id))
 
     # -- corner maps (stable numbering, user names) ---------------------------
     def corner_map(self, track_id: str) -> list[CornerDef]:

@@ -434,3 +434,36 @@ def test_setup_page_reads_the_drivers_file(app, tmp_path, monkeypatch):
     assert _wait(app, lambda: not win.busy and page.view.used_ref == "Synthetic Ring/zz")
     assert mine.read_bytes() == before and len(list(folder.iterdir())) == 2              # the game folder is untouched
     win.hide()
+
+
+def test_the_engineer_page_from_debrief_to_diary(app):
+    _record(397, laps="8")
+    w = _window()
+    w.load_latest()
+    assert _wait(app, lambda: not w.busy)
+    w.nav.button(6).click()
+    assert _wait(app, lambda: not w.busy)
+    p = w.engineer
+    assert w.pages.currentIndex() == 6 and p.view.report.enough and p.stack.isVisibleTo(p)
+    from dataclasses import replace
+    from coach_lmu.core.engineer import Topic
+    topic = Topic("late_throttle", 2, "Curva 2", 0.12, 0.05, 0.07, "Curva 3", 4.0, 7, 7, 0, ((0.1, True), (0.2, True), (3.0, False)),
+                  "throttle_on", -1, 4.0, 700.0, 696.0, 7.0, "medium", "few")
+    view = replace(p.view, report=replace(p.view.report, topics=[topic, replace(topic, corner=5, name="Curva 5")]))
+    p.show_view(view)
+    for tab in ("plan", "diary", "debrief"):
+        p.tabs.buttons[tab].click()
+        assert not p.grab().isNull()
+    p.start_btn.click()
+    assert _wait(app, lambda: not w.busy)
+    assert p.view.trial["corner"] == 2 and p.start_btn is None and p.diary.rowCount() == 1
+    p.stop_btn.click()
+    assert _wait(app, lambda: not w.busy)
+    assert p.view.trial is None and p.view.diary[0]["status"] == "stopped"
+
+
+def test_the_engineer_page_without_sessions(app):
+    w = _window()
+    w.go(6)
+    assert _wait(app, lambda: not w.busy)
+    assert w.engineer.view.report is None and not w.engineer.stack.isVisibleTo(w.engineer)

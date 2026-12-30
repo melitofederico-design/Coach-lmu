@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QFileDialog, QApplication, QButtonGroup, QDialog,
 from coach_lmu import __version__
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
+from coach_lmu.ui.engineer_page import EngineerPage
 from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.overlay import Overlay, OverlaySettings
 from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPage, SettingsPage, scrolled
@@ -27,12 +28,15 @@ from coach_lmu.ui.theme import draw_icon
 from coach_lmu.ui.widgets import label
 
 SourceFactory = Callable[[], TelemetrySource | None]
-HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS = range(6)
+HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS, ENGINEER = range(7)
+NAV = ((HOME, "In pista"), (ENGINEER, "Ingegnere"), (ANALYSIS, "Analisi"), (PROGRESS, "Progressi"), (SETUP, "Assetto"),
+       (SESSIONS, "Sessioni"), (SETTINGS, "Impostazioni"))
 
 
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
     setup_ready = Signal(object)                    # SetupView | None
+    engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
     report_ready = Signal(object)                   # Path | None
     update_checked = Signal(object, bool)           # Update | None | str error, asked by the user
@@ -64,6 +68,7 @@ class MainWindow(QMainWindow):
         self.report_ready.connect(self._on_report, queued)
         self.progress_ready.connect(self._on_progress, queued)
         self.setup_ready.connect(self._on_setup, queued)
+        self.engineer_ready.connect(self._on_engineer, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
         self.update_checked.connect(self._on_update_checked, queued)
         self.update_progress.connect(self._on_update_progress, queued)
@@ -81,9 +86,11 @@ class MainWindow(QMainWindow):
         self.analysis = AnalysisPage()
         self.progress = ProgressPage()
         self.trials = SetupPage()
+        self.engineer = EngineerPage()
         self.sessions = SessionsPage()
         self.setup = SettingsPage(settings)
-        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup)):
+        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup),
+                     scrolled(self.engineer)):
             self.pages.addWidget(page)
         col = QVBoxLayout()
         col.setSpacing(0)
@@ -103,6 +110,9 @@ class MainWindow(QMainWindow):
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
         self.progress.key_requested.connect(self.load_progress)
+        self.engineer.key_requested.connect(self.load_engineer)
+        self.engineer.trial_requested.connect(self._start_trial)
+        self.engineer.trial_stopped.connect(self._stop_trial)
         self.trials.key_requested.connect(self.load_setup)
         self.trials.setup_chosen.connect(self._setup_chosen)
         self.trials.download_requested.connect(self.download_setup)
@@ -141,7 +151,7 @@ class MainWindow(QMainWindow):
         lay.addSpacing(16)
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        for i, text in enumerate(("In pista", "Analisi", "Progressi", "Assetto", "Sessioni", "Impostazioni")):
+        for i, text in NAV:
             b = QPushButton(text)
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -169,6 +179,8 @@ class MainWindow(QMainWindow):
             self.load_progress()
         elif page == SETUP:
             self.load_setup(self.trials.view.key_id)
+        elif page == ENGINEER:
+            self.load_engineer()
 
     # -- state -----------------------------------------------------------------
     @property
@@ -540,6 +552,37 @@ class MainWindow(QMainWindow):
             self.trials.show_view(view)
         self.status.setText("Pronto." if view is not None else "Non sono riuscito a leggere le prove di assetto. "
                                                                 "I dettagli sono in crash.log.")
+
+    # -- the engineer ---------------------------------------------------------------
+    def load_engineer(self, key_id: str = "", write: Callable[[object], None] | None = None) -> None:
+        def work():
+            from coach_lmu import engineer
+            from coach_lmu.cli import follows_fastest
+            from coach_lmu.storage.db import Database
+            db = Database(paths.database_path())
+            try:
+                if write is not None:
+                    write(db)
+                return engineer.load(db, self.load_config(), key_id, follows_fastest())
+            finally:
+                db.close()
+
+        self._job(work, self.engineer_ready.emit, "L'ingegnere guarda i tuoi giri…", "engineer")
+
+    def _start_trial(self, what) -> None:
+        from coach_lmu import engineer
+        view = self.engineer.view
+        self.load_engineer(view.key_id, lambda db: engineer.start(db, view, what))
+
+    def _stop_trial(self, trial_id: int) -> None:
+        view = self.engineer.view
+        self.load_engineer(view.key_id, lambda db: db.close_trial(trial_id, view.session_id, "stopped", "", "Interrotta da te."))
+
+    def _on_engineer(self, view) -> None:
+        self._job_done()
+        if view is not None:
+            self.engineer.show_view(view)
+        self.status.setText("Pronto." if view is not None else "L'ingegnere non riesce a leggere i giri. I dettagli sono in crash.log.")
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:

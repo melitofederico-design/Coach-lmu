@@ -70,6 +70,9 @@ _EFFECT: dict[tuple[str, int], tuple[int, tuple[str, ...]]] = {
     ("FRONT.SlowBump", -1): (+1, ("entry",)),
 }
 
+# Direction confirmed by a source on LMU, or by the game's own text (ADR-0022). The engineer proposes only these.
+CONFIRMED = frozenset(m for m in _MOVES if m[0] in (BIAS, ABS, TC, CUT, SLIP, ARB_F, ARB_R, "REAR.RideHeight"))
+
 # the easiest to undo first
 _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
     ("under", "entry"): ((BIAS, +1), (ABS, -1), (ARB_F, -1), ("FRONT.SlowBump", -1), (PRELOAD, -1)),
@@ -109,7 +112,8 @@ def _big(setup: CarSetup, field: str, step: int) -> bool:
 
 
 def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
-            labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = ()) -> Change | None:
+            labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = (),
+            allowed: frozenset[tuple[str, int]] | None = None) -> Change | None:
     """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
 
     ``seen``: the problems measured in the laps. A change that feeds an opposite, general one is left out
@@ -118,7 +122,7 @@ def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[st
     ``labels``: what the game calls each position, as far as the driver's own files for this car show it.
     """
     moves = [m for m in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]
-             if m not in discarded and setup.can_move(*m)]
+             if m not in discarded and (allowed is None or m in allowed) and setup.can_move(*m)]
     for field, step in sorted(moves, key=lambda m: _big(setup, *m)):           # large steps last
         turn, where = _EFFECT.get((field, step), (0, ()))
         against = [f for f in seen if f.phase in where and f.behaviour == {1: "over", -1: "under"}.get(turn)]

@@ -99,6 +99,24 @@ repeat_share = 0.6               # laps in which it must cost time
 throttle_min_diff = 0.05         # less throttle than this at the end of the straight is an early lift
 mistake_s = 0.5                  # a lap this much slower than the usual loss in a corner is a mistake, left out
 
+[engineer]
+min_laps = 5                     # valid laps before any advice, and after a change
+min_clean_laps = 4               # laps without a big mistake, per corner
+min_loss_s = 0.05                # typical seconds per lap: less is not worth a run
+repeat_share = 0.7               # laps in which the time is lost
+many_mistakes = 3                # laps with a big mistake in one corner: first make it safe
+mistakes_share = 0.25
+high_laps = 10                   # reliability "high": at least these laps ...
+high_repeat = 0.9                # ... losing time in this share of them
+max_topics = 3
+max_brake_step_m = 5.0
+max_throttle_step_m = 5.0
+max_slower_step_kmh = 3.0
+max_pressure_step = 0.10
+lift_throttle = 0.95
+done_share = 0.5                 # share of the step that counts as "done"
+min_change_s = 0.03              # over one or two corners: less is noise
+
 [hud]
 reaction_time_s = 0.2
 flash_duration_s = 1.5
