@@ -49,6 +49,7 @@ class LiveUpdate:
     processed_ns: int = 0               # time.perf_counter_ns() when the update was ready
     race: RaceInfo | None = None
     progress: str | None = None         # what the engineer still needs, when it changes
+    alert: str = ""                     # something stopped working: shown until the end of the run
 
 
 @dataclass
@@ -61,6 +62,7 @@ class ReferenceBundle:
     progress: str = ""                  # "Riscaldamento: giro 2 di 4", "Giri validi: 3 di 5"
 
 
+RECORDING_FAILED = "Registrazione ferma: i giri da qui in poi non vengono salvati. Controlla lo spazio sul disco."
 ANALYSIS_FAILED = ("Analisi del giro non riuscita: il riferimento resta quello di prima "
                    "(dettagli in crash.log).")
 
@@ -453,7 +455,12 @@ class LiveSession:
             writer = RecordingWriter(recording_path, {"app": "coach-lmu", "app_version": __version__,
                                                       "source": source.name},
                                      cfg["recording"]["flush_interval_s"])
-            self.recorder = RecorderThread(rec_q, writer)
+
+            def recording_failed(details: str) -> None:
+                on_update(LiveUpdate(None, alert=RECORDING_FAILED))
+                if on_error is not None:
+                    on_error(details)
+            self.recorder = RecorderThread(rec_q, writer, recording_failed)
             outputs.append(rec_q)
         self.rivals = RivalWorker(cfg, outputs, rival_log)
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],

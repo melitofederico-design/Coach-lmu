@@ -155,3 +155,58 @@ def test_what_could_not_be_added_stays_in_the_list(app, monkeypatch):
     monkeypatch.setattr(cli, "_analyze_session", real)       # the next version can read it
     w.add_lost()
     assert _wait(app, lambda: not w.busy) and recovery.find() == [] and not w.home.lost_card.isVisible()
+
+
+# --------------------------------------------------------------------------- 4 and 5. errors while driving
+
+
+class _Audio:
+    def beep(self): pass
+    def say(self, text): pass
+    def set_volumes(self, beep, voice): pass
+
+
+def _live(name, break_):
+    """Drive a whole recording with something broken; what the driver saw, the log, the session."""
+    from coach_lmu.live_pipeline import LiveSession
+    from coach_lmu.ui.live_app import LiveController
+    from coach_lmu.ui.live_panel import LivePanel
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    paths.ensure_dirs()
+    ups, log = [], []
+    sess = LiveSession(SyntheticSource(SyntheticScenario(laps=("out",))), load_defaults(), ups.append,
+                       paths.recordings_dir() / f"session-{name}.clmu", None, analyze_fn=lambda ev: None, on_error=log.append)
+    break_(sess)
+    settings = OverlaySettings()
+    overlay, panel = Overlay(settings), LivePanel(settings)
+    ctl = LiveController(sess, overlay, panel, _Audio(), settings, None)
+    sess.start()
+    sess.acq.join(20)
+    sess.join(10)
+    for u in ups:
+        ctl.on_update(u)
+    text = panel.status.text(), ctl._where()
+    overlay.close()
+    return ups, log, sess, text
+
+
+def _fails_after(fn, n, exc, times=10**9):
+    count = [0]
+
+    def call(*a):
+        count[0] += 1
+        if n < count[0] <= n + times:
+            raise exc
+        return fn(*a)
+    return call
+
+
+def test_a_full_disk_is_said_and_fills_no_memory(app):
+    def broken(s):
+        s.recorder.writer.write = _fails_after(s.recorder.writer.write, 500, OSError(28, "No space left on device"))
+    ups, log, sess, (panel, hud) = _live("disk", broken)
+    assert isinstance(sess.recorder.error, OSError) and sess.recorder.events.qsize() == 0
+    assert "Registrazione ferma" in panel and "Registrazione ferma" in hud
+    assert len(log) == 1 and "No space left" in log[0]
+    from coach_lmu.storage.recording import read_all
+    assert len(read_all(sess.recording_path)[1]) == 500      # what was written before is still good
