@@ -24,7 +24,7 @@ class LivePanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         box, lay = card("hero", (24, 22, 24, 22), 10)
-        lay.addWidget(label("COACH IN CORSO", "kicker"))
+        lay.addWidget(label("Coach in corso", "kicker"))
         self.status = label("In attesa di LMU…", "h1", wrap=True)
         self.reference = label("Riferimento: in attesa", "h2", wrap=True)
         self.progress = label("", "h2", wrap=True)

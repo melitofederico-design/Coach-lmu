@@ -37,7 +37,7 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 - **Sessioni**: tutte le sessioni salvate con i loro giri e settori. Doppio clic per aprire l'analisi.
 - **Impostazioni**: voce, anticipo del beep, elementi dell'HUD, opacità, dimensione, solo audio. Vengono ricordate.
 
-**Verifica connessione a LMU** (nella pagina «In pista»): con il gioco in pista controlla per 15 secondi che i dati arrivino e salva un report da mandare se qualcosa non va.
+**Verifica** (nella pagina «In pista», sotto «LMU non risponde?»): con il gioco in pista controlla per 15 secondi che i dati arrivino e salva un report da mandare se qualcosa non va.
 
 ## Una sessione tipica
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
@@ -48,7 +48,7 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 
 **A che punto sei.** Nel riquadro del delta e nell'app leggi una riga come «Riscaldamento: giro 2 di 4» o «Giri validi: 3 di 5»: a 5 l'ingegnere ha abbastanza giri. Se l'ultimo giro non conta, la riga dice perché.
 
-**Avvio automatico.** Si spegne in «In pista» con **«Parte e si ferma da solo»**. Se termini tu la sessione mentre sei in pista, il coach non riparte finché non torni ai box.
+**Avvio automatico.** Si spegne in «In pista» con **«Avvio automatico»**. Se termini tu la sessione mentre sei in pista, il coach non riparte finché non torni ai box.
 
 **Registrazioni non salvate.** Se all'avvio l'app trova una registrazione con giri che non è tra le tue sessioni, ti chiede se aggiungerla. I file non vengono mai cancellati.
 

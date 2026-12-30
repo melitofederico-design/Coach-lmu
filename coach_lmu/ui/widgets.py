@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from coach_lmu.ui.theme import ACCENT, MUTED, PANEL2, TEXT, draw_glyph, px_font
 
 
 def label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
@@ -60,7 +63,7 @@ class ChipChoice(QWidget):
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(4)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.buttons: dict[str, QPushButton] = {}
@@ -79,3 +82,40 @@ class ChipChoice(QWidget):
 
     def value(self) -> str:
         return next(k for k, b in self.buttons.items() if b.isChecked())
+
+
+class NavButton(QPushButton):
+    """A page of the app in the side rail: icon over name."""
+
+    def __init__(self, icon: str, text: str) -> None:
+        super().__init__(text)
+        self.icon_name = icon
+        self.by_key = False                              # the frame is for who moves with the keyboard
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(46)
+        self.setMaximumHeight(64)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def focusInEvent(self, e) -> None:
+        self.by_key = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(e)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h, on = self.width(), self.height(), self.isChecked()
+        if on or self.underMouse():
+            p.fillRect(self.rect(), PANEL2)
+        if on:
+            p.fillRect(QRectF(0, 0, 4, h), ACCENT)
+        if self.hasFocus() and self.by_key:
+            p.setPen(QPen(MUTED, 1))
+            p.drawRect(QRectF(5.5, 1.5, w - 8, h - 4))
+        color = TEXT if on else MUTED
+        top = (h - 42) / 2
+        draw_glyph(p, self.icon_name, QRectF(w / 2 - 11, top, 22, 22), color)
+        p.setPen(color)
+        p.setFont(px_font(14, 500))
+        p.drawText(QRectF(0, top + 24, w, 18), Qt.AlignmentFlag.AlignCenter, self.text())
+        p.end()

@@ -15,7 +15,8 @@ from coach_lmu.coaching.session_plan import Coaching
 from coach_lmu.core.analysis import KeyAnalysis
 from coach_lmu.core.progress import Progress
 from coach_lmu.storage import paths
-from coach_lmu.ui.charts import Charts, Compared, CornerRow, LapBars, LineView, TrackMap, TrendChart, fmt_lap, signed
+from coach_lmu.ui.charts import (BrakeRuler, Charts, Compared, CornerRow, EmptyCard, EmptyState, HeroMap, LapBars, LineView,
+                                 TrackMap, TrendChart, fmt_lap, signed)
 from coach_lmu.ui.live_panel import LivePanel
 from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, OverlaySettings
 from coach_lmu.ui.theme import GAIN, LOSS
@@ -81,6 +82,8 @@ def table(columns: list[str], stretch: tuple[int, ...]) -> QTableWidget:
 
 
 class HomePage(QWidget):
+    """The track with the corners to work on; the commands stay in the bar below, whatever is scrolled."""
+
     lost_accepted = Signal()
     lost_ignored = Signal()
     start_requested = Signal()
@@ -89,107 +92,59 @@ class HomePage(QWidget):
     settings_changed = Signal()
     reference_changed = Signal()
 
+    STEPS = ["Avvia LMU ed entra in pista con la tua auto.",
+             "Esci dai box e fai 4 giri di riscaldamento.",
+             "Il primo giro valido diventa il tuo riferimento: qui vedrai la pista con le curve dove perdi tempo."]
+
     def __init__(self, settings: OverlaySettings) -> None:
         super().__init__()
         self.settings = settings
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 22, 26, 22)
-        lay.setSpacing(16)
+        self._blocks: list[tuple[QWidget, QHBoxLayout, int]] = []
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        content = QWidget()
+        self.scroll = scrolled(content)
+        outer.addWidget(self.scroll, 1)
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(0, 0, 0, 24)
+        lay.setSpacing(18)
 
         self.live = LivePanel(settings)
         self.live.hide()
-        lay.addWidget(self.live)
+        self._add(lay, self.live, top=24)
 
         self.lost_card, bl = card()
-        self.lost_note = label("", wrap=True)
-        bl.addWidget(self.lost_note)
         br = QHBoxLayout()
+        self.lost_note = label("", wrap=True)
+        br.addWidget(self.lost_note, 1)
         self.lost_add = QPushButton("Aggiungi alle sessioni")
         self.lost_add.clicked.connect(self.lost_accepted.emit)
         self.lost_skip = QPushButton("Non chiedermelo più")
         self.lost_skip.clicked.connect(self.lost_ignored.emit)
         for b in (self.lost_add, self.lost_skip):
             br.addWidget(b)
-        br.addStretch(1)
         bl.addLayout(br)
         self.lost_card.hide()
-        lay.addWidget(self.lost_card)
+        self._add(lay, self.lost_card, top=18)
 
-        top = QHBoxLayout()
-        top.setSpacing(16)
-        self.hero, h = card("hero", (24, 20, 24, 22), 6)
-        h.addWidget(label("PRONTO A GIRARE", "kicker"))
-        self.title = label("Benvenuto", "h1", wrap=True)
-        self.subtitle = label("Entra in pista con LMU: dopo il riscaldamento (uscita dai box e 4 giri) "
-                              "il primo giro valido diventa il tuo riferimento.", "muted", wrap=True)
-        h.addWidget(self.title)
-        h.addWidget(self.subtitle)
-        h.addSpacing(10)
-        h.addWidget(label("CHI VUOI SEGUIRE", "kicker"))
-        self.reference = ChipChoice([("fastest", "Il più veloce con la tua auto"), ("self", "Me stesso")],
-                                    settings.reference, self._reference)
-        h.addWidget(self.reference)
-        h.addSpacing(10)
-        h.addWidget(label("SU COSA LAVORI OGGI", "kicker"))
-        self.focus = ChipChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
-        h.addWidget(self.focus)
-        h.addSpacing(10)
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.start_btn = QPushButton("▶  Avvia il coach")
-        self.start_btn.setObjectName("primary")
-        self.start_btn.clicked.connect(self.start_requested.emit)
-        self.diag_btn = QPushButton("Verifica connessione a LMU")
-        self.diag_btn.clicked.connect(self.diagnose_requested.emit)
-        self.mode = ChipChoice([("hud", "HUD + audio"), ("audio", "Solo audio (VR)")], "hud", self._mode)
-        row.addWidget(self.start_btn)
-        row.addWidget(self.mode)
-        row.addWidget(self.diag_btn)
-        h.addLayout(row)
-        self.auto = chip("Parte e si ferma da solo", settings.auto_start)
-        self.auto.setToolTip("Parte quando esci dai box e si ferma quando torni: Coach LMU deve restare aperto.")
-        self.auto.clicked.connect(self._auto)
-        row2 = QHBoxLayout()
-        row2.addWidget(self.auto)
-        row2.addWidget(label("Lascia aperto Coach LMU, anche ridotto a icona.", "muted", wrap=True), 1)
-        h.addLayout(row2)
-        h.addStretch(1)
-        top.addWidget(self.hero, 5)
-
-        side = QVBoxLayout()
-        side.setSpacing(16)
-        c1, l1 = card()
-        self.ref_title = label("IL TUO RIFERIMENTO", "kicker")
-        l1.addWidget(self.ref_title)
-        self.ref_time = label("–", "big")
-        self.ref_note = label("ancora nessun giro valido", "muted", wrap=True)
-        l1.addWidget(self.ref_time)
-        l1.addWidget(self.ref_note)
-        side.addWidget(c1)
-        two = QHBoxLayout()
-        two.setSpacing(16)
-        c2, l2 = card()
-        l2.addWidget(label("GIRO IDEALE", "kicker"))
-        self.ideal_time = label("–", "mid")
-        l2.addWidget(self.ideal_time)
-        l2.addWidget(label("i tuoi tratti migliori", "muted", wrap=True))
-        c3, l3 = card()
-        l3.addWidget(label("MARGINE", "kicker"))
-        self.margin = label("–", "midgain")
-        l3.addWidget(self.margin)
-        self.margin_note = label("già dimostrato da te", "muted", wrap=True)
-        l3.addWidget(self.margin_note)
-        two.addWidget(c2)
-        two.addWidget(c3)
-        side.addLayout(two)
-        top.addLayout(side, 3)
         self.top_box = QWidget()
-        self.top_box.setLayout(top)
-        top.setContentsMargins(0, 0, 0, 0)
+        tb = QVBoxLayout(self.top_box)
+        tb.setContentsMargins(0, 0, 0, 0)
+        self.map = HeroMap()
+        self.map.corner_clicked.connect(self.corner_opened.emit)
+        tb.addWidget(self.map)
+        self._labels_on_map()
         lay.addWidget(self.top_box)
 
-        self.plan_card, pl = card()
-        pl.addWidget(label("Piano per la prossima sessione", "h2"))
+        self.plan_card, pl = card("page", (32, 0, 32, 0), 10)
+        head = QHBoxLayout()
+        head.addWidget(label("Piano per la prossima sessione", "h2"))
+        head.addStretch(1)
+        head.addWidget(label("Su cosa lavori oggi", "muted"))
+        self.focus = ChipChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
+        head.addWidget(self.focus)
+        pl.addLayout(head)
         self.plan_note = label("Dopo almeno 3 giri validi trovi qui le 3 curve dove perdi più tempo, con un "
                                "esercizio ciascuna.", "muted", wrap=True)
         pl.addWidget(self.plan_note)
@@ -197,11 +152,11 @@ class HomePage(QWidget):
         self.improved.hide()
         pl.addWidget(self.improved)
         self.plan_row = QHBoxLayout()
-        self.plan_row.setSpacing(12)
+        self.plan_row.setSpacing(14)
         pl.addLayout(self.plan_row)
         lay.addWidget(self.plan_card)
 
-        self.laps_card, ll = card()
+        self.laps_card, ll = card("page", (32, 6, 32, 0))
         head = QHBoxLayout()
         head.addWidget(label("Ultima sessione", "h2"))
         head.addStretch(1)
@@ -213,7 +168,112 @@ class HomePage(QWidget):
         self.laps_card.hide()
         lay.addWidget(self.laps_card)
         lay.addStretch(1)
+        outer.addWidget(self._bar())
         self.sync()
+
+    def _add(self, lay: QVBoxLayout, w: QWidget, top: int) -> None:
+        """A block with the page margins, which must leave no gap when it is hidden (see ``_place``)."""
+        box = QHBoxLayout()
+        box.addWidget(w)
+        lay.addLayout(box)
+        self._blocks.append((w, box, top))
+
+    def _labels_on_map(self) -> None:
+        self.title = label("Benvenuto", "title", wrap=True)
+        self.subtitle = label("Coach LMU impara dai tuoi giri migliori e ti dice curva per curva dove perdi tempo.", "muted", wrap=True)
+        self.ref_title = label("Il tuo riferimento", "muted")
+        self.ref_time = label("–", "huge")
+        self.ref_note = label("ancora nessun giro valido", "muted", wrap=True)
+        self.margin = label("–", "gain")
+        self.margin_note = label("già dimostrato da te", "")
+        self.ideal_time = label("", "muted")
+        self.names = QWidget(self.map)
+        nl = QVBoxLayout(self.names)
+        nl.setContentsMargins(0, 0, 0, 0)
+        nl.setSpacing(2)
+        nl.addWidget(self.title)
+        nl.addWidget(self.subtitle)
+        nl.addStretch(1)
+        self.times = QWidget(self.map)
+        self.times.setObjectName("clear")
+        rl = QVBoxLayout(self.times)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        for w in (self.ref_title, self.ref_time, self.ref_note):
+            w.setAlignment(Qt.AlignmentFlag.AlignRight)
+            rl.addWidget(w)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addStretch(1)
+        for w in (self.margin, self.margin_note):
+            row.addWidget(w)
+        self.margin_row = QWidget()
+        self.margin_row.setLayout(row)
+        row.setContentsMargins(0, 6, 0, 0)
+        rl.addWidget(self.margin_row)
+        self.ideal_time.setAlignment(Qt.AlignmentFlag.AlignRight)
+        rl.addWidget(self.ideal_time)
+        self.caption = label("", "muted")
+        self.caption.setParent(self.map)
+        self.steps = EmptyCard("Per cominciare", self.STEPS)
+        self.steps.setParent(self.map)
+        self.times.hide()
+        self.map.keep_clear = [self.names, self.times, self.caption]
+
+    def _bar(self) -> QWidget:
+        self.bar, bl = card("bar", (32, 14, 32, 14))
+        row = QHBoxLayout()
+        row.setSpacing(20)
+        self.start_btn = QPushButton("▶  Avvia il coach")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.clicked.connect(self.start_requested.emit)
+        row.addWidget(self.start_btn)
+        self.auto = chip("Avvio automatico", self.settings.auto_start)
+        self.auto.setToolTip("Parte quando esci dai box e si ferma quando torni: Coach LMU deve restare aperto.")
+        self.auto.clicked.connect(self._auto)
+        self.reference = ChipChoice([("fastest", "Il più veloce"), ("self", "Me stesso")],
+                                    self.settings.reference, self._reference)
+        self.mode = ChipChoice([("hud", "HUD e audio"), ("audio", "Solo audio")], "hud", self._mode)
+        self.diag_btn = QPushButton("Verifica")
+        self.diag_btn.setToolTip("Controlla per 15 secondi se Coach LMU riceve i dati dal gioco.")
+        self.diag_btn.clicked.connect(self.diagnose_requested.emit)
+        for text, w in (("Quando esci dai box", self.auto), ("Chi vuoi seguire, con la tua auto", self.reference), ("In gioco", self.mode),
+                        ("LMU non risponde?", self.diag_btn)):
+            col = QVBoxLayout()
+            col.setSpacing(4)
+            col.addWidget(label(text, "kicker"))
+            col.addWidget(w)
+            row.addLayout(col)
+            if w in (self.auto, self.mode):
+                row.addStretch(1)
+        bl.addLayout(row)
+        return self.bar
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._place()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._place()
+
+    def _place(self) -> None:
+        """The map fills the page but for the title of what comes below; its labels follow it."""
+        for w, box, top in self._blocks:
+            box.setContentsMargins(*((0, 0, 0, 0) if w.isHidden() else (32, top, 32, 0)))
+        room = self.scroll.viewport().height()
+        self.map.setFixedHeight(max(430, room - (64 if self.map.ka is not None else 96)))
+        w, h = self.scroll.viewport().width(), self.map.height()
+        side = min(460, max(380, w // 3))
+        self.names.setGeometry(32, 24, w - 96 - (side if self.times.isVisibleTo(self.map) else 0), 0)
+        self.names.resize(self.names.width(), max(self.names.heightForWidth(self.names.width()), self.names.sizeHint().height() if self.names.width() > 600 else 0))
+        width = min(self.names.width(), max(self.title.fontMetrics().horizontalAdvance(self.title.text()),
+                                            self.subtitle.fontMetrics().horizontalAdvance(self.subtitle.text())) + 8)
+        self.names.resize(width, self.names.heightForWidth(width))
+        self.times.setGeometry(w - 32 - side, 18, side, max(self.times.heightForWidth(side), 1))
+        self.caption.adjustSize()
+        self.caption.move(32, h - self.caption.height() - 14)
+        self.steps.setGeometry(0, 60, w, h - 60)
 
     def _focus(self, key: str) -> None:
         self.settings.focus = key
@@ -233,6 +293,7 @@ class HomePage(QWidget):
         self.lost_note.setText("Ho trovato uscite con giri che mancano dalle tue sessioni o dai progressi:\n" + "\n".join(rows))
         self.lost_note.setMinimumHeight(self.lost_note.fontMetrics().lineSpacing() * (len(rows) + 1) + 4)
         self.lost_card.setVisible(bool(lost))
+        self._place()
 
     def _mode(self, key: str) -> None:
         self.settings.audio_only = key == "audio"
@@ -248,13 +309,15 @@ class HomePage(QWidget):
     def set_live(self, on: bool) -> None:
         self.live.setVisible(on)
         self.top_box.setVisible(not on)
+        self.bar.setVisible(not on)
+        self._place()
 
     def show_session(self, ka: KeyAnalysis, co: Coaching) -> None:
         self.title.setText(ka.key.track)
         self.subtitle.setText(key_text(ka))
         ref = ka.reference
         self.ref_time.setText(fmt_lap(ref.lap_time) if ref else "–")
-        self.ref_title.setText("IL PIÙ VELOCE" if ka.rival else "IL TUO RIFERIMENTO")
+        self.ref_title.setText("Il più veloce con la tua auto" if ka.rival else "Il tuo riferimento")
         alone = ("" if self.settings.reference == "self" else
                  f" · {fmt_lap(ka.lighter.lap_time)} di un altro pilota escluso: era più scarico di te" if ka.lighter else
                  " · con la tua auto non ho ancora visto nessuno più veloce")
@@ -264,22 +327,30 @@ class HomePage(QWidget):
                               else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)} · {ka.reference_source.rpartition(' · ')[2]}"
                               + (alone if ka.lighter or ka.own_lighter else "") if ka.rival
                               else f"il tuo miglior giro valido · {ka.reference_source}{alone}")
-        self.ideal_time.setText(fmt_lap(ka.ideal.time) if ka.ideal else "–")
+        self.ideal_time.setText(f"giro ideale {fmt_lap(ka.ideal.time)}" if ka.ideal else "")
         goal = ref.lap_time if ka.rival else ka.ideal.time if ka.ideal else None
         self.margin.setText(f"{signed(goal - ka.own_best.lap_time, 3)} s" if ref and goal is not None else "–")
-        self.margin_note.setText("dal più veloce" if ka.rival else "già dimostrato da te")
+        self.margin_note.setText("dal più veloce" if ka.rival else "con i tuoi tratti migliori")
+        there = ref is not None
+        self.times.setVisible(there)
+        self.margin_row.setVisible(there and goal is not None)
+        self.steps.setVisible(not there)
+        losses = {s.corner.number: s.loss_vs_ref for s in ka.corner_summaries if s.loss_vs_ref is not None}
+        self.map.set_data(ka, losses, [(it.corner, it.name, f"{signed(it.loss_s)} s",
+                                        without_name(it.advice.text, it.name).replace(" km/h", "\u00a0km/h") if it.advice is not None else "Guarda la curva in «Analisi».")
+                                       for it in co.plan])
+        self.caption.setText("Più la traccia rossa è larga, più tempo perdi, in media nei tuoi giri validi. Verde: guadagni." if there else "")
         clear(self.plan_row)
         for it in co.plan:
-            f, fl = card("inner", (14, 12, 14, 14), 8)
+            f, fl = card("card", (18, 14, 18, 16), 8)
             r = QHBoxLayout()
-            r.addWidget(label(it.name, "mid"))
+            r.addWidget(label(it.name, "h2"))
             r.addStretch(1)
             r.addWidget(label(f"{signed(it.loss_s)} s a giro", "loss"))
             fl.addLayout(r)
             if it.advice is not None:
-                fl.addWidget(label(without_name(it.advice.text, it.name), "muted", wrap=True))
-            fl.addWidget(label("ESERCIZIO", "kicker"))
-            fl.addWidget(label(it.exercise, wrap=True))
+                fl.addWidget(label(without_name(it.advice.text, it.name), "strong", wrap=True))
+            fl.addWidget(label(f"Esercizio: {it.exercise}", "muted", wrap=True))
             fl.addStretch(1)
             b = QPushButton("Vedi la curva")
             b.clicked.connect(lambda _=False, n=it.corner: self.corner_opened.emit(n))
@@ -288,10 +359,11 @@ class HomePage(QWidget):
         self.plan_note.setText("Le curve dove perdi più tempo, un esercizio ciascuna." if co.plan
                                else co.note or "Nessuna curva dove perdi tempo rispetto al riferimento.")
         self.improved.setVisible(bool(co.reinforcements))
-        self.improved.setText("\n".join(f"★ {r.text}" for r in co.reinforcements))
+        self.improved.setText("\n".join(f"✓ {r.text}" for r in co.reinforcements))
         self.laps_card.show()
         self.bars.set_laps([(str(lap.raw.lap_number), lap.lap_time, lap.valid, lap.is_reference) for lap in ka.laps])
-        self.laps_note.setText(f"{len(ka.laps)} giri · {ka.n_valid_session} validi")
+        self.laps_note.setText(f"{len(ka.laps)} giri, {ka.n_valid_session} validi")
+        self._place()
 
 
 # --------------------------------------------------------------------------- analysis
@@ -310,7 +382,7 @@ class AnalysisPage(QWidget):
         self.selected = -1
         self.rows: dict[int, CornerRow] = {}
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
 
         head = QHBoxLayout()
@@ -333,42 +405,68 @@ class AnalysisPage(QWidget):
             head.addWidget(w)
         lay.addLayout(head)
 
+        self.empty = EmptyState("Qui vedrai dove perdi tempo", [
+            "Guida con il coach acceso, oppure apri una sessione da «Sessioni».",
+            "Serve almeno un giro valido completo, dopo il riscaldamento.",
+            "Troverai la pista a colori, i grafici e il perché di ogni curva."])
+        lay.addWidget(self.empty, 1)
         self.body = QWidget()
         body = QHBoxLayout(self.body)
         body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(14)
-        left, ll = card(margins=(10, 12, 10, 12), spacing=2)
-        left.setFixedWidth(236)
-        k = label("CURVE · TEMPO PERSO (MEDIA)", "kicker")
-        k.setContentsMargins(6, 0, 0, 6)
-        ll.addWidget(k)
-        self.list = QVBoxLayout()
-        self.list.setSpacing(1)
-        ll.addLayout(self.list)
-        ll.addStretch(1)
-        body.addWidget(left)
+        body.setSpacing(18)
 
-        right = QVBoxLayout()
-        right.setSpacing(14)
+        left = QVBoxLayout()
+        left.setSpacing(12)
         up = QHBoxLayout()
         up.setSpacing(14)
-        mc, ml = card(margins=(12, 12, 12, 10))
-        ml.addWidget(label("DOVE GUADAGNI E PERDI", "kicker"))
+        lw = QWidget()
+        lw.setFixedWidth(214)
+        ll = QVBoxLayout(lw)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        k = label("Tempo perso, in media", "kicker")
+        k.setContentsMargins(10, 0, 0, 6)
+        ll.addWidget(k)
+        self.list = QVBoxLayout()
+        self.list.setSpacing(0)
+        ll.addLayout(self.list)
+        ll.addStretch(1)
+        up.addWidget(lw)
+        ml = QVBoxLayout()
         self.map = TrackMap()
         self.map.corner_clicked.connect(self.select_corner)
         ml.addWidget(self.map, 1)
-        leg = QHBoxLayout()
-        leg.setSpacing(14)
-        for text, name in (("■ guadagni", "gain"), ("■ perdi", "loss"), ("■ uguale", "muted")):
-            leg.addWidget(label(text, name))
-        leg.addStretch(1)
-        ml.addLayout(leg)
-        up.addWidget(mc, 1)
+        ml.addWidget(label("Rosso: perdi. Verde: guadagni. Più è largo, più conta.", "kicker"))
+        up.addLayout(ml, 1)
+        left.addLayout(up, 5)
 
-        dc, dl = card(margins=(16, 14, 16, 14), spacing=8)
-        dc.setFixedWidth(330)
+        ch = QHBoxLayout()
+        ch.setSpacing(16)
+        self.lg_cmp = label("", "strong")
+        self.lg_ref = label("", "ref")
+        ch.addWidget(self.lg_cmp)
+        ch.addWidget(self.lg_ref)
+        self.cursor = label("", "muted")
+        ch.addWidget(self.cursor)
+        ch.addStretch(1)
+        self.zoom = ChipChoice([("corner", "Curva"), ("line", "Traiettoria"), ("lap", "Tutto il giro")], "corner", lambda _k: self._view())
+        ch.addWidget(self.zoom)
+        left.addLayout(ch)
+        self.charts = Charts()
+        self.charts.hovered.connect(self._hover)
+        left.addWidget(self.charts, 6)
+        self.lines = LineView()
+        self.lines.hide()
+        left.addWidget(self.lines, 6)
+        self.line_note = label("", wrap=True)
+        self.line_note.hide()
+        left.addWidget(self.line_note)
+        body.addLayout(left, 1)
+
+        dc, dl = card("panel", margins=(24, 18, 24, 18), spacing=8)
+        dc.setFixedWidth(392)
         r = QHBoxLayout()
-        self.c_name = label("", "mid")
+        self.c_name = label("", "h1")
         self.c_loss = label("", "midloss")
         self.rename_btn = QPushButton("Rinomina")
         self.rename_btn.setObjectName("small")
@@ -378,59 +476,35 @@ class AnalysisPage(QWidget):
         r.addStretch(1)
         r.addWidget(self.c_loss)
         dl.addLayout(r)
+        self.c_advice = label("", "h2", wrap=True)
+        dl.addWidget(self.c_advice)
         self.c_note = label("", "muted", wrap=True)
         dl.addWidget(self.c_note)
-        self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(12)
-        self.grid.setVerticalSpacing(4)
-        self.grid.setColumnStretch(0, 1)
-        dl.addLayout(self.grid)
+        self.ruler = BrakeRuler()
+        dl.addSpacing(4)
+        dl.addWidget(self.ruler)
         self.c_why_title = label("Perché perdi tempo", "kicker")
         self.c_why = label("", wrap=True)
         dl.addWidget(self.c_why_title)
         dl.addWidget(self.c_why)
-        ac, al = card("advice", (12, 10, 12, 10), 4)
-        al.addWidget(label("Il consiglio", "accent"))
-        self.c_advice = label("", wrap=True)
-        al.addWidget(self.c_advice)
-        dl.addWidget(ac)
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(12)
+        self.grid.setVerticalSpacing(5)
+        self.grid.setColumnStretch(0, 1)
+        dl.addSpacing(4)
+        dl.addLayout(self.grid)
         self.c_exercise = label("", "muted", wrap=True)
+        dl.addSpacing(4)
         dl.addWidget(self.c_exercise)
         dl.addStretch(1)
-        up.addWidget(dc)
-        right.addLayout(up)
-
-        cc, cl = card(margins=(12, 10, 12, 8))
-        ch = QHBoxLayout()
-        ch.setSpacing(16)
-        self.lg_cmp = label("", "accent")
-        self.lg_ref = label("")
-        self.lg_ref.setStyleSheet("color: #5aa9ff")
-        ch.addWidget(self.lg_cmp)
-        ch.addWidget(self.lg_ref)
-        ch.addStretch(1)
-        self.cursor = label("", "muted")
-        ch.addWidget(self.cursor)
-        self.zoom = ChipChoice([("corner", "Curva"), ("line", "Traiettoria"), ("lap", "Tutto il giro")], "corner", lambda _k: self._view())
-        ch.addWidget(self.zoom)
-        cl.addLayout(ch)
-        self.charts = Charts()
-        self.charts.hovered.connect(self._hover)
-        cl.addWidget(self.charts, 1)
-        self.lines = LineView()
-        self.lines.hide()
-        cl.addWidget(self.lines, 1)
-        self.line_note = label("", wrap=True)
-        self.line_note.hide()
-        cl.addWidget(self.line_note)
-        right.addWidget(cc, 1)
-        body.addLayout(right, 1)
+        body.addWidget(dc)
         lay.addWidget(self.body, 1)
         self._show_body(False)
 
     def _show_body(self, on: bool) -> None:
         for w in (self.body, self.cmp_label, self.cmp_box):
             w.setVisible(on)
+        self.empty.setVisible(not on)
         self.export_btn.setVisible(bool(self.keys))
         self.key_box.setVisible(len(self.keys) > 1)
 
@@ -451,7 +525,7 @@ class AnalysisPage(QWidget):
             self.subtitle.setText("In questa sessione non ci sono giri da analizzare.")
             self._show_body(False)
             return
-        self.title.setText(f"{ka.key.track} · {ka.key.vehicle}")
+        self.title.setText(f"{ka.key.track}, {ka.key.vehicle}")
         if ka.reference is None or not ka.corners:
             self.subtitle.setText(f"Sessione #{self.sid} · nessun giro valido completo: niente da confrontare.")
             self._show_body(False)
@@ -473,7 +547,7 @@ class AnalysisPage(QWidget):
         for text, choice in Compared.choices(ka):
             self.cmp_box.addItem(text, choice)
         self.cmp_box.blockSignals(False)
-        self.lg_ref.setText(f"▬ riferimento {fmt_lap(ka.reference.lap_time)}")
+        self.lg_ref.setText(f"riferimento {fmt_lap(ka.reference.lap_time)}")
         self._show_body(True)
         self.selected = -1
         self._cmp_changed()
@@ -481,7 +555,7 @@ class AnalysisPage(QWidget):
 
     def _cmp_changed(self, *_a) -> None:
         self.cmp = Compared.build(self.ka, self.cmp_box.currentData())
-        self.lg_cmp.setText("" if self.cmp is None else f"▬ {self.cmp.label} {fmt_lap(self.cmp.time_s)}")
+        self.lg_cmp.setText("" if self.cmp is None else f"{self.cmp.label} {fmt_lap(self.cmp.time_s)}")
         self.map.set_data(self.ka, self.cmp)
         self.charts.set_data(self.ka, self.cmp)
         self.lines.set_data(self.ka, self.cmp)
@@ -498,8 +572,9 @@ class AnalysisPage(QWidget):
         self.c_name.setText(s.corner.name)
         self.c_loss.setText("" if s.loss_vs_ref is None else f"{signed(s.loss_vs_ref)} s")
         restyle(self.c_loss, "midloss" if (s.loss_vs_ref or 0) > 0 else "midgain")
-        self.c_note.setText(f"media dei tuoi giri validi · confidenza {s.confidence * 100:.0f}%")
+        self.c_note.setText(f"Misurato sui tuoi giri validi, confidenza {s.confidence * 100:.0f}%")
         m = s.ref
+        self.ruler.set_points(s.brake_point_mean, m.brake_point)
 
         def n(v, unit, d=0):
             return "–" if v is None else f"{v:.{d}f} {unit}".replace(".", ",")
@@ -514,7 +589,7 @@ class AnalysisPage(QWidget):
                 ("Velocità d'uscita", n(m.exit_speed_kmh, "km/h"), "")]
         for i, (a, b, c) in enumerate(rows):
             for j, text in enumerate((a, b, c)):
-                name = "kicker" if i == 0 else ("muted" if j != 1 else "")
+                name = "kicker" if i == 0 else ("muted" if j == 0 else "" if j == 2 else "ref")
                 self.grid.addWidget(label(text, name), i, j, Qt.AlignmentFlag.AlignLeft if j == 0
                                     else Qt.AlignmentFlag.AlignRight)
         adv = co.advice.get(number)
@@ -576,7 +651,7 @@ class ProgressPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
         lay.addWidget(label("Progressi", "h1"))
         self.key_box = QComboBox()
@@ -662,7 +737,7 @@ class SessionsPage(QWidget):
         super().__init__()
         self.setObjectName("page")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
         head = QHBoxLayout()
         names = QVBoxLayout()
@@ -757,7 +832,7 @@ class SettingsPage(QWidget):
         super().__init__()
         self.settings = settings
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(16)
         lay.addWidget(label("Impostazioni", "h1"))
 

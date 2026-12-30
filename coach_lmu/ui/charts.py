@@ -6,15 +6,15 @@ import warnings
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from coach_lmu.core.analysis import KeyAnalysis
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.core.lines import line_diffs, normals, offset_of
 from coach_lmu.core.metrics import CornerMetrics
-from coach_lmu.ui.overlay import fit_track
-from coach_lmu.ui.theme import ACCENT, DIM, GAIN, LINE, LOSS, MUTED, PANEL2, REF, SIDE, TEXT
+from coach_lmu.ui.theme import (ACCENT, BG, DIM, GAIN, KERB, LINE, LOSS, MUTED, ON_ACCENT, PANEL2, REF, ROAD, SIDE, TEXT,
+                                px_font)
 
 CHANNELS = ("speed", "throttle", "brake", "steering", "gear")
 IDEAL, MEAN = "ideal", "mean"
@@ -33,13 +33,6 @@ def signed(v: float | None, digits: int = 2) -> str:
     if round(v, digits) == 0:
         return f"{0:.{digits}f}".replace(".", ",")
     return f"{'+' if v >= 0 else '−'}{abs(v):.{digits}f}".replace(".", ",")
-
-
-def px_font(size: float, bold: bool = False) -> QFont:
-    f = QFont("Segoe UI")
-    f.setPixelSize(round(size))
-    f.setWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
-    return f
 
 
 class Compared:
@@ -95,15 +88,133 @@ def _mean_points(ms: list[CornerMetrics], number: int) -> CornerMetrics:
     return CornerMetrics(number, brake_point=mean("brake_point"), apex=mean("apex"), throttle_on=mean("throttle_on"))
 
 
-class TrackMap(QWidget):
+def fit_wide(x: np.ndarray, z: np.ndarray, box: QRectF) -> np.ndarray:
+    """World x/z -> widget points, z upwards; turned by a quarter (never mirrored) when the track fills the box better."""
+    def fit(u: np.ndarray, v: np.ndarray) -> tuple[float, np.ndarray]:
+        u0, u1, v0, v1 = np.nanmin(u), np.nanmax(u), np.nanmin(v), np.nanmax(v)
+        k = min(box.width() / max(u1 - u0, 1.0), box.height() / max(v1 - v0, 1.0))
+        ox, oy = box.left() + (box.width() - (u1 - u0) * k) / 2, box.top() + (box.height() - (v1 - v0) * k) / 2
+        return k, np.column_stack([ox + (u - u0) * k, oy + (v1 - v) * k])
+    return max((fit(x, z), fit(z, -x)), key=lambda f: f[0])[1]
+
+
+def _smooth(pts: np.ndarray, closed: bool = False) -> QPainterPath:
+    """A soft line through the points (each one is the handle of a curve between the midpoints)."""
+    pts = pts[np.isfinite(pts).all(axis=1)]
+    path = QPainterPath()
+    if len(pts) < 2:
+        return path
+    if closed:
+        pts = np.vstack([pts, pts[:1]])
+        a = (pts[0] + pts[1]) / 2
+    else:
+        a = pts[0]
+    path.moveTo(*map(float, a))
+    for q, r in zip(pts[1:-1], pts[2:]):
+        path.quadTo(QPointF(*map(float, q)), QPointF(*map(float, (q + r) / 2)))
+    if closed:
+        path.quadTo(QPointF(*map(float, pts[0])), QPointF(*map(float, a)))
+    else:
+        path.lineTo(*map(float, pts[-1]))
+    return path
+
+
+class RoadMap(QWidget):
+    """The track drawn as a road, with the time lost and gained painted on it."""
+
     corner_clicked = Signal(int)
     BIN_M = 20.0
-    RATE_S = 0.004
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumSize(270, 230)
         self.ka: KeyAnalysis | None = None
+        self._cache: tuple | None = None
+
+    def _box(self) -> QRectF:
+        return QRectF(self.rect()).adjusted(34, 34, -34, -34)
+
+    def _road(self) -> float:
+        return float(np.clip(min(self.width(), self.height() * 1.5) * 0.034, 10.0, 34.0))
+
+    def _points(self) -> tuple[np.ndarray, np.ndarray]:
+        """(distance, widget points) every ``BIN_M``."""
+        ref = self.ka.reference
+        key = (id(ref), self.width(), self.height())
+        if self._cache is None or self._cache[0] != key:
+            idx = np.linspace(0, len(ref.d) - 1, max(2, int(ref.d[-1] / self.BIN_M) + 1)).astype(int)
+            self._cache = (key, ref.d[idx], fit_wide(ref.x[idx], ref.z[idx], self._box()))
+        return self._cache[1:]
+
+    def _at(self, d: float, side: float = 0.0) -> QPointF:
+        """The point of the track at ``d``, ``side`` pixels to its left or right."""
+        ds, pts = self._points()
+        at = lambda m: np.array([np.interp(m, ds, pts[:, 0]), np.interp(m, ds, pts[:, 1])])
+        q = at(d)
+        if side:
+            v = at(min(d + 25, ds[-1])) - at(max(d - 25, 0.0))
+            n = float(np.hypot(*v)) or 1.0
+            q = q + np.array([-v[1], v[0]]) / n * side
+        return QPointF(float(q[0]), float(q[1]))
+
+    def _stretch(self, p: QPainter, a: float, b: float, color: QColor, width: float) -> None:
+        ds, pts = self._points()
+        inside = (ds > a) & (ds < b)
+        ends = [self._at(max(a, 0.0)), self._at(min(b, float(ds[-1])))]
+        line = np.vstack([[ends[0].x(), ends[0].y()], pts[inside], [ends[1].x(), ends[1].y()]])
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(_smooth(line))
+
+    def _draw_road(self, p: QPainter) -> None:
+        ds, pts = self._points()
+        road, path = self._road(), _smooth(pts, closed=True)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for color, width in ((KERB, road + 7), (ROAD, road)):
+            p.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPath(path)
+
+    def _draw_start(self, p: QPainter) -> None:
+        road = self._road()
+        p.setPen(QPen(TEXT, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        p.drawLine(self._at(0.0, -road / 2), self._at(0.0, road / 2))
+
+    def _numbers(self, without: set[int]) -> list[tuple[int, QPointF]]:
+        """Where the corner numbers go: beside the road, on the side with more room from the road and from each other."""
+        _ds, pts = self._points()
+        gap, out = self._road() / 2 + 14, []
+        for c in self.ka.corners:
+            if c.number in without:
+                continue
+            spots = [self._at(c.apex_d, gap), self._at(c.apex_d, -gap)]
+            room = [min([float(np.nanmin(np.hypot(pts[:, 0] - q.x(), pts[:, 1] - q.y()))) + 1.5 * (i == 0),
+                        *(float(np.hypot(q.x() - o.x(), q.y() - o.y())) - 6.0 for _n, o in out)]) for i, q in enumerate(spots)]
+            out.append((c.number, spots[int(np.argmax(room))]))
+        return out
+
+    def _draw_numbers(self, p: QPainter, without: set[int]) -> None:
+        p.setPen(MUTED)
+        p.setFont(px_font(17, 500))
+        for n, q in self._numbers(without):
+            p.drawText(QRectF(q.x() - 18, q.y() - 12, 36, 24), Qt.AlignmentFlag.AlignCenter, str(n))
+
+    def mousePressEvent(self, e) -> None:
+        if self.ka is None or self.ka.reference is None or not self.ka.corners:
+            return
+        far = lambda c: (self._at(c.apex_d) - e.position()).manhattanLength()
+        best = min(self.ka.corners, key=far)
+        if far(best) < 34:
+            self.corner_clicked.emit(best.number)
+
+
+class TrackMap(RoadMap):
+    """Where the compared lap gains and loses on the reference, metre by metre; the wider, the more."""
+
+    RATE_S = 0.004                     # per bin: less than this is "the same"
+    FULL_S = 0.03                      # per bin: the whole road is painted
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumSize(300, 260)
         self.delta: np.ndarray | None = None
         self.selected = -1
         self.cursor_d: float | None = None
@@ -122,59 +233,296 @@ class TrackMap(QWidget):
         self.cursor_d = d
         self.update()
 
-    def _points(self) -> tuple[np.ndarray, np.ndarray]:
-        ref = self.ka.reference
-        n = max(2, int(ref.d[-1] / self.BIN_M) + 1)
-        idx = np.linspace(0, len(ref.d) - 1, n).astype(int)
-        return idx, fit_track(ref.x[idx], ref.z[idx], 18, 18, self.width() - 36, self.height() - 36)
-
-    def _corner_points(self) -> list[tuple[int, QPointF]]:
-        idx, pts = self._points()
-        d = self.ka.reference.d[idx]
-        return [(c.number, QPointF(float(np.interp(c.apex_d, d, pts[:, 0])), float(np.interp(c.apex_d, d, pts[:, 1]))))
-                for c in self.ka.corners]
-
-    def mousePressEvent(self, e) -> None:
-        if self.ka is None:
-            return
-        best = min(self._corner_points(), key=lambda np_: (np_[1] - e.position()).manhattanLength(), default=None)
-        if best is not None and (best[1] - e.position()).manhattanLength() < 26:
-            self.corner_clicked.emit(best[0])
-
     def paintEvent(self, _e) -> None:
         if self.ka is None or self.ka.reference is None:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        idx, pts = self._points()
-        for i in range(len(idx) - 1):
-            color = QColor(68, 77, 95)
-            if self.delta is not None:
-                g = self.delta[idx[i + 1]] - self.delta[idx[i]]
-                color = LOSS if g > self.RATE_S else (GAIN if g < -self.RATE_S else color)
-            if np.isfinite(pts[i:i + 2]).all():
-                p.setPen(QPen(color, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawLine(QPointF(*pts[i]), QPointF(*pts[i + 1]))
-        if np.isfinite(pts[0]).all():
+        self._draw_road(p)
+        road, (ds, _pts) = self._road(), self._points()
+        if self.delta is not None:
+            step = np.diff(np.interp(ds, self.ka.reference.d, self.delta))
+            for i, g in enumerate(step):
+                if np.isfinite(g) and abs(g) > self.RATE_S:
+                    self._stretch(p, ds[i], ds[i + 1], LOSS if g > 0 else GAIN, road * float(np.clip(abs(g) / self.FULL_S, 0.25, 0.85)))
+        self._draw_start(p)
+        self._draw_numbers(p, {self.selected})
+        for c in self.ka.corners:
+            if c.number == self.selected:
+                q, r = self._at(c.apex_d), road / 2 + 7
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(ACCENT)
+                p.drawEllipse(q, r, r)
+                p.setPen(ON_ACCENT)
+                p.setFont(px_font(min(22.0, r * 1.1), 700))
+                p.drawText(QRectF(q.x() - 20, q.y() - 14, 40, 28), Qt.AlignmentFlag.AlignCenter, str(c.number))
+        if self.cursor_d is not None:
+            p.setPen(QPen(KERB, 2))
+            p.setBrush(TEXT)
+            p.drawEllipse(self._at(self.cursor_d), 7, 7)
+        p.end()
+
+
+class HeroMap(RoadMap):
+    """The whole home page behind the numbers: the track with the corners to work on called out on it."""
+
+    BOX_W = 268.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumHeight(400)
+        self.calls: list[tuple[int, str, str, str]] = []        # corner, name, loss, what to do
+        self.losses: dict[int, float] = {}
+        self.keep_clear: list[QWidget] = []                     # labels laid over the map
+        self._spots: tuple | None = None
+
+    def set_data(self, ka: KeyAnalysis | None, losses: dict[int, float], calls: list[tuple[int, str, str, str]]) -> None:
+        self.ka = ka if ka is not None and ka.reference is not None else None
+        self.losses, self.calls, self._spots = losses, calls, None
+        self.update()
+
+    def _box(self) -> QRectF:
+        return QRectF(self.rect()).adjusted(64, 46, -64, -64)
+
+    def _labels(self) -> list[QRectF]:
+        return [QRectF(w.geometry()).adjusted(-10, -10, 10, 10) for w in self.keep_clear if w.isVisibleTo(self)]
+
+    def _points(self) -> tuple[np.ndarray, np.ndarray]:
+        """The largest drawing that does not run under the labels."""
+        ref, labels, full = self.ka.reference, self._labels(), self._box()
+        key = (id(ref), self.width(), self.height(), tuple((r.x(), r.y(), r.width(), r.height()) for r in labels))
+        if self._cache is None or self._cache[0] != key:
+            idx = np.linspace(0, len(ref.d) - 1, max(2, int(ref.d[-1] / self.BIN_M) + 1)).astype(int)
+            m, pts = self._road() / 2 + 6, None
+            for share in np.arange(1.0, 0.44, -0.05):
+                w, h = full.width() * share, full.height() * share
+                for left in (0.5, 0.25, 0.0):
+                    box = QRectF(full.left() + (full.width() - w) * left, full.bottom() - h, w, h)
+                    pts = fit_wide(ref.x[idx], ref.z[idx], box)
+                    if not any(((pts[:, 0] > r.left() - m) & (pts[:, 0] < r.right() + m) & (pts[:, 1] > r.top() - m)
+                                & (pts[:, 1] < r.bottom() + m)).any() for r in labels):
+                        break
+                else:
+                    continue
+                break
+            self._cache = (key, ref.d[idx], pts)
+        return self._cache[1:]
+
+    def mousePressEvent(self, e) -> None:
+        hit = next((n for n, r in self._places() if r.contains(e.position())), None) if self.ka is not None else None
+        if hit is not None:
+            self.corner_clicked.emit(hit)
+        else:
+            super().mousePressEvent(e)
+
+    def _text_height(self, text: str) -> float:
+        from PySide6.QtGui import QFontMetricsF
+        r = QFontMetricsF(px_font(16)).boundingRect(QRectF(0, 0, self.BOX_W - 28, 400), int(Qt.TextFlag.TextWordWrap), text)
+        return r.height()
+
+    def _places(self) -> list[tuple[int, QRectF]]:
+        """A free spot for every callout: off the road, off the labels, as near its corner as possible."""
+        taken = self._labels()
+        key = (id(self.ka), self.width(), self.height(), tuple((r.x(), r.y(), r.width(), r.height()) for r in taken), len(self.calls))
+        if self._spots is not None and self._spots[0] == key:
+            return self._spots[1]
+        _ds, pts = self._points()
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        half, out = self._road() / 2 + 8, []
+        numbers = np.array([(q.x(), q.y()) for _n, q in self._numbers({c[0] for c in self.calls})]).reshape(-1, 2)
+        corner = {c.number: c for c in self.ka.corners}
+        for n, _name, _loss, text in self.calls:
+            if n not in corner:
+                continue
+            w, h, q = self.BOX_W, 46.0 + self._text_height(text), self._at(corner[n].apex_d)
+            gx, gy = np.meshgrid(np.arange(32.0, max(33.0, self.width() - w - 32), 14), np.arange(20.0, max(21.0, self.height() - h - 20), 14))
+            gx, gy = gx.ravel(), gy.ravel()
+            hidden = ((pts[:, 0] > gx[:, None] - half) & (pts[:, 0] < gx[:, None] + w + half)
+                      & (pts[:, 1] > gy[:, None] - half) & (pts[:, 1] < gy[:, None] + h + half)).sum(axis=1)
+            dx = np.maximum(np.maximum(gx - q.x(), q.x() - gx - w), 0.0)
+            dy = np.maximum(np.maximum(gy - q.y(), q.y() - gy - h), 0.0)
+            covered = ((numbers[:, 0] > gx[:, None] - 12) & (numbers[:, 0] < gx[:, None] + w + 12)
+                       & (numbers[:, 1] > gy[:, None] - 12) & (numbers[:, 1] < gy[:, None] + h + 12)).sum(axis=1)
+            cost = np.hypot(dx, dy) + 400.0 * hidden + 150.0 * covered
+            for r in taken + [r.adjusted(-12, -12, 12, 12) for _n, r in out]:
+                cost += 1e6 * ((gx < r.right()) & (gx + w > r.left()) & (gy < r.bottom()) & (gy + h > r.top()))
+            for k in np.argsort(cost)[:400]:                          # among the good ones, a line that crosses no road
+                end = np.array([np.clip(q.x(), gx[k] + 16, gx[k] + w - 16), np.clip(q.y(), gy[k] + 6, gy[k] + h - 6)])
+                along = np.linspace([q.x(), q.y()], end, 14)
+                along = along[np.hypot(*(along - [q.x(), q.y()]).T) > 2.2 * half]
+                if len(along):
+                    near = np.hypot(pts[:, 0] - along[:, :1], pts[:, 1] - along[:, 1:]).min(axis=1) < half
+                    cost[k] += 200.0 * near.any()
+            k = int(np.argmin(cost))
+            out.append((n, QRectF(float(gx[k]), float(gy[k]), w, h)))
+        self._spots = (key, out)
+        return out
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.ka is None:
+            draw_ghost(p, self._box())
+            p.end()
+            return
+        self._draw_road(p)
+        road, most = self._road(), max([abs(v) for v in self.losses.values()], default=0.0) or 1.0
+        places = self._places()
+        called = {n for n, _r in places}
+        for c in self.ka.corners:
+            v = self.losses.get(c.number)
+            if v is not None and abs(v) >= 0.02:
+                self._stretch(p, max(c.seg_start, c.apex_d - 130), min(c.seg_end, c.apex_d + 130), LOSS if v > 0 else GAIN,
+                              road * (0.22 + 0.58 * abs(v) / most))
+        self._draw_start(p)
+        corner = {c.number: c for c in self.ka.corners}
+        self._draw_numbers(p, called)
+        for n, r in places:
+            q = self._at(corner[n].apex_d)
+            near = QPointF(min(max(q.x(), r.left() + 16), r.right() - 16), min(max(q.y(), r.top() + 6), r.bottom() - 6))
+            p.setPen(QPen(TEXT, 2))
+            p.drawLine(q, near)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(TEXT)
-            p.drawRect(QRectF(pts[0][0] - 7, pts[0][1] - 2, 14, 4))
-        corners = self._corner_points()
-        for n, c in sorted(corners, key=lambda nc: nc[0] == self.selected):      # the selected one on top
-            on = n == self.selected
-            p.setPen(QPen(ACCENT if on else DIM, 1.5))
-            p.setBrush(ACCENT if on else QColor(11, 13, 17))
-            r = 12 if on else 9
-            p.drawEllipse(c, r, r)
-            p.setPen(QColor(26, 13, 0) if on else TEXT)
-            p.setFont(px_font(11, True))
-            p.drawText(QRectF(c.x() - 14, c.y() - 10, 28, 20), Qt.AlignmentFlag.AlignCenter, str(n))
-        if self.cursor_d is not None:
-            d = self.ka.reference.d[idx]
-            p.setPen(QPen(ACCENT, 3))
-            p.setBrush(QColor(255, 255, 255))
-            p.drawEllipse(QPointF(float(np.interp(self.cursor_d, d, pts[:, 0])),
-                                  float(np.interp(self.cursor_d, d, pts[:, 1]))), 6, 6)
+            p.drawEllipse(q, 7, 7)
+        for (n, r), (_n, name, loss, text) in zip(places, [c for c in self.calls if c[0] in called]):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(PANEL2)
+            p.drawRoundedRect(r, 6, 6)
+            head = QRectF(r.left() + 14, r.top() + 9, r.width() - 28, 26)
+            p.setFont(px_font(20, 600))
+            p.setPen(LOSS)
+            p.drawText(head, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, loss)
+            free = head.width() - p.fontMetrics().horizontalAdvance(loss) - 12
+            p.setPen(TEXT)
+            p.drawText(head, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(free)))
+            p.setFont(px_font(16))
+            p.setPen(MUTED)
+            p.drawText(QRectF(r.left() + 14, r.top() + 36, r.width() - 28, r.height() - 40),
+                       int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop), text)
+        p.end()
+
+
+GHOST = np.array([(0.02, .55), (.03, .3), (.12, .16), (.3, .14), (.47, .12), (.52, .22), (.47, .38), (.5, .5), (.62, .47), (.67, .34),
+                  (.69, .16), (.78, .08), (.93, .13), (.98, .28), (.95, .5), (.86, .62), (.76, .74), (.6, .82), (.4, .84), (.22, .86), (.08, .78)])
+
+
+def draw_ghost(p: QPainter, box: QRectF) -> None:
+    """An invented track in outline: the place where the driver's own one will be."""
+    pts = GHOST * [box.width(), box.height()] + [box.left(), box.top()]
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = _smooth(pts, closed=True)
+    for color, width in ((QColor(20, 52, 67), 30.0), (BG, 26.0)):
+        p.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)
+
+
+class EmptyState(QWidget):
+    """A page with nothing to show yet: what will be here and what to do to get it."""
+
+    def __init__(self, title: str, steps: list[str]) -> None:
+        super().__init__()
+        self.title, self.steps = title, steps
+        self.setMinimumHeight(430)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setAccessibleName(" ".join([title, *steps]))
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_ghost(p, QRectF(self.rect()).adjusted(60, 50, -60, -50))
+        draw_steps(p, QRectF(self.rect()), self.title, self.steps)
+        p.end()
+
+
+def draw_steps(p: QPainter, area: QRectF, title: str, steps: list[str]) -> None:
+    w, h = min(620.0, area.width() - 60), 74.0 + 58 * len(steps)
+    r = QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(PANEL2)
+    p.drawRoundedRect(r, 8, 8)
+    p.setPen(TEXT)
+    p.setFont(px_font(24, 600))
+    p.drawText(QRectF(r.left() + 28, r.top() + 20, w - 56, 34), Qt.AlignmentFlag.AlignVCenter, title)
+    for i, text in enumerate(steps):
+        y = r.top() + 66 + 58 * i
+        p.setPen(QPen(ACCENT, 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(r.left() + 44, y + 22), 15, 15)
+        p.setFont(px_font(17, 600))
+        p.drawText(QRectF(r.left() + 29, y + 7, 30, 30), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        p.setPen(TEXT)
+        p.setFont(px_font(17))
+        p.drawText(QRectF(r.left() + 74, y - 2, w - 102, 48), int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignVCenter), text)
+
+
+class EmptyCard(QWidget):
+    """The steps alone, over a map that is already drawn."""
+
+    def __init__(self, title: str, steps: list[str]) -> None:
+        super().__init__()
+        self.title, self.steps = title, steps
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAccessibleName(" ".join([title, *steps]))
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_steps(p, QRectF(self.rect()), self.title, self.steps)
+        p.end()
+
+
+class BrakeRuler(QWidget):
+    """The driver's usual braking point and the reference one on the same stretch of road."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedHeight(104)
+        self.you: float | None = None
+        self.ref: float | None = None
+
+    def set_points(self, you: float | None, ref: float | None) -> None:
+        self.you, self.ref = you, ref
+        self.setVisible(you is not None and ref is not None)
+        if you is not None and ref is not None:
+            self.setAccessibleName(f"Freni {abs(ref - you):.0f} metri {'prima' if ref > you else 'dopo'} del riferimento")
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        if self.you is None or self.ref is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, gap = float(self.width()), self.ref - self.you
+        span = max(20.0, abs(gap) * 2.6)                       # metres shown
+        x = lambda d: w / 2 + (d - (self.you + self.ref) / 2) / span * w
+        road = QRectF(0, 34, w, 34)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(SIDE)
+        p.drawRoundedRect(road, 4, 4)
+        a, b = sorted((x(self.you), x(self.ref)))
+        p.setBrush(QColor(LOSS.red(), LOSS.green(), LOSS.blue(), 90))
+        p.drawRect(QRectF(a, 34, b - a, 34))
+        p.setPen(QPen(DIM, 1.5))
+        step = 5 if span <= 60 else 10
+        first = int(np.ceil((self.you + self.ref - span) / 2 / step)) * step
+        for d in np.arange(first, first + span, step):
+            p.drawLine(QPointF(x(d), 68), QPointF(x(d), 75))
+        for d, color, text in ((self.you, TEXT, "tu, in media"), (self.ref, REF, "riferimento")):
+            p.setPen(QPen(color, 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            p.drawLine(QPointF(x(d), 24), QPointF(x(d), 68))
+            left = (d < self.you + gap / 2) if gap else color is TEXT
+            box = QRectF(x(d) - 206, 2, 200, 20) if left else QRectF(x(d) + 6, 2, 200, 20)
+            p.setFont(px_font(16, 500))
+            p.drawText(box, Qt.AlignmentFlag.AlignRight if left else Qt.AlignmentFlag.AlignLeft, text)
+        if b - a > 34:
+            p.setPen(TEXT)
+            p.setFont(px_font(19, 700))
+            p.drawText(QRectF(a, 34, b - a, 34), Qt.AlignmentFlag.AlignCenter, f"{abs(gap):.0f} m")
+        p.setPen(MUTED)
+        p.setFont(px_font(14))
+        p.drawText(QRectF(0, 82, w, 18), Qt.AlignmentFlag.AlignLeft, f"Una tacca ogni {step} m, la curva è a destra")
         p.end()
 
 
@@ -184,7 +532,7 @@ class Charts(QWidget):
     hovered = Signal(object)         # distance (m) or None
     LANES = (("speed", "Velocità (km/h)", 0.40), ("pedals", "Gas e freno", 0.24),
              ("steering", "Sterzo", 0.16), ("delta", "Delta (s)", 0.20))
-    LEFT, RIGHT, GAP, AXIS, HEAD = 42, 8, 6, 18, 17
+    LEFT, RIGHT, GAP, AXIS, HEAD = 46, 8, 8, 22, 22
 
     def __init__(self) -> None:
         super().__init__()
@@ -226,7 +574,7 @@ class Charts(QWidget):
         self.hovered.emit(None)
         self.update()
 
-    def _line(self, p, idx, values, lo, hi, box: QRectF, color, dash=False, width=1.8) -> None:
+    def _line(self, p, idx, values, lo, hi, box: QRectF, color, dash=False, width=2.2, fill=False) -> None:
         if values is None:
             return
         v = values[idx]
@@ -235,6 +583,13 @@ class Charts(QWidget):
             return
         xs = self._x(self.ka.reference.d[idx][ok])
         ys = box.bottom() - 4 - (v[ok] - lo) / (hi - lo) * (box.height() - 4 - self.HEAD)
+        if fill:
+            area = [QPointF(float(xs[0]), box.bottom() - 4), *(QPointF(float(x), float(y)) for x, y in zip(xs, ys)),
+                    QPointF(float(xs[-1]), box.bottom() - 4)]
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(color.red(), color.green(), color.blue(), 130))
+            p.drawPolygon(QPolygonF(area))
+            return
         p.setPen(QPen(color, width, Qt.PenStyle.DashLine if dash else Qt.PenStyle.SolidLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolyline(QPolygonF([QPointF(float(x), float(y)) for x, y in zip(xs, ys)]))
@@ -256,30 +611,34 @@ class Charts(QWidget):
             box = QRectF(self.LEFT, y, w, total * share)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(SIDE)
-            p.drawRoundedRect(box, 6, 6)
+            p.drawRoundedRect(box, 4, 4)
             ch = cmp.channels if cmp is not None else {}
             corner_text = ""
             if key == "speed":
                 series = [ref.speed * 3.6] + ([ch["speed"] * 3.6] if "speed" in ch else [])
                 vals = np.concatenate([s[idx] for s in series])
                 lo, hi = float(np.nanmin(vals)) - 4, float(np.nanmax(vals)) + 4
+                p.setFont(px_font(13))
+                for v in range(int(np.ceil(lo / 50)) * 50, int(hi) + 1, 50):
+                    yy = box.bottom() - 4 - (v - lo) / (hi - lo) * (box.height() - 4 - self.HEAD)
+                    p.setPen(QPen(PANEL2, 1))
+                    p.drawLine(QPointF(box.left(), yy), QPointF(box.right(), yy))
+                    p.setPen(MUTED)
+                    p.drawText(QRectF(0, yy - 9, self.LEFT - 7, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(v))
                 self._line(p, idx, series[0], lo, hi, box, REF)
                 if len(series) > 1:
-                    self._line(p, idx, series[1], lo, hi, box, ACCENT)
-                p.setPen(DIM)
-                p.setFont(px_font(10))
-                for v, yy in ((hi, box.top() + self.HEAD - 6), (lo, box.bottom() - 14)):
-                    p.drawText(QRectF(0, yy, self.LEFT - 6, 12), Qt.AlignmentFlag.AlignRight, f"{v:.0f}")
+                    self._line(p, idx, series[1], lo, hi, box, TEXT)
             elif key == "pedals":
+                self._line(p, idx, ch.get("brake"), 0, 1, box, LOSS, fill=True)
                 self._line(p, idx, ref.throttle, 0, 1, box, REF, dash=True, width=1.4)
-                self._line(p, idx, ref.brake, 0, 1, box, REF)
+                self._line(p, idx, ref.brake, 0, 1, box, REF, width=1.8)
                 self._line(p, idx, ch.get("throttle"), 0, 1, box, GAIN)
-                self._line(p, idx, ch.get("brake"), 0, 1, box, LOSS)
+                corner_text = "verde il gas, rosso il freno"
             elif key == "steering":
                 vals = np.concatenate([s[idx] for s in (ref.steering, ch.get("steering")) if s is not None])
                 m = max(0.05, float(np.nanmax(np.abs(vals))))
                 self._line(p, idx, ref.steering, -m, m, box, REF)
-                self._line(p, idx, ch.get("steering"), -m, m, box, ACCENT)
+                self._line(p, idx, ch.get("steering"), -m, m, box, TEXT)
             elif cmp is not None:
                 rel = cmp.t - ref.t
                 first = next((rel[i] for i in idx if np.isfinite(rel[i])), 0.0)
@@ -288,23 +647,23 @@ class Charts(QWidget):
                 mid = box.bottom() - 4 - 0.5 * (box.height() - 4 - self.HEAD)
                 p.setPen(QPen(LINE, 1))
                 p.drawLine(QPointF(box.left(), mid), QPointF(box.right(), mid))
-                self._line(p, idx, rel, -m, m, box, ACCENT)
+                self._line(p, idx, rel, -m, m, box, TEXT)
                 last = next((rel[i] for i in idx[::-1] if np.isfinite(rel[i])), 0.0)
                 corner_text = f"nel tratto {signed(float(last))} s"
             p.setPen(MUTED)
-            p.setFont(px_font(11))
-            p.drawText(QRectF(box.left() + 8, box.top() + 2, w - 16, 15), Qt.AlignmentFlag.AlignLeft, title)
-            p.drawText(QRectF(box.left() + 8, box.top() + 2, w - 16, 15), Qt.AlignmentFlag.AlignRight, corner_text)
+            p.setFont(px_font(14))
+            p.drawText(QRectF(box.left() + 8, box.top() + 3, w - 16, 18), Qt.AlignmentFlag.AlignLeft, title)
+            p.drawText(QRectF(box.left() + 8, box.top() + 3, w - 16, 18), Qt.AlignmentFlag.AlignRight, corner_text)
             y += total * share + self.GAP
         bottom = y - self.GAP
         for text, d in self.marks:
             if a <= d <= b:
                 x = float(self._x(d))
-                p.setPen(QPen(QColor(255, 255, 255, 80), 1, Qt.PenStyle.DashLine))
+                p.setPen(QPen(MUTED, 1, Qt.PenStyle.DashLine))
                 p.drawLine(QPointF(x, 0), QPointF(x, bottom))
                 p.setPen(MUTED)
-                p.setFont(px_font(10))
-                p.drawText(QRectF(x - 60, bottom + 3, 120, 14), Qt.AlignmentFlag.AlignCenter, text)
+                p.setFont(px_font(14))
+                p.drawText(QRectF(x - 60, bottom + 3, 120, 18), Qt.AlignmentFlag.AlignCenter, text)
         if self.cursor_d is not None:
             x = float(self._x(self.cursor_d))
             p.setPen(QPen(ACCENT, 1))
@@ -408,17 +767,17 @@ class LineView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(38, 44, 56))
+        p.setBrush(ROAD)
         p.drawPolygon(poly(np.vstack([screen(lo), screen(hi)[::-1]])))
         p.setBrush(Qt.BrushStyle.NoBrush)
         lines = [(screen(ref_w), REF, self.ka.corner_summaries[self.corner].ref)]
         if self.cmp is not None and self.cmp.line is not None:
-            lines.append((screen(world(offset_of(*self.cmp.line, ref))), ACCENT,
+            lines.append((screen(world(offset_of(*self.cmp.line, ref))), TEXT,
                           self.cmp.metrics[self.corner] if self.cmp.metrics else None))
         for a, color, _m in lines:
             p.setPen(QPen(color, 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             p.drawPolyline(poly(a))
-        p.setFont(px_font(11, True))
+        p.setFont(px_font(13, True))
         for a, color, m in lines:
             if m is None:
                 continue
@@ -430,14 +789,14 @@ class LineView(QWidget):
                     p.setPen(Qt.PenStyle.NoPen)
                     p.setBrush(color)
                     p.drawEllipse(q, 9, 9)
-                    p.setPen(QColor(11, 13, 17))
+                    p.setPen(KERB)
                     p.drawText(QRectF(q.x() - 9, q.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, sign)
         p.setPen(MUTED)
-        p.setFont(px_font(11))
-        p.drawText(QRectF(8, 4, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
+        p.setFont(px_font(14))
+        p.drawText(QRectF(8, 4, self.width() - 16, 20), Qt.AlignmentFlag.AlignLeft,
                    f"Marcia da sinistra a destra · scostamento ingrandito {self.ZOOM:.0f} volte")
-        p.drawText(QRectF(8, self.height() - 20, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
-                   "F frena · A apice · G gas · in grigio la pista usata nei tuoi giri")
+        p.drawText(QRectF(8, self.height() - 22, self.width() - 16, 20), Qt.AlignmentFlag.AlignLeft,
+                   "F frena · A apice · G gas · in grigio-azzurro la pista usata nei tuoi giri")
         p.end()
 
 
@@ -466,14 +825,14 @@ class TrendChart(QWidget):
         n = len(self.points)
         xs = [left + (right - left) * ((i + 0.5) / n) for i in range(n)]
         y = lambda t: top + (t - lo) / (hi - lo) * (bottom - top)
-        p.setFont(px_font(10))
+        p.setFont(px_font(13))
         for i in range(4):
             t = lo + (hi - lo) * i / 3
             p.setPen(QPen(LINE, 1))
             p.drawLine(QPointF(left, y(t)), QPointF(right, y(t)))
             p.setPen(DIM)
-            p.drawText(QRectF(0, y(t) - 7, left - 8, 14), Qt.AlignmentFlag.AlignRight, fmt_lap(t))
-        for name, color, width in (("typical", MUTED, 1.8), ("best", ACCENT, 2.6)):
+            p.drawText(QRectF(0, y(t) - 9, left - 8, 18), Qt.AlignmentFlag.AlignRight, fmt_lap(t))
+        for name, color, width in (("typical", MUTED, 1.8), ("best", TEXT, 2.6)):
             pts = [QPointF(x, y(getattr(pt, name))) for x, pt in zip(xs, self.points)]
             p.setPen(QPen(color, width))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -486,8 +845,8 @@ class TrendChart(QWidget):
         for i, (x, pt) in enumerate(zip(xs, self.points)):
             if i % step == 0 or i == n - 1:
                 p.setPen(MUTED)
-                p.setFont(px_font(10))
-                p.drawText(QRectF(x - 40, bottom + 6, 80, 14), Qt.AlignmentFlag.AlignCenter, f"#{pt.session_id}")
+                p.setFont(px_font(13))
+                p.drawText(QRectF(x - 40, bottom + 6, 80, 18), Qt.AlignmentFlag.AlignCenter, f"#{pt.session_id}")
         p.end()
 
 
@@ -496,7 +855,7 @@ class LapBars(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(118)
+        self.setMinimumHeight(130)
         self.laps: list[tuple[str, float, bool, bool]] = []     # (label, time, valid, is_reference)
 
     def set_laps(self, laps: list[tuple[str, float, bool, bool]]) -> None:
@@ -513,20 +872,20 @@ class LapBars(QWidget):
         span = max(hi - lo, 0.2)
         slot = self.width() / len(self.laps)
         bw = min(46.0, slot * 0.66)
-        base = self.height() - 18.0
+        base = self.height() - 21.0
         for i, (label, t, valid, is_ref) in enumerate(self.laps):
             x = slot * (i + 0.5)
-            h = 14 + (hi - t) / span * (base - 34) if valid else 4.0
+            h = 14 + (hi - t) / span * (base - 38) if valid else 4.0
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(ACCENT if is_ref else (QColor(62, 71, 88) if valid else PANEL2))
+            p.setBrush(TEXT if is_ref else (ROAD if valid else PANEL2))
             p.drawRoundedRect(QRectF(x - bw / 2, base - h, bw, h), 3, 3)
             p.setPen(MUTED if valid else DIM)
-            p.setFont(px_font(10))
-            p.drawText(QRectF(x - 30, base + 3, 60, 14), Qt.AlignmentFlag.AlignCenter, label)
+            p.setFont(px_font(13))
+            p.drawText(QRectF(x - 30, base + 3, 60, 18), Qt.AlignmentFlag.AlignCenter, label)
             if is_ref or (valid and t == lo):
-                p.setPen(ACCENT)
-                p.setFont(px_font(11, True))
-                p.drawText(QRectF(x - 45, base - h - 17, 90, 15), Qt.AlignmentFlag.AlignCenter, fmt_lap(t))
+                p.setPen(TEXT)
+                p.setFont(px_font(15, True))
+                p.drawText(QRectF(x - 45, base - h - 21, 90, 19), Qt.AlignmentFlag.AlignCenter, fmt_lap(t))
         p.end()
 
 
@@ -538,7 +897,7 @@ class CornerRow(QPushButton):
         self.setObjectName("corner")
         self.setCheckable(True)
         self.setAutoExclusive(True)
-        self.setFixedHeight(34)
+        self.setFixedHeight(30)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{name}, {signed(loss)} secondi")
         self.number, self.name, self.loss, self.scale = number, name, loss, max(scale, 1e-6)
@@ -549,19 +908,22 @@ class CornerRow(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         p.setPen(TEXT)
-        p.setFont(px_font(13, True))
-        p.drawText(QRectF(12, 0, 84, h), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideRight, 84))
-        bar = QRectF(100, h / 2 - 3, w - 100 - 54, 6)
+        p.setFont(px_font(16, True))
+        p.drawText(QRectF(10, 0, 76, h), Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideRight, 76))
+        bar = QRectF(90, h / 2 - 4, w - 90 - 58, 8)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(LINE)
-        p.drawRoundedRect(bar, 3, 3)
-        color = MUTED if self.loss is None else (LOSS if self.loss > 0 else GAIN)
+        p.setBrush(SIDE)
+        p.drawRoundedRect(bar, 2, 2)
+        if self.isChecked():
+            p.setBrush(ACCENT)
+            p.drawRect(QRectF(0, 3, 4, h - 6))
+        color = MUTED if self.loss is None or round(self.loss, 2) == 0 else (LOSS if self.loss > 0 else GAIN)
         if self.loss is not None:
             p.setBrush(color)
-            p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * min(1.0, abs(self.loss) / self.scale), 6), 3, 3)
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * min(1.0, abs(self.loss) / self.scale), 8), 2, 2)
         p.setPen(color)
-        p.setFont(px_font(13))
+        p.setFont(px_font(16, True))
         p.drawText(QRectF(w - 56, 0, 48, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
                    signed(self.loss))
         p.end()

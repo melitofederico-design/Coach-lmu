@@ -27,12 +27,13 @@ from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPag
 from coach_lmu.ui.setup_page import SetupPage
 from coach_lmu.ui.strategy_page import StrategyPage
 from coach_lmu.ui.theme import draw_icon
-from coach_lmu.ui.widgets import label
+from coach_lmu.ui.widgets import NavButton, label
 
 SourceFactory = Callable[[], TelemetrySource | None]
 HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS, ENGINEER, STRATEGY = range(8)
-NAV = ((HOME, "In pista"), (ENGINEER, "Ingegnere"), (STRATEGY, "Strategia"), (ANALYSIS, "Analisi"), (PROGRESS, "Progressi"), (SETUP, "Assetto"),
-       (SESSIONS, "Sessioni"), (SETTINGS, "Impostazioni"))
+NAV = ((HOME, "track", "In pista"), (ENGINEER, "engineer", "Ingegnere"), (STRATEGY, "strategy", "Strategia"), (ANALYSIS, "analysis", "Analisi"),
+       (PROGRESS, "progress", "Progressi"), (SETUP, "setup", "Assetto"), (SESSIONS, "sessions", "Sessioni"),
+       (SETTINGS, "settings", "Impostazioni"))
 
 
 class MainWindow(QMainWindow):
@@ -104,14 +105,14 @@ class MainWindow(QMainWindow):
         self.strategy = StrategyPage(load_config())
         self.sessions = SessionsPage()
         self.setup = SettingsPage(settings)
-        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup),
+        for page in (self.home, scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup),
                      scrolled(self.engineer), scrolled(self.strategy)):
             self.pages.addWidget(page)
         col = QVBoxLayout()
         col.setSpacing(0)
         col.addWidget(self.pages, 1)
         self.status = label("Pronto.", "muted", wrap=True)
-        self.status.setContentsMargins(26, 8, 26, 10)
+        self.status.setContentsMargins(32, 6, 32, 8)
         col.addWidget(self.status)
         row.addLayout(col, 1)
         self.setCentralWidget(root)
@@ -153,29 +154,25 @@ class MainWindow(QMainWindow):
     def _sidebar(self) -> QFrame:
         side = QFrame()
         side.setObjectName("side")
-        side.setFixedWidth(214)
+        side.setFixedWidth(116)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(12, 18, 12, 14)
-        lay.setSpacing(4)
+        lay.setContentsMargins(0, 16, 0, 12)
+        lay.setSpacing(0)
         brand = QHBoxLayout()
         icon = QLabel()
         pix = QPixmap.fromImage(draw_icon(72))
         pix.setDevicePixelRatio(2.0)
         icon.setPixmap(pix)
-        brand.addWidget(icon)
-        brand.addWidget(label("Coach LMU", "brand"))
-        brand.addStretch(1)
+        icon.setAccessibleName("Coach LMU")
+        brand.addWidget(icon, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addLayout(brand)
-        lay.addSpacing(16)
+        lay.addSpacing(10)
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        for i, text in NAV:
-            b = QPushButton(text)
-            b.setObjectName("nav")
-            b.setCheckable(True)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        for i, icon_name, text in NAV:
+            b = NavButton(icon_name, text)
             self.nav.addButton(b, i)
-            lay.addWidget(b)
+            lay.addWidget(b, 6)
         self.nav.idClicked.connect(self.go)
         lay.addStretch(1)
         self.update_btn = QPushButton()
@@ -185,8 +182,9 @@ class MainWindow(QMainWindow):
         self.update_btn.hide()
         lay.addWidget(self.update_btn)
         lay.addSpacing(8)
-        self.live_state = label("○  Coach spento", "muted", wrap=True)
-        self.live_state.setContentsMargins(8, 0, 0, 0)
+        self.live_state = label("○  Coach spento", "kicker", wrap=True)
+        self.live_state.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.live_state.setContentsMargins(6, 0, 6, 0)
         lay.addWidget(self.live_state)
         return side
 
@@ -561,7 +559,7 @@ class MainWindow(QMainWindow):
             self.setup.show_update(f"È uscita la {res.version} (hai la {__version__}, {res.size / 1e6:.0f} MB). L'app si "
                                    f"chiude, si aggiorna e si riapre da sola. Sessioni e impostazioni restano."
                                    + (f"\n\nNovità:\n{res.notes.strip()}" if res.notes.strip() else ""), res.version)
-            self.update_btn.setText(f"⬇  Aggiorna alla {res.version}")
+            self.update_btn.setText(f"Aggiorna\nalla {res.version}")
             self.update_btn.show()
         self._buttons()
 

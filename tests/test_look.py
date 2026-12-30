@@ -1,0 +1,122 @@
+"""The look of the app (ADR-0027): nothing cut off, nothing on top of something else, the track never mirrored."""
+
+from __future__ import annotations
+
+import re
+
+import numpy as np
+import pytest
+
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+from PySide6.QtCore import QRectF  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+
+from coach_lmu.ui import theme  # noqa: E402
+from coach_lmu.ui.charts import fit_wide  # noqa: E402
+from tests.test_gui import _record, _wait, _window, app  # noqa: E402,F401
+
+SMALLEST = (1280, 680)               # a 1920 x 1080 screen at 150%, less the title bar
+
+
+@pytest.fixture
+def themed(app):  # noqa: F811
+    theme.apply_theme(app)
+    yield app
+    app.setStyleSheet("")
+
+
+def _loaded(app, laps="7"):  # noqa: F811
+    _record(397, laps=laps)
+    w = _window()
+    w.resize(*SMALLEST)
+    w.show()
+    w.load_latest()
+    assert _wait(app, lambda: w.home_result is not None and not w.busy)
+    return w
+
+
+def _cut(w) -> list[str]:
+    """Texts on screen in less room than they need."""
+    out = []
+    for x in w.findChildren(QtWidgets.QWidget):
+        if not x.isVisible() or not isinstance(x, (QtWidgets.QLabel, QtWidgets.QPushButton)) or not x.text():
+            continue
+        if isinstance(x, QtWidgets.QLabel) and x.wordWrap():
+            bad = x.height() < x.heightForWidth(x.width()) - 1
+        else:
+            bad = x.width() < x.sizeHint().width() - 1 or x.height() < x.sizeHint().height() - 3
+        if bad:
+            out.append(f"{x.text()!r}: {x.size().toTuple()} needs {x.sizeHint().toTuple()}")
+    return out
+
+
+@pytest.mark.parametrize("data", [False, True])
+def test_no_text_is_cut_in_the_smallest_window(themed, data):
+    w = _loaded(themed) if data else _window()
+    w.resize(*SMALLEST)
+    w.show()
+    for page in (0, 6, 1):
+        w.go(page)
+        assert _wait(themed, lambda: not w.busy)
+        for _ in range(5):
+            themed.processEvents()
+        assert _cut(w.pages.currentWidget()) == [], page
+
+
+def test_home_callouts_cover_neither_the_road_nor_each_other(themed):
+    w = _loaded(themed)
+    for size in (SMALLEST, (1440, 900), (1920, 1040)):
+        w.resize(*size)
+        for _ in range(5):
+            themed.processEvents()
+        m = w.home.map
+        boxes = [r for _n, r in m._places()] + m._labels()
+        assert len(m._places()) == len(m.calls) > 0
+        assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+        _d, pts = m._points()
+        assert not any(r.contains(float(x), float(y)) for r in boxes for x, y in pts)
+        assert not m.grab().isNull()
+    seen = []
+    m.corner_clicked.connect(seen.append)
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    n, r = m._places()[0]
+    m.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, r.center(), QPointF(m.mapToGlobal(r.center())), Qt.MouseButton.LeftButton,
+                                  Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert seen == [n] and w.pages.currentIndex() == 1 and w.analysis.selected == n
+
+
+def test_the_track_is_turned_but_never_mirrored():
+    t = np.linspace(0, 2 * np.pi, 50, endpoint=False)
+    area = lambda x, y: float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    for sx, sz in ((100.0, 900.0), (900.0, 100.0)):
+        x, z = sx * np.cos(t), sz * np.sin(t)
+        p = fit_wide(x, z, QRectF(0, 0, 800, 300))
+        assert area(x, z) * area(p[:, 0], p[:, 1]) < 0              # screen y points down: the sign flips once
+        assert np.ptp(p[:, 0]) > np.ptp(p[:, 1])                    # and it lies along the window
+
+
+def test_an_empty_app_says_what_to_do(themed):
+    w = _window()
+    w.show()
+    assert w.home.steps.isVisible() and not w.home.times.isVisible() and "riscaldamento" in w.home.steps.accessibleName()
+    w.go(1)
+    assert w.analysis.empty.isVisible() and "Sessioni" in w.analysis.empty.accessibleName()
+    w.go(6)
+    assert w.engineer.empty.isVisible() and not w.engineer.empty.grab().isNull()
+
+
+def test_texts_can_be_read():
+    def light(c: QColor) -> float:
+        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in (c.redF(), c.greenF(), c.blueF())]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+    def contrast(a: QColor, b: QColor) -> float:
+        hi, lo = sorted((light(a), light(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+    for back in (theme.BG, theme.SIDE, theme.PANEL, theme.PANEL2):
+        for text in (theme.TEXT, theme.MUTED, theme.DIM, theme.GAIN, theme.LOSS, theme.REF, theme.WARN, theme.ACCENT):
+            assert contrast(text, back) >= 4.5, (text.name(), back.name())
+    assert contrast(theme.ON_ACCENT, theme.ACCENT) >= 4.5
+    assert not re.search(r"\$\w", theme._style("x"))
