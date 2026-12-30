@@ -173,7 +173,11 @@ MIGRATIONS: list[str] = [
     """,
     # v13: 1 = warm-up lap, only its time counts; NULL for the laps saved before (see _WARM)
     "ALTER TABLE lap_traces ADD COLUMN warm INTEGER;",
+    # v14: the RULES a session was last analysed with; NULL before 0.21.0
+    "ALTER TABLE sessions ADD COLUMN rules INTEGER;",
 ]
+
+RULES = 1                # raise it when other laps count as valid: the saved sessions are analysed again (refresh.py)
 
 
 def trace_to_blob(trace: LapTrace) -> bytes:
@@ -252,12 +256,7 @@ class Database:
                  info.game_version, summary.telemetry_hz, int(truncated), recorded_at),
             )
             session_id = cur.lastrowid
-            self.conn.executemany(
-                """INSERT INTO laps (session_id, game_session, lap_number, lap_time, sector1,
-                   sector2, invalidated) VALUES (?,?,?,?,?,?,?)""",
-                [(session_id, lap.session, lap.lap_number, lap.lap_time, lap.sector1,
-                  lap.sector2, int(lap.invalidated)) for lap in summary.laps],
-            )
+            self._insert_laps(session_id, summary.laps)
         return session_id
 
     def sessions(self) -> list[sqlite3.Row]:
@@ -290,6 +289,43 @@ class Database:
                   trace_to_blob(tr), tr.meta.get("fuel"), json.dumps(tr.meta.get("track")), w)
                  for w, group in ((0, traces), (1, warm)) for tr in group],
             )
+
+    def keep_only(self, session_id: int, laps: set[tuple[str, int, int]]) -> None:
+        """Drop the traces of this session that its latest analysis (key, game session, lap) no longer has."""
+        with self.conn:
+            for r in self.conn.execute("SELECT id, key_id, game_session, lap_number FROM lap_traces WHERE session_id = ?",
+                                       (session_id,)).fetchall() if laps else ():      # no laps at all: something is wrong
+                if (r["key_id"], r["game_session"], r["lap_number"]) not in laps:
+                    self.conn.execute("DELETE FROM lap_traces WHERE id = ?", (r["id"],))
+            self.conn.execute("UPDATE sessions SET rules = ? WHERE id = ?", (RULES, session_id))
+
+    def outdated_sessions(self) -> list[sqlite3.Row]:
+        """The first session analysed with older rules and all those after it, which were compared with it."""
+        rows = self.conn.execute("SELECT * FROM sessions ORDER BY recorded_at, id").fetchall()
+        first = next((i for i, r in enumerate(rows) if (r["rules"] or 0) < RULES and Path(r["recording_path"]).exists()),
+                     len(rows))
+        return rows[first:]
+
+    def valid_laps(self, session_id: int) -> set[float]:
+        """The times of the laps that count, warm-up ones left out."""
+        return {round(r[0], 3) for r in self.conn.execute(
+            f"SELECT t.lap_time FROM lap_traces t WHERE t.session_id = ? AND {_WARM} = 0", (session_id,))}
+
+    def replace_laps(self, session_id: int, laps: list) -> None:
+        """What «Sessioni» lists."""
+        if not laps:
+            return
+        with self.conn:
+            self.conn.execute("DELETE FROM laps WHERE session_id = ?", (session_id,))
+            self._insert_laps(session_id, laps)
+
+    def _insert_laps(self, session_id: int, laps: list) -> None:
+        self.conn.executemany(
+            """INSERT INTO laps (session_id, game_session, lap_number, lap_time, sector1,
+               sector2, invalidated) VALUES (?,?,?,?,?,?,?)""",
+            [(session_id, lap.session, lap.lap_number, lap.lap_time, lap.sector1,
+              lap.sector2, int(lap.invalidated)) for lap in laps],
+        )
 
     def _before(self, session_id: int, column: str = "s.id") -> tuple[str, tuple]:
         """SQL for the sessions ``s`` driven before this one: by date, an old recording can be added at any time."""

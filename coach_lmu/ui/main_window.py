@@ -43,6 +43,8 @@ class MainWindow(QMainWindow):
     engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
     presence = Signal(object)                       # autopilot.Presence, once a second
+    archive_step = Signal(int, int)                 # session being analysed again, how many
+    archive_ready = Signal(object)                  # refresh.Refreshed | None
     lost_found = Signal(object)                     # list[recovery.Lost] | None
     lost_added = Signal(object)                     # how many | None
     report_ready = Signal(object)                   # Path | None
@@ -63,6 +65,7 @@ class MainWindow(QMainWindow):
         self._lost: list = []
         self.run = None
         self.result = None                          # what the analysis page shows
+        self._notice = ""                           # what the refresh of the archive did, until the next session
         self._jobs = 0                              # analyses, exports and diagnosis still running
         self._job_lock = threading.Lock()
         self._quit_when_done = False
@@ -85,6 +88,8 @@ class MainWindow(QMainWindow):
         self.update_checked.connect(self._on_update_checked, queued)
         self.presence.connect(self._on_presence, queued)
         self.lost_found.connect(self._on_lost, queued)
+        self.archive_step.connect(self._on_archive_step, queued)
+        self.archive_ready.connect(self._on_archive, queued)
         self.lost_added.connect(self._on_lost_added, queued)
         self.update_progress.connect(self._on_update_progress, queued)
         self.update_downloaded.connect(self._on_update_downloaded, queued)
@@ -297,6 +302,32 @@ class MainWindow(QMainWindow):
             self._analyze(str(self.home_result[0]), after_live=False, show=False)
 
     # -- sessions and analysis ---------------------------------------------------
+    def refresh_archive(self) -> None:
+        """After an update that changed which laps count: analyse the saved sessions again, once, then show the latest."""
+        from coach_lmu.refresh import refresh
+        self._job(lambda: refresh(lambda: self.run is not None or self._quit_when_done, self.archive_step.emit),
+                  self.archive_ready.emit, "Controllo l'archivio…", "archive")
+
+    def _on_archive_step(self, i: int, n: int) -> None:
+        self.status.setText(f"Ricalcolo le uscite salvate con le regole nuove: {i} di {n}. Puoi già guidare.")
+
+    def _on_archive(self, res) -> None:
+        self._job_done()
+        if res is None:
+            self._notice = "Non sono riuscito a ricalcolare le uscite salvate: i dettagli sono in crash.log."
+        elif res.sessions or res.failed:
+            laps = ("nessun giro tolto" if not res.removed else "tolto 1 giro che non conta più" if res.removed == 1
+                    else f"tolti {res.removed} giri che non contano più")
+            self._notice = (f"Uscite ricalcolate: {res.sessions}, {laps}."
+                            + (f" Non riuscite: {len(res.failed)}, dettagli in crash.log." if res.failed else "")
+                            + ("" if res.finished else " Continuo al prossimo avvio.")
+                            + f" L'archivio di prima è in {res.backup.name}.")
+        if self.run is None and not self._quit_when_done:
+            self.load_latest()
+            self._refresh_page()
+        if self._notice and not self.busy:
+            self.status.setText(self._notice)
+
     def load_latest(self) -> None:
         ids = self.sessions.refresh()
         if ids:
@@ -334,7 +365,9 @@ class MainWindow(QMainWindow):
             if ids and sid == ids[0]:
                 self.home_result = res
                 self.home.show_session(ka, coachings[ka.key.as_id()])
-        self.status.setText(f"Sessione #{sid} analizzata. In «Ingegnere» trovi su cosa lavorare.")
+        if after_live or show:
+            self._notice = ""
+        self.status.setText(self._notice or f"Sessione #{sid} analizzata. In «Ingegnere» trovi su cosa lavorare.")
         self._buttons()
         if show and self.run is None:                        # never steal the page from a running coach
             self.go(ENGINEER if after_live and self._stopped_alone else ANALYSIS)
@@ -487,7 +520,7 @@ class MainWindow(QMainWindow):
         self._lost = lost or []
         self.home.show_lost(self._lost)
         if self.run is None:
-            self.status.setText("Pronto.")
+            self.status.setText(self._notice or "Pronto.")
 
     def ignore_lost(self) -> None:
         from coach_lmu import recovery

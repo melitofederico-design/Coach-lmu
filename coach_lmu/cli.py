@@ -269,6 +269,8 @@ def _analyze_session(ref: str):
             co = coach(ka, config, db.previous_advice(key_id, sid))
             db.save_advice(sid, key_id, co.history())
             coachings[key_id] = co
+        db.keep_only(sid, {(ka.key.as_id(), lap.trace.meta["game_session"], lap.trace.meta["lap_number"])
+                           for ka in analysis.keys for lap in (*ka.valid_laps, *ka.warm_up_laps)})
         from coach_lmu.setup_history import note_setup
         for ka in analysis.keys:
             note_setup(db, sid, ka.key, path, config["setup"])

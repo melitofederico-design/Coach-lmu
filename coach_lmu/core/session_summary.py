@@ -19,7 +19,7 @@ class LapRecord:
     lap_time: float
     sector1: float
     sector2: float           # cumulative S1+S2, as the game reports it
-    invalidated: bool        # telemetry flag seen during the lap
+    invalidated: bool        # cancelled by the game (see RawLap.counted)
 
     @property
     def sector3(self) -> float:
@@ -53,7 +53,8 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
     number = SessionNumbers()
     session_no = 0
     last_total: int | None = None
-    lap_invalid = False
+    lap_invalid = pits = False
+    flag = 2
     duration = 0.0
     seg_start: float | None = None
     seg_last = 0.0
@@ -85,14 +86,16 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
             sco_t.append(ev.current_et)
             if last_total is not None and ev.total_laps < last_total:
                 session_no = number.restart()
-                lap_invalid = False
+                lap_invalid = pits = False
             if last_total is not None and ev.total_laps > last_total:
+                cancelled = ev.last_lap_time <= 0 and flag != 2 and not pits
                 out.laps.append(
                     LapRecord(session_no, ev.total_laps, ev.last_lap_time,
-                              ev.last_sector1, ev.last_sector2, lap_invalid)
+                              ev.last_sector1, ev.last_sector2, lap_invalid or cancelled)
                 )
-                lap_invalid = False
-            last_total = ev.total_laps
+                lap_invalid = pits = False
+            pits = pits or ev.in_pits
+            last_total, flag = ev.total_laps, ev.count_lap_flag
     if seg_start is not None:
         duration += seg_last - seg_start
     out.duration_s = duration

@@ -16,4 +16,4 @@
 I beep misurati sono meno perché i giri cancellati non fanno più parte del confronto.
 
 ## Conseguenze
-Le versioni fino alla 0.20.0 non leggono oltre il primo record 9 di una registrazione nuova. I giri già in archivio non vengono corretti da soli.
+Le versioni fino alla 0.20.0 non leggono oltre il primo record 9 di una registrazione nuova. I giri già in archivio li ricalcola l'ADR-0029.
