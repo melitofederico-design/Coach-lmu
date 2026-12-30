@@ -42,3 +42,6 @@ Il 29 e 30/12/2026 due uscite su asciutto risultano «Wet», ma il 30 usura, tem
 
 ## Q19 — Quanto costa stare fermi, oltre al rifornimento (aperta)
 Manca una sosta completa registrata: ingresso dalla pista, rifornimento, ripartenza. Senza, l'app conosce solo il tempo per attraversare la corsia. Da verificare anche se il cambio gomme si somma al rifornimento o avviene insieme. `mPitState` = 4 durante il servizio è osservato, non documentato.
+
+## Q20 — Il muretto in una gara vera (aperta)
+Mai provato con LMU. Da verificare con `muretto.log`: se `mNumPitstops` conta anche i passaggi senza fermarsi e le penalità, se `mGamePhase` 6 compare con la safety car, che cosa pubblica LMU sul PC del pilota mentre guida un compagno, e se l'energia che LMU chiede di caricare corrisponde al valore consigliato.

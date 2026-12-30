@@ -41,6 +41,7 @@ class LiveController(QObject):
         self.beeps = 0
         self.spoken: list[str] = []
         self._ended = False
+        self._wall = None
         self._ref_text = self._progress = self._alert = ""
         if panel is not None:
             panel.lock_changed.connect(overlay.set_locked)
@@ -83,6 +84,12 @@ class LiveController(QObject):
             self.overlay.set_reference(u.live_ref)
         if u.race is not None and self.overlay is not None:
             self.overlay.set_race(u.race)
+        if u.race is not None and u.wall != self._wall:
+            self._wall = u.wall
+            if self.overlay is not None:
+                self.overlay.set_wall(u.wall)
+            if self.panel is not None:
+                self.panel.set_wall(u.wall if self.settings.pit_wall else None)
         if u.status is not None:
             text = STATE_TEXT.get(u.status.state, u.status.state.value)
             if u.status.message:
@@ -127,6 +134,9 @@ class LiveController(QObject):
         self.session.worker.coach.audio_only = s.audio_only
         self.session.worker.coach.cues = s.voice_cues
         self.session.worker.race_coach.mode = s.traffic
+        self.session.worker.wall_voice = s.pit_wall
+        if self.panel is not None:
+            self.panel.set_wall(self._wall if s.pit_wall else None)
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
         self.save_settings()
 

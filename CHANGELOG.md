@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.24.0
+- Muretto in gara: a ogni giro l'app rifà il piano con consumo, passo e tempo reali. Ti dice a voce, in rettilineo, quando fermarti e cosa fare alla sosta: solo benzina o anche gomme.
+- Se un piccolo risparmio toglie una sosta, ti chiede di fare lico e ti dà l'obiettivo a giro. Quando non serve più, te lo dice.
+- Con la safety car ti dice se conviene fermarti.
+- Nuovo riquadro «Muretto» nell'HUD, e il piano aggiornato nella finestra dell'app. Si spegne in «Impostazioni».
+
 ## 0.23.0
 - «Strategia» distingue le soste di sola benzina da quelle con il cambio gomme: scegli ogni quante soste e quanti secondi in più. Con una sosta di ogni tipo registrata, li misura da sola.
 - Nomi più chiari per i tempi di sosta.

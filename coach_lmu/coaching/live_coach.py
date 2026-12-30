@@ -87,6 +87,7 @@ class LiveCoach:
         self.advice: dict[int, LiveAdvice] = {}
         self.windows: list[tuple[float, float]] = []
         self.pending: list[Say] = []
+        self.wall: list[str] = []                         # from the pit wall: first of all, and only for this lap
         self.busy_until = -1e9
         self.last_spoken_lap: dict[int, int] = {}
 
@@ -123,6 +124,9 @@ class LiveCoach:
                     self.pending.append(Say(M.flash_speech(e.name, e.brake_diff_m, e.vmin_diff_kmh),
                                             "outcome", e.corner))
         self.pending = self.pending[-3:]                  # never a backlog of stale messages
+        wall = self._wall(state)
+        if wall is not None:
+            return [wall]
         if self.ref is None or state.game_t < self.busy_until:
             return []
         v = state.speed_kmh / 3.6
@@ -154,6 +158,20 @@ class LiveCoach:
                 return [say]
         cue = self._cue(state, corners[i] if i is not None else None, i, v)
         return [cue] if cue is not None else []
+
+    def _wall(self, state: HudState) -> Say | None:
+        """A stop must be known also without a reference: then at full throttle, which is not a corner."""
+        if not self.wall or state.game_t < self.busy_until or state.brake > 0.05:
+            return None
+        text, v = self.wall[0], state.speed_kmh / 3.6
+        if self.ref is None or not self.windows:
+            if state.throttle < 0.95 or state.speed_kmh < self.hud["wall_min_speed_kmh"]:
+                return None
+        elif not can_deliver(state.d, self._metres(text, v), self.windows, self.ref.length):
+            return None
+        self.wall.pop(0)
+        self.busy_until = state.game_t + len(text) / self.hud["voice_chars_per_s"]
+        return Say(text, "wall", 0)
 
     def _cue(self, state: HudState, c, i: int | None, v: float) -> Say | None:
         if not self.cues or c is None or c.number not in self.advice or c.brake_point is None:

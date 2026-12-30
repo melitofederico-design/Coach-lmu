@@ -128,6 +128,7 @@ def test_native_source_reads_the_field():
     si.mSession, si.mGamePhase, si.mEndET, si.mMaxLaps, si.mNumVehicles = 10, 5, 3600.0, 2147483647, 3
     game.player_telem.mFuel, game.player_telem.mFuelCapacity, game.player_telem.mVirtualEnergy = 40.0, 100.0, 0.75
     me, other = rows[2], rows[0]
+    me.mNumPitstops = 2
     other.mVehicleClass, other.mPlace, other.mLocalVel.z = b"Hyper", 1, -60.0
     src = LmuNativeSource(open_view=game.view, open_waiter=None, monotonic=lambda: 0.0, race=True)
     src.open()
@@ -145,6 +146,7 @@ def test_native_source_reads_the_field():
         o = next(c for c in f.cars if c.car == AI_ID)
         assert (o.left_m, o.ahead_m) == (pytest.approx(3.0), pytest.approx(2.0)) and o.speed == 60.0
         assert next(c for c in f.cars if c.player).car == PLAYER_ID
+        assert next(c for c in f.cars if c.player).stops == 2
         assert f.time_left == 3000.0 - k and f.max_laps is None and f.fuel == 40.0 and f.energy == 0.75
 
 

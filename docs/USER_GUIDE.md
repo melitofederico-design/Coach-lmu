@@ -126,6 +126,18 @@ Accendi il riquadro **«Gara: carburante e distacchi»** in *Impostazioni → HU
 - **Davanti e dietro:** distacco da chi è vicino in classifica nella tua classe e quanto è più veloce o lento al giro, sugli ultimi 3 giri.
 - **Voce:** ti avvisa a 3 giri e a 1 giro di autonomia, solo se non arrivi alla fine e solo in rettilineo.
 
+### Muretto
+In gara l'app rifà il piano a ogni giro, con il consumo e il passo che stai tenendo davvero. Funziona da solo: prima della gara controlla in **Strategia** i tempi di sosta, il cambio gomme e i piloti, perché quelli li prende da lì.
+
+- **Quando fermarti:** «Box tra 2 giri. Benzina e gomme.» e di nuovo nel giro della sosta.
+- **Se il piano cambia:** «Consumi più del previsto. Sosta al giro 40, non 41.» Lo dice solo se resta vero per 3 giri.
+- **Lico:** «Fai lico. Obiettivo 2,36 per cento a giro. Togli una sosta.» e poi «Basta lico. Puoi spingere.»
+- **Safety car:** ti dice se sei nella finestra in cui fermarti non aggiunge soste. Se la corsia box è aperta devi controllarlo tu.
+
+Il riquadro **Muretto** nell'HUD mostra il giro della sosta, cosa fare e il consumo da tenere. Nei primi giri usa i consumi del piano. I dettagli sono nella finestra dell'app. Si spegne in *Impostazioni → Voce → Muretto in gara*.
+
+Benzina e gomme le imposti sempre tu nel gioco. Il muretto non consiglia quali gomme montare con la pioggia. Quando guida un compagno, serve il coach acceso sul suo PC con lo stesso piano.
+
 ### Traffico
 In *Impostazioni → Traffico*:
 - **Classi più veloci in arrivo:** per esempio «Hypercar dietro, 3 secondi». Mai mentre freni.

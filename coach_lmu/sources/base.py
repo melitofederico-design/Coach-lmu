@@ -133,6 +133,7 @@ class RaceCar:
     laps_behind_leader: int
     ahead_m: float               # position in the player's own frame
     left_m: float
+    stops: int = 0               # as the game counts them
 
 
 @dataclass(slots=True)

@@ -64,6 +64,14 @@ def append_crash_log(text: str) -> Path | None:
         return None
 
 
+def append_wall_log(text: str) -> None:
+    """What the pit wall worked out at every lap: numbers, and the names typed in the plan. Never leaves the PC."""
+    import time
+    ensure_dirs()
+    with (data_dir() / "muretto.log").open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}\n")
+
+
 def append_rival_log(text: str) -> None:
     """One line per session on the other cars' data (counts and rates only: no names, no ids)."""
     import time

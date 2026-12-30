@@ -894,6 +894,8 @@ class SettingsPage(QWidget):
         self.traffic = ChipChoice([("off", "No"), ("classes", "Classi più veloci in arrivo"),
                                    ("all", "Anche auto affiancate (sperimentale)")], settings.traffic, self._traffic)
         self._row(g, "Traffico", self.traffic)
+        self.pit_wall = ChipChoice([("on", "Voce e riquadro nell'HUD"), ("off", "No")], "on", self._pit_wall)
+        self._row(g, "Muretto in gara", self.pit_wall)
         self.voice_combo = QComboBox()
         self.voice_test = QPushButton("▶  Prova la voce")
         self.voice_test.clicked.connect(self.voice_test_requested.emit)
@@ -921,7 +923,7 @@ class SettingsPage(QWidget):
         bl = QGridLayout(box)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(8)
-        for i, (key, cls) in enumerate(ELEMENTS.items()):
+        for i, (key, cls) in enumerate((k, c) for k, c in ELEMENTS.items() if k != "wall"):     # it has its own choice
             b = chip(cls.label, key in settings.elements)
             b.toggled.connect(self._changed)
             self.element_chips[key] = b
@@ -1036,6 +1038,7 @@ class SettingsPage(QWidget):
         """Show the settings (they also change from the home page and while driving)."""
         s = self.settings
         self.traffic.set_value(s.traffic)
+        self.pit_wall.set_value("on" if s.pit_wall else "off")
         self.voice_mode.set_value("off" if not s.voice else ("cues" if s.voice_cues else "straights"))
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
                  (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
@@ -1052,6 +1055,10 @@ class SettingsPage(QWidget):
 
     def _traffic(self, key: str) -> None:
         self.settings.traffic = key
+        self.changed.emit()
+
+    def _pit_wall(self, key: str) -> None:
+        self.settings.pit_wall = key == "on"
         self.changed.emit()
 
     def _voice(self, key: str) -> None:

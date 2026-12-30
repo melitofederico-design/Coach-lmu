@@ -111,6 +111,38 @@ def test_home_callouts_cover_neither_the_road_nor_each_other(themed):
     assert seen == [n] and w.pages.currentIndex() == 1 and w.analysis.selected == n
 
 
+def test_pit_wall_on_the_hud_and_in_the_window(themed):
+    from coach_lmu.coaching import pitwall_it as T
+    from coach_lmu.core.pitwall import Call, Lico
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    from coach_lmu.ui.live_panel import LivePanel
+    push = Call(36, 292, 7, 41, (39, 41), 0.98, True, "B", 2.38, True)
+    save = Call(141, 292, 7, 141, (139, 141), 0.98, True, "B", 2.41, True, Lico(0.015, 2.36, True, 6))
+    end = Call(290, 38, 0, None, None, 0, False, None, 2.38, True)
+    o = Overlay(OverlaySettings())
+    e = o.elements["wall"]
+    for i, c in enumerate((push, save, end)):
+        o.set_wall(c)
+        for text, px, room in ((T.stop_line(c), 21, 328), (T.detail(c), 18, 328), (T.pace_line(c), 20, 328)):
+            assert QFontMetrics(theme.px_font(px)).horizontalAdvance(text) <= room, text
+        _keep(e, f"hud-wall-{i}")
+        assert not e.grab().isNull()
+    off = Overlay(OverlaySettings(pit_wall=False))
+    off.setVisible(True)
+    off.set_wall(push)
+    assert not off.elements["wall"].isVisible()
+    o.setVisible(True)
+    assert e.isVisible()
+    o.set_wall(None)
+    assert not e.isVisible()                                 # the race is over
+    p = LivePanel(OverlaySettings())
+    p.set_wall(save)
+    assert not p.wall.isHidden() and "Lico" in p.wall.text()
+    p.set_wall(None)
+    assert p.wall.isHidden()
+    o.close(), off.close()
+
+
 def test_the_track_is_turned_but_never_mirrored():
     t = np.linspace(0, 2 * np.pi, 50, endpoint=False)
     area = lambda x, y: float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))

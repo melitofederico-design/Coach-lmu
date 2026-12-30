@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Signal
 from coach_lmu.live_pipeline import LiveSession
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
+from coach_lmu.strategy import saved
 from coach_lmu.ui.audio import QtAudio
 from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.live_app import LiveController
@@ -38,7 +39,8 @@ class LiveRun(QObject):
                                    paths.database_path(), audio_only=settings.audio_only,
                                    on_error=paths.append_crash_log,
                                    focus=settings.focus, cues=settings.voice_cues, traffic=settings.traffic,
-                                   follow=lambda: settings.reference != "self", rival_log=paths.append_rival_log)
+                                   follow=lambda: settings.reference != "self", rival_log=paths.append_rival_log,
+                                   plan=saved()[0], wall_log=paths.append_wall_log)
         self.overlay = Overlay(settings)
         self.own_panel = panel is None                   # the command line has no main window
         self.panel = panel or LivePanel(settings)

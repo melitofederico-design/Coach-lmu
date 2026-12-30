@@ -158,6 +158,7 @@ beep_volume = 0.8                # 0..1, first start only: then the app's own se
 voice_volume = 1.0               # 0..1, same
 voice_enabled = true
 voice_rate = 0.1                 # -1..1, Qt text-to-speech rate
+wall_min_speed_kmh = 120.0       # without a reference lap the pit wall speaks at full throttle above this
 voice_chars_per_s = 14.0         # to convert a message into metres of straight it needs
 cue_max_ahead_s = 4.0            # short spoken cue before a corner: not earlier than this before braking ...
 cue_gap_s = 0.4                  # ... and finished this long before the beep
@@ -191,6 +192,21 @@ min_laps = 2                     # no estimate before this many
 pace_laps = 3                    # a car's pace: median of its last N laps
 warn_laps = [3, 1]               # spoken when the fuel or the energy lasts this many laps
 low_margin_laps = 0.5            # "just enough" when less than this is left at the finish
+
+[pit_wall]
+pace_laps = 5                    # your pace: median of the last N laps under green and out of the pits
+average_laps = 10                # consumption: mean of the last N such laps ...
+min_laps = 2                     # ... and of the plan before this many
+fill_seen = 0.02                 # the load goes up by this much in the pits: that was a stop
+save_step = 0.0025               # lift and coast is looked for in steps of this share
+min_gain_s = 15.0                # to the finish; less is not worth the effort
+target_met = 0.005               # saving works when the consumption is within this share of the target ...
+target_lost = 0.015              # ... and no longer beyond this one
+finish_sure_laps = 0.2           # without another stop only if this much is left at the finish
+later_margin_laps = 0.3          # the stop moves a lap later only with this much to spare
+finish_margin_laps = 0.5         # more than needed at the last stop
+sure_laps = 3                    # a new stop lap or number of stops is spoken when it holds for N laps
+warn_laps = 2                    # first call this many laps before the stop, the second on the lap itself
 
 [setup]
 snapshot_within_min = 15         # the setup in use is noted only if the recording ended this recently

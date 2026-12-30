@@ -109,7 +109,7 @@ def race_from(si: L.ScoringInfoV01, t: L.TelemInfoV01, me: L.VehicleScoringInfoV
         lv = v.mLocalVel
         cars.append(RaceCar(v.mID, bool(v.mIsPlayer), L.cstr(v.mVehicleClass), v.mPlace, v.mTotalLaps, v.mLapDist,
                             (lv.x ** 2 + lv.y ** 2 + lv.z ** 2) ** 0.5, v.mLastLapTime, v.mBestLapTime,
-                            bool(v.mInPits), v.mTimeBehindLeader, v.mLapsBehindLeader, -local[2], local[0]))
+                            bool(v.mInPits), v.mTimeBehindLeader, v.mLapsBehindLeader, -local[2], local[0], v.mNumPitstops))
     return RaceFrame(si.mCurrentET, max(0.0, si.mEndET - si.mCurrentET) if si.mEndET >= 1 else None,
                      si.mMaxLaps if 0 < si.mMaxLaps < _NO_LAP_LIMIT else None, si.mSession, si.mGamePhase, si.mLapDist,
                      t.mFuel, t.mFuelCapacity, t.mVirtualEnergy, tuple(cars))

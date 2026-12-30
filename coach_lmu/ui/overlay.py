@@ -21,6 +21,8 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QPol
 from PySide6.QtWidgets import QWidget
 
 from coach_lmu.core.live import Flash, HudState, LiveReference
+from coach_lmu.coaching.pitwall_it import detail, pace_line, stop_line
+from coach_lmu.core.pitwall import Call
 from coach_lmu.core.race import Neighbour, RaceInfo, Stock
 from coach_lmu.ui.charts import fit_wide
 from coach_lmu.ui.theme import ACCENT, GAIN, KERB, LOSS, MUTED, ON_ACCENT, REF, ROAD, TEXT, WARN
@@ -50,6 +52,7 @@ class OverlaySettings:
     check_updates: bool = True       # ask GitHub for a new version when the app starts
     reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
     traffic: str = "classes"         # spoken traffic: "off", "classes" (faster ones behind), "all" (+ cars alongside)
+    pit_wall: bool = True            # in a race: when to stop and whether to save, spoken and on the HUD
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
@@ -179,6 +182,9 @@ class HudElement(QWidget):
         pass
 
     def set_race(self, info: RaceInfo) -> None:
+        pass
+
+    def set_wall(self, call: Call | None) -> None:
         pass
 
     def paintEvent(self, _event) -> None:
@@ -499,9 +505,38 @@ class RaceElement(HudElement):
             self.text(p, QRectF(16, y + 17, w - 32, 24), text, 19, color)
 
 
+class WallElement(HudElement):
+    """The pit wall: when to stop, what to do there, push or save. Only in a race, and there is nothing to see before."""
+
+    id, label, base, anchor = "wall", "Muretto", (360, 124), (0.0, 0.78)
+
+    def __init__(self, settings: OverlaySettings) -> None:
+        super().__init__(settings)
+        self.call: Call | None = None
+
+    def key(self, st):
+        return None                                          # changes only with set_wall
+
+    def set_wall(self, call: Call | None) -> None:
+        self.call = call
+        self.update()
+
+    def draw(self, p, w, h):
+        c = self.call
+        if c is None:
+            if not self.locked:
+                self.text(p, QRectF(16, 0, w - 32, h), "Muretto, solo in gara", 17, MUTED)
+            return
+        self.plate(p, w, h)
+        now = c.box is not None and c.box <= c.lap
+        self.text(p, QRectF(16, 8, w - 32, 36), stop_line(c), 21, WARN if now else TEXT)
+        self.text(p, QRectF(16, 46, w - 32, 28), detail(c), 18, TEXT, 400)
+        self.text(p, QRectF(16, 82, w - 32, 30), pace_line(c), 20, WARN if c.lico is not None else GAIN)
+
+
 ELEMENTS: dict[str, type[HudElement]] = {
     c.id: c for c in (DeltaElement, NextCornerElement, CountElement, MapElement, PedalsElement, InputsElement,
-                    RaceElement)}
+                    RaceElement, WallElement)}
 
 
 # --------------------------------------------------------------------------- the whole HUD
@@ -540,11 +575,18 @@ class Overlay(QObject):
         self.locked = locked
         for e in self.elements.values():
             e.set_locked(locked)
+        self._show_wall()
+
+    def _show_wall(self) -> None:
+        w = self.elements["wall"]                            # outside a race there is no empty box on the screen
+        w.setVisible(self._visible and self.settings.pit_wall and (w.call is not None or not self.locked))
 
     def setVisible(self, on: bool) -> None:
         self._visible = on
         for k, e in self.elements.items():
-            e.setVisible(on and k in self.settings.elements)
+            if k != "wall":
+                e.setVisible(on and k in self.settings.elements)
+        self._show_wall()
 
     def show(self) -> None:
         self.setVisible(True)
@@ -570,6 +612,10 @@ class Overlay(QObject):
     def set_race(self, info: RaceInfo) -> None:
         for e in self.elements.values():
             e.set_race(info)
+
+    def set_wall(self, call: Call | None) -> None:
+        self.elements["wall"].set_wall(call)
+        self._show_wall()
 
     def close(self) -> None:
         self._visible = False

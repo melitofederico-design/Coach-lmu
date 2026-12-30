@@ -37,6 +37,7 @@ class RaceInfo:
     energy: Stock | None         # None: the car does not use it
     ahead: Neighbour | None
     behind: Neighbour | None
+    end_s: float | None = None   # to the flag: when the leader crosses the line after the time is up
 
     @property
     def limit(self) -> Stock:
@@ -86,18 +87,24 @@ class RaceTracker:
     def _pace(self, c: RaceCar) -> float | None:
         return median(self._times[c.car]) or (c.best_lap if c.best_lap > 0 else None)
 
+    def _end(self, f: RaceFrame, pace: float | None) -> float | None:
+        """The race ends when the leader crosses the line after the time is up; everyone finishes that lap."""
+        if f.time_left is None:
+            return None
+        leader = min(f.cars, key=lambda c: c.place)
+        lp = self._pace(leader) or pace
+        if not lp or f.track_length <= 0:
+            return f.time_left
+        lead_line = (1.0 - min(1.0, max(0.0, leader.lap_dist / f.track_length))) * lp
+        return lead_line + (crossings_until(f.time_left, lead_line, lp) - 1) * lp
+
     def _to_go(self, f: RaceFrame, me: RaceCar) -> float | None:
         progress = min(1.0, max(0.0, me.lap_dist / f.track_length)) if f.track_length > 0 else 0.0
         by_laps = f.max_laps - me.laps - progress if f.max_laps is not None else None
         by_time = None
         pace = self._pace(me)
         if f.time_left is not None and pace:
-            leader = min(f.cars, key=lambda c: c.place)
-            lp = self._pace(leader) or pace
-            lead_line = (1.0 - min(1.0, max(0.0, leader.lap_dist / f.track_length))) * lp
-            # the race ends when the leader crosses the line after the time is up; everyone finishes that lap
-            end = lead_line + (crossings_until(f.time_left, lead_line, lp) - 1) * lp
-            by_time = crossings_until(end, (1.0 - progress) * pace, pace) - progress
+            by_time = crossings_until(self._end(f, pace), (1.0 - progress) * pace, pace) - progress
         known = [max(0.0, v) for v in (by_laps, by_time) if v is not None]
         return min(known) if known else None
 
@@ -144,4 +151,5 @@ class RaceTracker:
         return RaceInfo(race, 0 if i is None else i + 1, len(rank), to_go, self._stock(f.fuel, 0, to_go),
                         self._stock(f.energy * 100.0, 1, to_go) if f.energy > 0 else None,
                         self._neighbour(me, rank[i - 1]) if race and i else None,
-                        self._neighbour(me, rank[i + 1]) if race and i is not None and i + 1 < len(rank) else None)
+                        self._neighbour(me, rank[i + 1]) if race and i is not None and i + 1 < len(rank) else None,
+                        self._end(f, self._pace(me)) if race else None)

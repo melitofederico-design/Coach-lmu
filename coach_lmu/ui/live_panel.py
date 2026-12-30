@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
+from coach_lmu.coaching import pitwall_it
 from coach_lmu.ui.overlay import FULLSCREEN_NOTE, OverlaySettings
 from coach_lmu.ui.widgets import card, chip, label
 
@@ -28,9 +29,11 @@ class LivePanel(QWidget):
         self.status = label("In attesa di LMU…", "h1", wrap=True)
         self.reference = label("Riferimento: in attesa", "h2", wrap=True)
         self.progress = label("", "h2", wrap=True)
+        self.wall = label("", wrap=True)
+        self.wall.hide()
         self.voice_label = label("", "muted", wrap=True)
         self.latency = label("", "muted")
-        for w in (self.status, self.progress, self.reference, self.voice_label, self.latency):
+        for w in (self.status, self.progress, self.wall, self.reference, self.voice_label, self.latency):
             lay.addWidget(w)
         row = QHBoxLayout()
         stop = QPushButton("■  Termina sessione e analizza")
@@ -55,10 +58,16 @@ class LivePanel(QWidget):
         self.status.setText("In attesa di LMU…")
         self.reference.setText("Riferimento: in attesa")
         self.progress.setText("")
+        self.set_wall(None)
         self.voice_label.setText(f"Voce: {voice_status}" if self.settings.voice else "Voce spenta")
         self.latency.setText("")
         self.unlock.setChecked(False)
         self.sync()
+
+    def set_wall(self, call) -> None:
+        text = pitwall_it.panel(call)
+        self.wall.setText(text)
+        self.wall.setVisible(bool(text))
 
     def sync(self) -> None:
         self.audio_only.blockSignals(True)

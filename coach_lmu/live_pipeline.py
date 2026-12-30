@@ -26,11 +26,14 @@ from pathlib import Path
 from typing import Callable
 
 from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
+from coach_lmu.coaching.pitwall_it import WallCoach
 from coach_lmu.coaching.race_coach import RaceCoach
 from coach_lmu.coaching.radio import Radio, TrialStatus
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
+from coach_lmu.core.pitwall import Call, PitWall
 from coach_lmu.core.race import RaceInfo, RaceTracker
 from coach_lmu.core.rivals import RivalLaps
+from coach_lmu.core.strategy import Race
 from coach_lmu.sources.base import (CarState, Event, RaceFrame, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
 
@@ -49,6 +52,7 @@ class LiveUpdate:
     live_ref: LiveReference | None = None   # the new reference itself (HUD map), with ``reference``
     processed_ns: int = 0               # time.perf_counter_ns() when the update was ready
     race: RaceInfo | None = None
+    wall: Call | None = None            # what the pit wall says now; it comes with every ``race``
     progress: str | None = None         # what the engineer still needs, when it changes
     alert: str = ""                     # something stopped working: shown until the end of the run
 
@@ -178,17 +182,20 @@ class LiveWorker(threading.Thread):
     def __init__(self, events: queue.Queue, tracker: LiveTracker, coach: LiveCoach,
                  on_update: Callable[[LiveUpdate], None], analysis: AnalysisWorker | None = None,
                  first_analysis_after_s: float = 2.0, race: RaceTracker | None = None,
-                 race_coach: RaceCoach | None = None, on_error: Callable[[str], None] | None = None) -> None:
+                 race_coach: RaceCoach | None = None, wall: PitWall | None = None, wall_coach: WallCoach | None = None,
+                 wall_log: Callable[[str], None] | None = None, on_error: Callable[[str], None] | None = None) -> None:
         super().__init__(name="live", daemon=True)
         self.on_error = on_error
         self.events, self.tracker, self.coach = events, tracker, coach
         self.on_update, self.analysis = on_update, analysis
         self.first_analysis_after_s = first_analysis_after_s
         self.race, self.race_coach = race, race_coach
+        self.wall, self.wall_coach, self.wall_log = wall, wall_coach, wall_log
         self._state: HudState | None = None
         self._pending_ref: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
         self.history: list[Event] = []               # since the last analysis
+        self.wall_voice = True
         self.samples = 0
         self.latencies_ns: deque[int] = deque(maxlen=100_000)
         self.error: BaseException | None = None
@@ -285,10 +292,15 @@ class LiveWorker(threading.Thread):
         info = self.race.update(f) if self.race is not None else None
         if self.coach.radio is not None:
             self.coach.radio.on_race(f)
+        call = None
+        if self.wall is not None:
+            if self.wall.update(f, info):
+                self._wall_call(self.wall.call)
+            call = self.wall.call
         says = []
         if self.race_coach is not None and self._state is not None:
             st = self._state
-            if info is not None:
+            if info is not None and call is None:                            # the pit wall knows better when to stop
                 text = self.race_coach.fuel_warning(info)
                 if text:
                     self.coach.pending.append(Say(text, "race", 0))          # waits for a straight
@@ -296,8 +308,17 @@ class LiveWorker(threading.Thread):
             if text:
                 self.coach.busy_until = st.game_t + len(text) / self.coach.hud["voice_chars_per_s"]
                 says.append(Say(text, "traffic", 0))
-        self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), race=info,
+        self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), race=info, wall=call,
                                   processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
+
+    def _wall_call(self, call: Call | None) -> None:
+        says = self.wall_coach.on_call(call, self.wall.stops) if self.wall_coach is not None else []
+        self.coach.wall = says if self.wall_voice else []                # what was not said last lap is old
+        if self.wall_log is not None and call is not None:
+            try:
+                self.wall_log(f"{call} {says}")
+            except OSError:
+                pass
 
     def _sample(self, s: TelemetrySample, ref_text: str | None) -> None:
         self.history.append(s)
@@ -476,7 +497,8 @@ class LiveSession:
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
                  analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None,
                  focus: str = "auto", cues: bool = False, traffic: str = "classes", follow: Callable[[], bool] = lambda: False,
-                 rival_log: Callable[[str], None] | None = None) -> None:
+                 rival_log: Callable[[str], None] | None = None, plan: Race | None = None,
+                 wall_log: Callable[[str], None] | None = None) -> None:
         from coach_lmu import __version__
         from coach_lmu.sources.runner import AcquisitionThread
         from coach_lmu.storage.recorder import RecorderThread
@@ -506,7 +528,9 @@ class LiveSession:
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"],
                                  race=RaceTracker(cfg["race"]),
-                                 race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic), on_error=on_error)
+                                 race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic),
+                                 wall=PitWall(plan or Race(), cfg["pit_wall"]), wall_coach=WallCoach(cfg["pit_wall"]),
+                                 wall_log=wall_log, on_error=on_error)
         self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis
