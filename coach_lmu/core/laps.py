@@ -102,6 +102,10 @@ def counted(laps: list[LapTrace]) -> list[LapTrace]:
     return [t for t in laps if not t.meta.get("warm")]
 
 
+# a session restarted in the game counts its laps from zero again under the same number: keep the two apart
+RESTART = 100
+
+
 # --------------------------------------------------------------------------- split
 
 
@@ -188,7 +192,10 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
             if info is None:
                 continue
             if cur is not None and ev.lap_number != cur.lap_number:
+                back = ev.lap_number < cur.lap_number
                 close(ev.lap_number == cur.lap_number + 1)
+                if back:
+                    game_session += RESTART
             if cur is None:
                 cur = _LapAccumulator(info, game_session, ev.lap_number, len(laps))
                 cur.fuel, cur.track = fuel, track

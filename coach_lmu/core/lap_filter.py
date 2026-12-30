@@ -85,17 +85,18 @@ def classify(lap: RawLap, cfg: dict, rate_hz: float) -> LapStatus:
     return st
 
 
-def mark_warm_up(laps: list[tuple[int, LapStatus]], n: int) -> None:
+def mark_warm_up(laps: list[tuple[int, LapStatus]], n: int, first_lap: int = 0) -> None:
     """Add WARM_UP to the first ``n`` laps after leaving the pits, or after the start of a session or recording.
 
-    ``laps``: (game session, status) of every lap, in order.
+    ``laps``: (game session, status) of every lap, in order. ``first_lap``: the game's number of the first one: a
+    recording started on track after more than ``n`` laps goes on with a stint already warm.
     """
     session, driven = None, 0
     for i, (game_session, st) in enumerate(laps):
         if game_session != session:
             session, driven = game_session, 0
         if OUT_LAP in st.reasons or (i == 0 and INCOMPLETE in st.reasons):
-            driven = 0
+            driven = n if i == 0 and OUT_LAP not in st.reasons and first_lap > n else 0
             continue
         driven += 1
         if driven <= n:

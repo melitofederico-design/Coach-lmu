@@ -101,6 +101,7 @@ throttle_min_diff = 0.05         # less throttle than this at the end of the str
 mistake_s = 0.5                  # a lap this much slower than the usual loss in a corner is a mistake, left out
 
 [engineer]
+join_hours = 3.0                 # recordings this close, with the same setup, are read as one outing
 min_laps = 5                     # valid laps before any advice, and after a change
 min_clean_laps = 4               # laps without a big mistake, per corner
 min_loss_s = 0.05                # typical seconds per lap: less is not worth a run

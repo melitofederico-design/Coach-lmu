@@ -24,6 +24,9 @@ L'app misurava già cause, sterzo in più, condizioni e benzina, ma in pagine se
 
 Escluse dall'ingegnere: precarico (fonti in contrasto), convergenza posteriore, ammortizzatori, ala (nessuna fonte trovata). Vedi Q16.
 
+## Aggiornamento (0.17.1)
+Le registrazioni consecutive (`[engineer] join_hours`, stesso assetto, nessuna prova iniziata in mezzo) sono lette come un'unica uscita: 3 + 5 giri nella stessa mattina restavano altrimenti sotto il minimo.
+
 ## Conseguenze
 - Le soglie (`[engineer]`) sono convenzioni nostre.
 - Quanto della perdita dopo «nasce qui» è una stima (ADR-0021): nella pagina è dichiarato.

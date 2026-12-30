@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from coach_lmu.coaching import engineer_it as T
 from coach_lmu.coaching import setup_advice as A
@@ -49,7 +50,27 @@ def _reference(sessions, rivals, cfg):
     return (other, True) if other is not None else (best, False)
 
 
-def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg) -> Outcome:
+def _outing(sessions, sid: int, setups: dict[int, CarSetup], trials: list[dict], cfg) -> list:
+    """The laps of session ``sid`` and of the ones just before it: stopping the coach does not end the outing.
+
+    A trial started in between, or another setup, does.
+    """
+    i = next((i for i, s in enumerate(sessions) if s[0] == sid), None)
+    if i is None:
+        return []
+    start = max((r["session_id"] for r in trials if r["session_id"] < sid), default=0)
+    laps, mine = list(sessions[i][2]), setups.get(sid)
+    for (s, when, ls), (_, after, _) in zip(reversed(sessions[:i]), reversed(sessions[1:i + 1])):
+        gap = datetime.fromisoformat(after) - datetime.fromisoformat(when)
+        other = setups.get(s)
+        if s <= start or gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or \
+                (mine and other and differences(other, mine)):
+            break
+        laps, mine = ls + laps, mine or other
+    return laps
+
+
+def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg, before) -> Outcome:
     """The setup file must show that change, and only that."""
     later = [(sid, ls) for sid, _, ls in sessions if sid > row["session_id"]]
     base = setups.get(row["session_id"])
@@ -63,7 +84,6 @@ def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg)
         return Outcome("not_done", laps=len(after))
     if len(diffs) > 1:
         return Outcome("mixed", laps=len(after))
-    before = next(ls for s, _, ls in sessions if s == row["session_id"])
     if len(after) < cfg["engineer"]["min_laps"]:
         return Outcome("waiting", laps=len(after))
     v = verdict(before, after, cfg["setup"])
@@ -103,10 +123,10 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
     row = db.open_trial(key_id)
     if row is not None:
         after = [t for s, _, ls in sessions if s > row["session_id"] for t in ls]
+        before = _outing(sessions, row["session_id"], setups, db.trials(key_id), cfg)
         if row["kind"] == SETUP:
-            res = _judge_setup(row, sessions, setups, corners, cfg)
+            res = _judge_setup(row, sessions, setups, corners, cfg, before)
         else:
-            before = next((ls for s, _, ls in sessions if s == row["session_id"]), [])
             res = judge(row["kind"], row["metric"], row["direction"], row["step"], row["corner"], bool(row["chained"]), before, after, corners, cfg)
         if res.closed:
             db.close_trial(row["id"], sid, res.kind, T.outcome_text(row, res, cfg["setup"]), T.decision_text(row, res))
@@ -115,7 +135,7 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
             view.trial, view.outcome = row, res
     view.diary = db.trials(key_id)
     refuted = {(r["corner"], r["kind"]) for r in view.diary if r["status"] == "refuted" and r["kind"] != SETUP}
-    view.report = debrief(sessions[-1][2], ref, corners, cfg, refuted)
+    view.report = debrief(_outing(sessions, sid, setups, view.diary, cfg), ref, corners, cfg, refuted)
 
     view.measured = setup.measured
     view.finding = next((f for f in setup.seen if f.general and f.worse), None)

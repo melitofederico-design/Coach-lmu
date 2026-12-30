@@ -11,6 +11,8 @@ Con gomme e freni freddi si frena prima e si gira più piano. Nei dati dell'uten
 - Il tempo di quei giri resta salvato (colonna `lap_traces.warm`) e vale come record in «Progressi» e «Assetto del tuo giro migliore».
 - I giri salvati prima non si modificano: alla lettura si riconoscono i primi 4 della sessione dal numero. Quelli dopo una sosta si escludono riaprendo la sessione, che la rianalizza.
 
+- (0.17.1) Una registrazione iniziata in pista dopo più di 4 giri della sessione prosegue uno stint già caldo. Limite: se sei uscito dai box in quello stesso giro, prima di avviare il coach, l'app non può saperlo.
+
 ## Conseguenze
 - Su una combinazione nuova delta e beep arrivano dal sesto giro valido circa, non dal secondo.
 - Uno stint di 4 giri o meno non dà nessun dato per i punti di frenata.

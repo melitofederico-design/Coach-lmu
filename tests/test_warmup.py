@@ -149,3 +149,45 @@ def test_radio_is_silent_until_the_last_warm_up_lap():
     assert [r._warm(lap) for lap in (2, 3, 4, 5)] == [True, True, True, False]
     r.status = replace(r.status, lap=6, warm_left=0)
     assert not r._warm(7)
+
+
+def test_a_recording_started_on_track_goes_on_with_warm_tyres():
+    def run(first_lap, *first):
+        laps = [(1, LapStatus(list(r))) for r in (first, (), ())]
+        mark_warm_up(laps, 4, first_lap)
+        return [F.WARM_UP in st.reasons for _, st in laps]
+    assert run(18, F.INCOMPLETE) == [False, False, False]
+    assert run(18, F.OUT_LAP, F.INCOMPLETE) == [False, True, True]                # out of the pits: cold
+    assert run(3, F.INCOMPLETE) == [False, True, True]
+
+
+def test_a_session_restarted_in_the_game_is_saved(tmp_path, nine):
+    from coach_lmu.core.session_summary import summarize
+    from coach_lmu.sources.base import SessionInfo
+    events = nine[0].events
+    last = max(e.elapsed_time for e in events if isinstance(e, TelemetrySample)) + 10
+    again = [replace(e, elapsed_time=e.elapsed_time + last) if isinstance(e, TelemetrySample) else
+             replace(e, current_et=e.current_et + last) if hasattr(e, "current_et") else e
+             for e in events if not isinstance(e, SessionInfo)]
+    both = list(events) + again
+    db = Database(":memory:")
+    sid = db.add_session(tmp_path / "a", summarize(both))
+    ka = analyze(both, CFG).keys[0]
+    assert len(ka.valid_laps) == 2 * len(nine[1].valid_laps)
+    db.save_traces(sid, ka.key.as_id(), [lap.trace for lap in ka.valid_laps], [lap.trace for lap in ka.warm_up_laps])
+    assert len(db.traces_by_session(ka.key.as_id())[0][2]) == len(ka.valid_laps)  # neither run hides the other
+    db.close()
+
+
+def test_recordings_one_after_the_other_are_one_outing(tmp_path, nine):
+    db = Database(":memory:")
+    ka = nine[1]
+    ids = [_save(db, tmp_path / n, ka) for n in "abc"]
+    for sid, when in zip(ids, ("2026-12-29 10:00:00", "2026-12-30 10:00:00", "2026-12-30 10:20:00")):
+        db.conn.execute("UPDATE sessions SET recorded_at=? WHERE id=?", (when, sid))
+    n = len(ka.valid_laps)
+    assert E.load(db, CFG).report.laps == 2 * n                                   # not the day before
+    db.add_trial(ka.key.as_id(), ids[1], corner=2, name="Curva 2", kind="early_brake", metric="brake_point", direction=1, step=5.0,
+                 current=600.0, chained=False, phase="", title="t", reason="r", action="a", prediction="p")
+    assert E.load(db, CFG).report.laps == n                                       # nor the laps before the trial
+    db.close()

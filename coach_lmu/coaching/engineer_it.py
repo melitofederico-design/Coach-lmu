@@ -119,7 +119,9 @@ def data_text(t: Topic) -> str:
 def verdict_text(d: Debrief) -> str:
     if not d.enough:
         return (f"Non ho abbastanza giri per darti un consiglio. Con pista simile hai {_laps(d.laps)} "
-                f"{'valido' if d.laps == 1 else 'validi'}: ne servono almeno {RUN}.")
+                f"{'valido' if d.laps == 1 else 'validi'}: ne servono almeno {RUN}. "
+                f"Fanne {'ancora uno' if RUN - d.laps == 1 else f'altri {RUN - d.laps}'}, oltre a uscita e riscaldamento. "
+                "Finché non scegli una prova, in pista la radio tace.")
     if not d.topics:
         if d.unclear:
             return "Perdi ancora qualcosa, ma i dati non mi dicono perché. Non ti faccio cambiare niente."

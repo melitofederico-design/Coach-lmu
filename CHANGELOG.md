@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.17.1
+- Corretto: se riavviavi la sessione nel gioco con il coach acceso, a fine guida la sessione non veniva salvata.
+- Ingegnere: le registrazioni fatte una dopo l'altra (entro 3 ore, stesso assetto) contano come un'unica uscita, quindi fermare il coach non azzera più i giri.
+- Se riavvii il coach mentre sei in pista da più di 4 giri, il riscaldamento non ricomincia.
+- Se i giri non bastano, l'ingegnere ti dice quanti ne mancano.
+
 ## 0.17.0
 - I 4 giri dopo ogni uscita dai box sono riscaldamento: non contano più per i punti di frenata, il beep, i consigli, l'ingegnere e i confronti di assetto. Uscita, rientro e giri tagliati erano già esclusi.
 - Vale anche per i giri già salvati, che non vengono modificati. Un tempo record fatto nel riscaldamento resta visibile in «Progressi» e in «Assetto».

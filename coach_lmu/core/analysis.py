@@ -189,7 +189,8 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
             res.trace.meta["fuel"] = raw.fuel
             res.trace.meta["track"] = raw.track_meta()
         results.append(res)
-    lap_filter.mark_warm_up([(r.raw.game_session, r.status) for r in results], cfg["lap_filter"]["warmup_laps"])
+    lap_filter.mark_warm_up([(r.raw.game_session, r.status) for r in results], cfg["lap_filter"]["warmup_laps"],
+                            results[0].raw.lap_number if results else 0)
 
     keys: list[RefKey] = []
     for r in results:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from coach_lmu.core.laps import RESTART
 from coach_lmu.sources.base import Event, ScoringSample, SessionInfo, SourceStatus, TelemetrySample
 
 
@@ -74,6 +75,9 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
         elif isinstance(ev, ScoringSample):
             out.scoring_count += 1
             sco_t.append(ev.current_et)
+            if last_total is not None and ev.total_laps < last_total:
+                session_no += RESTART
+                lap_invalid = False
             if last_total is not None and ev.total_laps > last_total:
                 out.laps.append(
                     LapRecord(session_no, ev.total_laps, ev.last_lap_time,
