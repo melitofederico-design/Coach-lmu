@@ -332,7 +332,7 @@ def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, referen
     overlay.close()
 
 
-def test_analysis_worker_keeps_only_the_newest_snapshot():
+def test_analysis_worker_joins_what_piled_up():
     seen, gate = [], threading.Event()
 
     def slow(ev):
@@ -350,7 +350,7 @@ def test_analysis_worker_keeps_only_the_newest_snapshot():
     time.sleep(0.2)
     w.stop()
     w.join(2)
-    assert seen == [1, 4]
+    assert seen == [1, 9]                                    # nothing driven meanwhile is lost
 
 
 def test_analysis_error_does_not_stop_the_live_session(tmp_path, other_session):

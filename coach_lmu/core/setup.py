@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from array import array
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -32,11 +33,11 @@ def tyres(events: Iterable[Event], cfg: dict) -> list[Tyre]:
         if isinstance(e, TelemetrySample):
             lap = e.lap_number
         elif isinstance(e, CarState) and lap is not None:
-            states.setdefault(lap, []).append(e.wheels)
+            states.setdefault(lap, array("f")).extend(e.wheels)      # 32 bits, as recorded
     laps = sorted(states)[1:-1]
     if not laps:
         return []
-    data = [np.array(states[n]).reshape(-1, 4, len(WHEEL_FIELDS)) for n in laps]
+    data = [np.array(states[n], dtype=float).reshape(-1, 4, len(WHEEL_FIELDS)) for n in laps]
     all_ = np.concatenate(data)
     col = WHEEL_FIELDS.index
 

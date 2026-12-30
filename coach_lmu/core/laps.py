@@ -171,77 +171,90 @@ class _LapAccumulator:
         )
 
 
-def split_laps(events: Iterable[Event]) -> list[RawLap]:
-    """Split a recorded event stream into laps (telemetry lap number changes).
+class LapSplitter:
+    """Builds the laps from the events, a piece at a time.
 
     A lap is ``closed`` when the next lap started in the same game session;
     the last lap of a session (or of the recording) is not. Lap and sector
-    times come from the scoring row that reports the completed lap.
+    times come from the scoring row that reports the completed lap: only the
+    last lap of ``laps`` can still change.
     """
-    laps: list[RawLap] = []
-    info: SessionInfo | None = None
-    number = SessionNumbers()
-    game_session = 0
-    cur: _LapAccumulator | None = None
-    last_total: int | None = None
-    pending_scoring: ScoringSample | None = None
-    fuel: float | None = None
-    track: TrackState | None = None
 
-    def close(closed: bool) -> None:
-        nonlocal cur
-        if cur is not None:
-            lap = cur.build(closed)
+    def __init__(self) -> None:
+        self.laps: list[RawLap] = []
+        self._info: SessionInfo | None = None
+        self._number = SessionNumbers()
+        self._session = 0
+        self._cur: _LapAccumulator | None = None
+        self._last_total: int | None = None
+        self._pending: ScoringSample | None = None
+        self._fuel: float | None = None
+        self._track: TrackState | None = None
+
+    def open_lap(self) -> RawLap | None:
+        """The lap under way, as it is now."""
+        return self._cur.build(False) if self._cur is not None else None
+
+    def close(self, closed: bool = False) -> None:
+        if self._cur is not None:
+            lap = self._cur.build(closed)
             if lap is not None:
-                laps.append(lap)
-        cur = None
+                self.laps.append(lap)
+        self._cur = None
 
-    for ev in events:
-        if isinstance(ev, SessionInfo):
-            close(False)
-            info = ev
-            game_session = number.start(ev.session)
-            last_total = None
-            fuel = track = None
-        elif isinstance(ev, FuelSample):
-            fuel = ev.fuel
-            if cur is not None and cur.fuel is None:
-                cur.fuel = fuel
-        elif isinstance(ev, TrackState):
-            track = ev
-            if cur is not None and cur.track is None:
-                cur.track = track
-        elif isinstance(ev, TelemetrySample):
-            if info is None:
-                continue
+    def feed(self, ev: Event) -> None:
+        cur = self._cur
+        if isinstance(ev, TelemetrySample):
+            if self._info is None:
+                return
             if cur is not None and ev.lap_number != cur.lap_number:
-                back = ev.lap_number < cur.lap_number
-                close(ev.lap_number == cur.lap_number + 1)
-                if back:
-                    game_session = number.restart()
-            if cur is None:
-                number.driven()
-                cur = _LapAccumulator(info, game_session, ev.lap_number, len(laps))
-                cur.fuel, cur.track = fuel, track
-                if pending_scoring is not None:
-                    _add_anchor(cur, pending_scoring)
-                    pending_scoring = None
-            cur.add(ev)
+                self.close(ev.lap_number == cur.lap_number + 1)
+                if ev.lap_number < cur.lap_number:
+                    self._session = self._number.restart()
+            if self._cur is None:
+                self._number.driven()
+                self._cur = _LapAccumulator(self._info, self._session, ev.lap_number, len(self.laps))
+                self._cur.fuel, self._cur.track = self._fuel, self._track
+                if self._pending is not None:
+                    _add_anchor(self._cur, self._pending)
+                    self._pending = None
+            self._cur.add(ev)
         elif isinstance(ev, ScoringSample):
-            if last_total is not None and ev.total_laps > last_total:
+            if self._last_total is not None and ev.total_laps > self._last_total:
                 # the lap that just ended is the last closed one
-                target = next((lap for lap in reversed(laps) if lap.game_session == game_session), None)
+                target = next((lap for lap in reversed(self.laps) if lap.game_session == self._session), None)
                 if target is not None and target.lap_time <= 0 and ev.last_lap_time > 0:
                     target.lap_time = ev.last_lap_time
                     target.sector1 = ev.last_sector1
                     target.sector2 = ev.last_sector2
-            last_total = ev.total_laps
+            self._last_total = ev.total_laps
             if cur is not None:
                 _add_anchor(cur, ev)
             else:
-                pending_scoring = ev
-    close(False)
-    return laps
+                self._pending = ev
+        elif isinstance(ev, SessionInfo):
+            self.close(False)
+            self._info = ev
+            self._session = self._number.start(ev.session)
+            self._last_total = None
+            self._fuel = self._track = None
+        elif isinstance(ev, FuelSample):
+            self._fuel = ev.fuel
+            if cur is not None and cur.fuel is None:
+                cur.fuel = ev.fuel
+        elif isinstance(ev, TrackState):
+            self._track = ev
+            if cur is not None and cur.track is None:
+                cur.track = ev
+
+
+def split_laps(events: Iterable[Event]) -> list[RawLap]:
+    """Split a recorded event stream into laps (telemetry lap number changes)."""
+    s = LapSplitter()
+    for ev in events:
+        s.feed(ev)
+    s.close(False)
+    return s.laps
 
 
 def _add_anchor(acc: _LapAccumulator, ev: ScoringSample) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -59,6 +59,21 @@ def _spin(lap: RawLap, cfg: dict) -> float | None:
 
 def classify(lap: RawLap, cfg: dict, rate_hz: float) -> LapStatus:
     """Apply the exclusion rules. ``cfg`` is the ``[lap_filter]`` section."""
+    return with_rate(examine(lap, cfg), lap.n, lap_time_of(lap), cfg, rate_hz)
+
+
+def with_rate(st: LapStatus, samples: int, seconds: float, cfg: dict, rate_hz: float) -> LapStatus:
+    """A new status with the rule on the missing samples too."""
+    expected = seconds * rate_hz
+    share = samples / expected if expected > 0 else 0.0
+    reasons = [r for r in st.reasons if r != SPIN]
+    if share < cfg["min_sample_fraction"]:
+        reasons.append(FEW_SAMPLES)
+    return replace(st, reasons=reasons + [r for r in st.reasons if r == SPIN], sample_fraction=share)
+
+
+def examine(lap: RawLap, cfg: dict) -> LapStatus:
+    """The rules that look at this lap only."""
     st = LapStatus()
     if lap.invalidated:
         st.reasons.append(INVALID)
@@ -75,10 +90,6 @@ def classify(lap: RawLap, cfg: dict, rate_hz: float) -> LapStatus:
     elif lap.distance is not None and lap.track_length > 0:
         if lap.distance[0] > 0.02 * lap.track_length or lap.distance[-1] < 0.98 * lap.track_length:
             st.reasons.append(INCOMPLETE)
-    expected = lap_time_of(lap) * rate_hz
-    st.sample_fraction = lap.n / expected if expected > 0 else 0.0
-    if st.sample_fraction < cfg["min_sample_fraction"]:
-        st.reasons.append(FEW_SAMPLES)
     st.spin_at_t = _spin(lap, cfg)
     if st.spin_at_t is not None:
         st.reasons.append(SPIN)
@@ -104,6 +115,11 @@ def mark_warm_up(laps: list[tuple[int, LapStatus]], n: int, first_lap: int = 0) 
 
 
 def telemetry_rate(laps: list[RawLap]) -> float:
-    gaps = np.concatenate([np.diff(lap.t) for lap in laps if lap.n > 1] or [np.array([])])
+    return rate_of([np.diff(lap.t) for lap in laps if lap.n > 1])
+
+
+def rate_of(gaps: list[np.ndarray]) -> float:
+    """From the times between one sample and the next, lap by lap."""
+    gaps = np.concatenate(gaps or [np.array([])])
     gaps = gaps[gaps > 0]
     return float(1.0 / np.median(gaps)) if len(gaps) else 0.0

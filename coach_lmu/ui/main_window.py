@@ -793,9 +793,10 @@ def _main_key(keys):
 def _has_laps(path: Path) -> bool:
     """A live run worth analyzing: the game was on track and at least one lap was completed."""
     from coach_lmu.core.session_summary import summarize
-    from coach_lmu.storage.recording import RecordingError, read_all
+    from coach_lmu.storage.recording import RecordingError, RecordingReader
     try:
-        summary = summarize(read_all(path)[1])
+        with RecordingReader(path) as events:
+            summary = summarize(events)
         return bool(summary.sessions and summary.laps)
     except (OSError, RecordingError):
         return False

@@ -357,3 +357,57 @@ def test_impossible_values_in_the_saved_plan(race):
     (paths.data_dir() / "strategy.json").write_text(f'{{"race": {race}}}')
     r, _ = strategy.saved()
     assert plan(r) is not None and r == Race()
+
+
+# --------------------------------------------------------------------------- 6. long races
+
+
+def _pieces(events, size):
+    return [events[i:i + size] for i in range(0, len(events), size)]
+
+
+def test_laps_fed_a_piece_at_a_time_are_the_same_and_small():
+    import numpy as np
+    from coach_lmu.core.analysis import SessionLaps, analyze
+    ev = [*drive(6), *drive(5, seed=5)]
+    whole, laps = analyze(ev, CFG), SessionLaps(CFG)
+    for part in _pieces(ev, 3000):
+        laps.feed(part)
+        laps.results()                                       # as after every lap: must not change what comes later
+        assert sum(raw.n > 0 for raw in laps._split.laps) <= 1       # samples of the last finished lap only
+    pieces = analyze(laps, CFG)
+    assert pieces.rate_hz == whole.rate_hz and len(pieces.keys) == len(whole.keys)
+    for a, b in zip(pieces.keys, whole.keys):
+        assert [(x.label, x.lap_time, x.status, x.metrics) for x in a.laps] == [(x.label, x.lap_time, x.status, x.metrics) for x in b.laps]
+        assert np.array_equal(a.reference.t, b.reference.t) and a.reference_source == b.reference_source
+
+
+def test_the_live_coach_hands_over_what_it_was_told():
+    from coach_lmu.live_pipeline import AnalysisWorker, make_analyze_fn
+    ev = drive(6)
+    whole = make_analyze_fn(CFG, None)(ev)
+    fn = make_analyze_fn(CFG, None)
+    for part in _pieces(ev, 5000):
+        last = fn(part)
+    assert (last.text, last.progress) == (whole.text, whole.progress)
+    again = fn(drive(3, seed=5))                             # another session: the old laps are gone
+    assert again.text == make_analyze_fn(CFG, None)(drive(3, seed=5)).text
+    info = next(e for e in ev if isinstance(e, SessionInfo))
+    assert AnalysisWorker._join([[1, 2], [info, 3], [4]]) == [info, 3, 4] and AnalysisWorker._join([[1], [2, 3]]) == [1, 2, 3]
+
+
+def test_the_live_worker_keeps_no_old_samples(tmp_path):
+    from coach_lmu.live_pipeline import LiveSession
+    from coach_lmu.sources.replay import ReplaySource
+    cfg = load_defaults()
+    cfg["hud"]["live_queue_size"] = 10**6
+    path = record("long", drive(5))
+    got = []
+    sess = LiveSession(ReplaySource(path), cfg, lambda u: None, None, None, analyze_fn=lambda ev: got.append(len(ev)))
+    sess.start()
+    sess.acq.join(30)
+    deadline = time.time() + 30
+    while sess.worker.is_alive() and time.time() < deadline:
+        time.sleep(0.05)
+    sess.join(10)
+    assert len(got) >= 2 and len(sess.worker.history) < 9000         # less than a lap and a half

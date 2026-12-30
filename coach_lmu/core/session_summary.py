@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from array import array
 from dataclasses import dataclass, field
 from typing import Iterable
+
+import numpy as np
 
 from coach_lmu.core.laps import SessionNumbers
 from coach_lmu.sources.base import Event, ScoringSample, SessionInfo, SourceStatus, TelemetrySample
@@ -36,18 +39,17 @@ class SessionSummary:
     laps: list[LapRecord] = field(default_factory=list)
 
 
-def _rate(times: list[float]) -> float:
-    gaps = [b - a for a, b in zip(times, times[1:]) if b > a]
-    if not gaps:
+def _rate(times: array) -> float:
+    gaps = np.diff(np.array(times))
+    gaps = np.sort(gaps[gaps > 0])
+    if not len(gaps):
         return 0.0
-    gaps.sort()
-    return 1.0 / gaps[len(gaps) // 2]      # median, robust to session restarts
+    return float(1.0 / gaps[len(gaps) // 2])      # median, robust to session restarts
 
 
 def summarize(events: Iterable[Event]) -> SessionSummary:
     out = SessionSummary()
-    tel_t: list[float] = []
-    sco_t: list[float] = []
+    tel_t, sco_t = array("d"), array("d")
     number = SessionNumbers()
     session_no = 0
     last_total: int | None = None

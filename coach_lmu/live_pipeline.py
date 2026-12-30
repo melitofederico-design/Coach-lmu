@@ -20,6 +20,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
@@ -72,7 +73,7 @@ AnalyzeFn = Callable[[list[Event]], ReferenceBundle | None]
 
 
 class AnalysisWorker(threading.Thread):
-    """Runs ``analyze_fn`` on event snapshots; keeps only the latest request."""
+    """Runs ``analyze_fn`` on the events since the last time; what piles up meanwhile goes in one run."""
 
     def __init__(self, analyze_fn: AnalyzeFn, deliver: Callable[[ReferenceBundle], None],
                  on_error: Callable[[str], None] | None = None) -> None:
@@ -84,8 +85,15 @@ class AnalysisWorker(threading.Thread):
         self.error: BaseException | None = None
         self.last_duration_s = 0.0
 
-    def submit(self, snapshot: list[Event]) -> None:
-        self._jobs.put(snapshot)
+    def submit(self, events: list[Event]) -> None:
+        self._jobs.put(events)
+
+    @staticmethod
+    def _join(jobs: list[list[Event]]) -> list[Event]:
+        """All in one, without the driver's laps of a session that is over: a new one starts with its ``SessionInfo``."""
+        first = max((i for i, job in enumerate(jobs) if job and isinstance(job[0], SessionInfo)), default=0)
+        seen = [e for job in jobs[:first] for e in job if isinstance(e, RivalLap)]
+        return [*jobs[first], *seen, *(e for job in jobs[first + 1:] for e in job)]
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -94,8 +102,8 @@ class AnalysisWorker(threading.Thread):
     def run(self) -> None:
         while True:
             job = self._jobs.get()
-            stop = job is None
-            while True:                               # keep only the newest snapshot
+            stop, jobs = job is None, [job]
+            while True:
                 try:
                     newer = self._jobs.get_nowait()
                 except queue.Empty:
@@ -103,12 +111,12 @@ class AnalysisWorker(threading.Thread):
                 if newer is None:
                     stop = True
                 else:
-                    job = newer
+                    jobs.append(newer)
             if stop or self._stop_event.is_set():
                 break
             t0 = time.perf_counter()
             try:
-                bundle = self.analyze_fn(job)
+                bundle = self.analyze_fn(self._join(jobs))
             except Exception as exc:                  # a bad lap must not kill the live session
                 self.error = exc
                 if self.on_error is not None:
@@ -180,9 +188,9 @@ class LiveWorker(threading.Thread):
         self._state: HudState | None = None
         self._pending_ref: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
-        self.history: list[Event] = []               # this session, for the analysis worker
+        self.history: list[Event] = []               # since the last analysis
         self.samples = 0
-        self.latencies_ns: list[int] = []
+        self.latencies_ns: deque[int] = deque(maxlen=100_000)
         self.error: BaseException | None = None
         self._session_t0: float | None = None
         self._first_done = False
@@ -260,7 +268,7 @@ class LiveWorker(threading.Thread):
             self.tracker.on_scoring(ev)
         elif isinstance(ev, RivalLap):
             if self.analysis is not None and self._first_done:
-                self.analysis.submit(list(self.history))
+                self._submit()
         elif isinstance(ev, SourceStatus):
             self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
                                       processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
@@ -309,9 +317,13 @@ class LiveWorker(threading.Thread):
                 self._session_t0 = s.elapsed_time
             if not self._first_done and s.elapsed_time - self._session_t0 >= self.first_analysis_after_s:
                 self._first_done = True
-                self.analysis.submit(list(self.history))
+                self._submit()
             if any(isinstance(e, LapDone) for e in events):
-                self.analysis.submit(list(self.history))
+                self._submit()
+
+    def _submit(self) -> None:
+        events, self.history = self.history, []      # handed over, not copied: a long race would not fit in memory
+        self.analysis.submit(events)
 
 
 # --------------------------------------------------------------------------- analysis -> reference
@@ -321,17 +333,24 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
                     follow: Callable[[], bool] = lambda: False) -> AnalyzeFn:
     """Full analysis of the session so far + earlier sessions in the DB -> live reference and advice.
 
+    The function takes the events since the last call and remembers the laps; a ``SessionInfo`` first starts over.
+
     ``focus`` (see ``kinds.FOCUS_KINDS``) limits the live advice to what the driver wants to work on.
     ``follow()``: use the fastest lap of another car of the same model as the reference.
     """
     from coach_lmu.coaching import messages_it as M
     from coach_lmu.coaching.session_plan import coach
-    from coach_lmu.core.analysis import analyze
+    from coach_lmu.core.analysis import SessionLaps, analyze
 
+    laps = SessionLaps(cfg)
     earlier: dict[str, list] = {}                      # per key: laps of the recordings just before this one
     before: dict[int, tuple[dict, int]] = {}           # per trial: the track it started from, laps of earlier sessions
 
     def run(events: list[Event]) -> ReferenceBundle | None:
+        nonlocal laps
+        if isinstance(next((e for e in events if isinstance(e, (SessionInfo, TelemetrySample))), None), SessionInfo):
+            laps = SessionLaps(cfg, laps.seen)
+        laps.feed(events)
         db = None
         if db_path is not None and db_path.exists():
             from coach_lmu.storage.db import Database
@@ -340,7 +359,7 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             big = 1 << 62                                  # the live session is not in the DB yet
             prior = (lambda k: db.prior_traces(k, big)) if db else None
             stored = db.corner_map if db else None
-            analysis = analyze(events, cfg, prior=prior, stored_corners=stored, follow_fastest=follow(),
+            analysis = analyze(laps, cfg, prior=prior, stored_corners=stored, follow_fastest=follow(),
                                rivals=(lambda k: db.prior_rivals(k, big)) if db else None)
             if not analysis.keys:
                 return None

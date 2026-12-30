@@ -11,7 +11,7 @@ from pathlib import Path
 from coach_lmu.core.session_summary import summarize
 from coach_lmu.storage import paths
 from coach_lmu.storage.db import Database
-from coach_lmu.storage.recording import RecordingError, read_all
+from coach_lmu.storage.recording import RecordingError, RecordingReader
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,8 @@ def find(skip: Path | None = None) -> list[Lost]:
         if path.name in known:
             continue
         try:
-            s = summarize(read_all(path)[1])
+            with RecordingReader(path) as events:
+                s = summarize(events)
         except (OSError, RecordingError):
             continue
         timed = sum(lap.lap_time > 0 for lap in s.laps)

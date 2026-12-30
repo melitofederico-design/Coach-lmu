@@ -43,7 +43,7 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     from pathlib import Path
     from coach_lmu.core.analysis import track_id
     from coach_lmu.core.laps import counted
-    from coach_lmu.storage.recording import RecordingError, read_all
+    from coach_lmu.storage.recording import RecordingError, RecordingReader
     keys = db.progress_keys()
     if not keys:
         return SetupView([])
@@ -79,7 +79,8 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     if not with_tyres:                                   # they need the whole recording
         return v
     try:
-        v.tyres = tyres(read_all(Path(db.session(last)["recording_path"]))[1], cfg["setup"])
+        with RecordingReader(Path(db.session(last)["recording_path"])) as events:
+            v.tyres = tyres(events, cfg["setup"])
     except (OSError, RecordingError):
         pass                                             # the recording was moved or deleted
     return v

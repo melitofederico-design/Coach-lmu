@@ -16,7 +16,7 @@ from coach_lmu.core import lap_filter
 from coach_lmu.core.causes import Cause, find as find_causes
 from coach_lmu.core.corners import CornerDef, detect_corners, match_corners
 from coach_lmu.core.lap_filter import LapStatus
-from coach_lmu.core.laps import LapTrace, RawLap, rebuild_distance, resample, split_laps
+from coach_lmu.core.laps import CHANNELS, LapSplitter, LapTrace, RawLap, lap_time_of, rebuild_distance, resample
 from coach_lmu.core.metrics import CornerMetrics, lap_metrics, std_or_none
 from coach_lmu.core.reference import (
     BrakingEstimate,
@@ -159,38 +159,73 @@ def _lookup(source, key: str) -> list:
     return source(key) if callable(source) else source.get(key, [])
 
 
-def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
+class SessionLaps:
+    """The laps of a session, fed a piece at a time. Of a finished lap only the resampled trace is kept:
+    a six-hour race is two million samples."""
+
+    def __init__(self, cfg: dict, seen: dict | None = None) -> None:
+        self.cfg = cfg
+        self.seen: dict[str, dict[int, LapTrace]] = seen if seen is not None else {}      # fastest other cars
+        self._split = LapSplitter()
+        self._done: list[tuple[RawLap, lap_filter.LapStatus, LapTrace | None, int, float, np.ndarray]] = []
+
+    def feed(self, events: Iterable[Event]) -> None:
+        laps = self._split.laps
+        for ev in events:
+            if isinstance(ev, RivalLap):
+                self._rival(ev)
+                continue
+            n = len(laps)
+            self._split.feed(ev)
+            if len(laps) != n:
+                while len(self._done) < len(laps) - 1:       # the last one still waits for its time
+                    lap = self._examine(laps[len(self._done)])
+                    raw = lap[0]
+                    laps[len(self._done)] = small = replace(raw, **{c: raw.t[:0] for c in (*CHANNELS, "in_pit", "anchors_t",
+                                                                                           "anchors_d", "distance")})
+                    self._done.append((small, *lap[1:]))
+
+    def _rival(self, ev: RivalLap) -> None:
+        k = RefKey(ev.vehicle_model, ev.track_name, int(round(ev.track_length)),
+                   conditions_of(ev.raining, ev.avg_path_wetness, self.cfg["conditions"]), ev.compound).as_id()
+        bands = self.seen.setdefault(k, {})
+        band = fuel_band(ev.fuel)
+        if band not in bands or ev.lap_time < bands[band].lap_time:
+            bands[band] = trace_of(ev)
+
+    def _examine(self, raw: RawLap) -> tuple:
+        raw.distance = rebuild_distance(raw)
+        status, trace = lap_filter.examine(raw, self.cfg["lap_filter"]), None
+        if raw.closed:
+            trace = resample(raw, self.cfg["resample"]["step_m"], self.cfg["resample"]["edge_fill_m"])
+            trace.meta["fuel"] = raw.fuel
+            trace.meta["track"] = raw.track_meta()
+        return raw, status, trace, raw.n, lap_time_of(raw), np.diff(raw.t)
+
+    def results(self) -> tuple[list[LapResult], float]:
+        """Every lap so far, the one under way included, and the telemetry rate."""
+        last, now = self._split.laps[len(self._done):], self._split.open_lap()
+        every = self._done + [self._examine(raw) for raw in [*last, *([now] if now is not None else [])]]
+        rate = lap_filter.rate_of([gaps for *_, gaps in every])
+        f = self.cfg["lap_filter"]
+        out = [LapResult(raw, lap_filter.with_rate(status, n, seconds, f, rate), key_of(raw, self.cfg), trace)
+               for raw, status, trace, n, seconds, _ in every]
+        lap_filter.mark_warm_up([(r.raw.game_session, r.status) for r in out], f["warmup_laps"], out[0].raw.lap_number if out else 0)
+        return out, rate
+
+
+def analyze(events: Iterable[Event] | SessionLaps, cfg: dict, prior: PriorSource = None,
             stored_corners: CornerSource = None, rivals: PriorSource = None,
             follow_fastest: bool = False) -> SessionAnalysis:
     """``prior``: valid laps of earlier sessions per ``RefKey.as_id()``;
     ``stored_corners``: corner map per ``track_id`` (dicts or lookup functions);
     ``rivals``: laps of other cars from earlier sessions, per key. With ``follow_fastest`` the reference is
     the fastest of them (these events included) when it beats the driver's own best lap with comparable fuel."""
-    events = events if isinstance(events, list) else list(events)
-    seen: dict[str, dict[int, LapTrace]] = {}
-    for ev in events:
-        if isinstance(ev, RivalLap):
-            k = RefKey(ev.vehicle_model, ev.track_name, int(round(ev.track_length)),
-                       conditions_of(ev.raining, ev.avg_path_wetness, cfg["conditions"]), ev.compound).as_id()
-            bands = seen.setdefault(k, {})
-            band = fuel_band(ev.fuel)
-            if band not in bands or ev.lap_time < bands[band].lap_time:
-                bands[band] = trace_of(ev)
-    raws = split_laps(events)
-    rate = lap_filter.telemetry_rate(raws)
-    step = cfg["resample"]["step_m"]
-    results: list[LapResult] = []
-    for raw in raws:
-        raw.distance = rebuild_distance(raw)
-        status = lap_filter.classify(raw, cfg["lap_filter"], rate)
-        res = LapResult(raw, status, key_of(raw, cfg))
-        if raw.closed:
-            res.trace = resample(raw, step, cfg["resample"]["edge_fill_m"])
-            res.trace.meta["fuel"] = raw.fuel
-            res.trace.meta["track"] = raw.track_meta()
-        results.append(res)
-    lap_filter.mark_warm_up([(r.raw.game_session, r.status) for r in results], cfg["lap_filter"]["warmup_laps"],
-                            results[0].raw.lap_number if results else 0)
+    laps = events if isinstance(events, SessionLaps) else SessionLaps(cfg)
+    if laps is not events:
+        laps.feed(events)
+    results, rate = laps.results()
+    seen = laps.seen
 
     keys: list[RefKey] = []
     for r in results:

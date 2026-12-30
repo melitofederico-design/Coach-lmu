@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +37,7 @@ class LiveController(QObject):
         self.settings, self.settings_path = settings, settings_path
         self.bridge = Bridge()
         self.bridge.update.connect(self.on_update, Qt.ConnectionType.QueuedConnection)
-        self.hud_latency_ns: list[int] = []
+        self.hud_latency_ns: deque[int] = deque(maxlen=100_000)
         self.beeps = 0
         self.spoken: list[str] = []
         self._ended = False
@@ -105,7 +106,7 @@ class LiveController(QObject):
     def latency_ms(self) -> dict:
         if not self.hud_latency_ns:
             return {}
-        a = np.array(self.hud_latency_ns[-100_000:]) / 1e6
+        a = np.array(self.hud_latency_ns) / 1e6
         return {"n": len(a), "p50": float(np.percentile(a, 50)), "p99": float(np.percentile(a, 99)),
                 "max": float(a.max())}
 

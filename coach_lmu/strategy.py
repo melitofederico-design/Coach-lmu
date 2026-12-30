@@ -11,7 +11,7 @@ from coach_lmu.core.lico import Measured, measure, use_by_lap
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.strategy import Race
 from coach_lmu.storage import paths
-from coach_lmu.storage.recording import RecordingError, read_all
+from coach_lmu.storage.recording import RecordingError, RecordingReader
 
 
 @dataclass
@@ -30,7 +30,8 @@ def load(db, cfg: dict, key_id: str = "") -> StrategyView:
     sessions = []
     for sid, _, laps in reversed(db.traces_by_session(key_id)[-cfg["lico"]["last_sessions"]:]):
         try:
-            uses, most = use_by_lap(read_all(Path(db.session(sid)["recording_path"]))[1])
+            with RecordingReader(Path(db.session(sid)["recording_path"])) as events:
+                uses, most = use_by_lap(events)
         except (OSError, RecordingError):
             continue                                         # moved or deleted
         if uses:

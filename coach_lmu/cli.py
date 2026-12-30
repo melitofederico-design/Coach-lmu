@@ -20,7 +20,7 @@ from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
 from coach_lmu.storage import paths
 from coach_lmu.storage.db import Database
 from coach_lmu.storage.recorder import RecorderThread
-from coach_lmu.storage.recording import RecordingError, RecordingWriter, read_all
+from coach_lmu.storage.recording import RecordingError, RecordingWriter, RecordingReader
 
 NOT_YET = 2
 
@@ -114,8 +114,8 @@ def cmd_record(args) -> int:
     if acq.error or recorder.error:
         print(f"Errore: {acq.error or recorder.error}", file=sys.stderr)
         return 1
-    info, events = read_all(out)
-    summary = summarize(events)
+    with RecordingReader(out) as events:
+        summary, info = summarize(events), events.info
     if not summary.sessions:
         print(f"Registrazione salvata: {out}, ma non contiene una sessione (LMU non era in pista):"
               " non la aggiungo al database.")
@@ -218,11 +218,11 @@ def _open_session(db: Database, ref: str) -> tuple[int, Path] | None:
     if row is not None:
         return row["id"], path
     try:
-        info, events = read_all(path)
+        with RecordingReader(path) as events:                # read as it goes: hours of driving do not fit in memory
+            summary, info = summarize(events), events.info
     except (OSError, RecordingError) as exc:
         print(f"Impossibile leggere {path}: {exc}", file=sys.stderr)
         return None
-    summary = summarize(events)
     if not summary.sessions:
         print(f"{path} non contiene una sessione.", file=sys.stderr)
         return None
@@ -250,13 +250,13 @@ def _analyze_session(ref: str):
             return None
         sid, path = opened
         try:
-            _, events = read_all(path)
+            with RecordingReader(path) as events:
+                analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
+                                   stored_corners=db.corner_map, rivals=lambda key_id: db.prior_rivals(key_id, sid),
+                                   follow_fastest=follows_fastest())
         except (OSError, RecordingError) as exc:
             print(f"Impossibile leggere {path}: {exc}", file=sys.stderr)
             return None
-        analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
-                           stored_corners=db.corner_map, rivals=lambda key_id: db.prior_rivals(key_id, sid),
-                           follow_fastest=follows_fastest())
         for key_id, traces in analysis.rivals.items():
             for trace in traces:
                 db.save_rival(sid, key_id, trace)
@@ -428,8 +428,9 @@ def cmd_live(args) -> int:
     print(f"Segnali di staccata: {ctl.beeps} · messaggi vocali: {len(ctl.spoken)}")
     out = run.out
     if out is not None and out.exists():
-        info, events = read_all(out)
-        if not summarize(events).sessions:
+        with RecordingReader(out) as events:
+            on_track = bool(summarize(events).sessions)
+        if not on_track:
             print(f"Registrazione {out}: nessuna sessione in pista, non la aggiungo al database.")
             return 0
         print(f"Registrazione salvata: {out}")
