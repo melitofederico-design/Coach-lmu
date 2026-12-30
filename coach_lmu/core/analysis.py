@@ -13,6 +13,7 @@ from typing import Callable, Iterable
 import numpy as np
 
 from coach_lmu.core import lap_filter
+from coach_lmu.core.causes import Cause, find as find_causes
 from coach_lmu.core.corners import CornerDef, detect_corners, match_corners
 from coach_lmu.core.lap_filter import LapStatus
 from coach_lmu.core.laps import LapTrace, RawLap, rebuild_distance, resample, split_laps
@@ -74,6 +75,7 @@ class CornerSummary:
     confidence: float
     estimate: BrakingEstimate | None
     rival: bool = False                    # ``ref`` is another driver's lap
+    cause: Cause | None = None             # where the time lost is born
 
 
 @dataclass
@@ -261,6 +263,8 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     last_n = mcfg["consistency_last_n_laps"]
     session_valid = [lap for lap in valid if lap.metrics]
     compare = [lap for lap in session_valid if not lap.is_reference]
+    causes = find_causes([lap.trace for lap in compare], [lap.metrics for lap in compare], ref, ref_metrics, corners,
+                         {**cfg["coaching"], **cfg["causes"]})
     summaries = []
     for ci, c in enumerate(corners):
         recent = [lap.metrics[ci] for lap in session_valid[-last_n:]]
@@ -292,7 +296,7 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
             inside_at_apex=_mean(inside),
             confidence=confidence(n_valid_total, b_std, cfg["reference"], cfg["coaching"]["inconsistent_brake_std_m"]),
             estimate=braking_estimate(c.number, own_metrics[ci], all_m, cfg["braking_margin"]) if enough else None,
-            rival=rival is not None,
+            rival=rival is not None, cause=causes[ci],
         ))
     ranked = sorted((s for s in summaries if s.loss_vs_ref is not None), key=lambda s: -s.loss_vs_ref)
     top = [s.corner.number for s in ranked[: cfg["report"]["top_corners"]]]

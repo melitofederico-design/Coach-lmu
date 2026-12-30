@@ -92,6 +92,12 @@ max_throttle_step_m = 10.0
 message_gap_before_brake_m = 100.0   # live: no long message from here to the braking point ...
 message_gap_after_exit_m = 20.0      # ... until this far after full throttle
 
+[causes]
+min_laps = 3                     # laps other than the reference
+main_share = 0.5                 # the main origin holds at least this share of the time lost
+repeat_share = 0.6               # laps in which it must cost time
+throttle_share_min_diff = 0.05   # mean throttle on the approach: below the reference by this is a lift
+
 [hud]
 reaction_time_s = 0.2
 flash_duration_s = 1.5
