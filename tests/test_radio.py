@@ -45,6 +45,7 @@ def radio(ref, laps=0, **kw):
     r = Radio(CFG)
     r.set_status(TrialStatus(trial(ref, **kw), laps), ref)
     LiveCoach(CFG["coaching"], HUD, radio=r).set_reference(ref, [])
+    r.on_state(state(ref, 1), [])                            # the lap out of the pits
     return r
 
 
@@ -126,6 +127,17 @@ def test_two_bad_attempts_send_back_to_the_old_way(reference):
         assert texts(r, state(reference, 3)) == ["Troppo tardi. Torna alla frenata di prima."]
         r.said("Troppo tardi. Torna alla frenata di prima.", "status", state(reference, 3))
         assert texts(r, state(reference, 5)) == []           # and no longer asks for it
+
+
+def test_errors_without_the_change_or_on_the_first_lap_do_not_count(reference):
+    r = radio(reference)
+    passed(reference, r, 1, -10.0, lost=5.0)
+    passed(reference, r, 2, -10.0, lost=0.8)
+    assert r.bad == 1 and not r.stopped
+    r = radio(reference)
+    for lap in (2, 3, 4):
+        passed(reference, r, lap, -15.0, lost=3.0)           # braked where it was usual, then went off
+    assert not r.stopped and texts(r, state(reference, 5)) == ["Curva 2, frena un po' più tardi."]
 
 
 def test_a_good_attempt_between_two_bad_ones_does_not_stop_the_trial(reference):

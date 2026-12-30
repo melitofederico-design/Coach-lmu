@@ -53,6 +53,7 @@ class Radio:
         self.done: bool | None = None                    # the last attempt
         self.reminded_lap: int | None = None
         self.bad = 0                                     # attempts in a row that went wrong
+        self.first_lap: int | None = None                # leaving the pits, cold tyres: not judged
         self.stopped = False                             # sent back to the old way
         self.finished = False
         self.suspended = False
@@ -109,6 +110,8 @@ class Radio:
         return next((c for c in self.ref.corners if c.number == self.status.trial["corner"]), None)
 
     def on_state(self, state: HudState, results: list[CornerResult]) -> None:
+        if self.first_lap is None:
+            self.first_lap = state.lap
         self.queue = [q for q in self.queue if state.lap <= q[1]]
         c = self._corner()
         if c is None or self.suspended or self.stopped or self.finished:
@@ -120,13 +123,16 @@ class Radio:
             return
         trial = self.status.trial
         ok = attempt(trial, r, self.limit_m, self.e["done_share"])
+        if state.lap == self.first_lap:
+            self.done = None if ok is None else False
+            return
         lost = wide = False
         if self._entry is not None and self._entry[0] == state.lap:
             _, delta, invalid = self._entry
             wide = state.invalid and not invalid
             lost = delta is not None and state.delta is not None and state.delta - delta >= self.mistake_s
         wrong = wide or lost
-        self.bad = self.bad + 1 if wrong else 0
+        self.bad = self.bad + 1 if wrong and ok is not False else 0      # an error without the change says nothing about it
         self.queue = [q for q in self.queue if q[0] != T.radio_good(c.name)]             # that was the attempt before
         if self.bad >= self.r["mistakes_to_stop"] and trial["kind"] not in (CONSISTENCY, MISTAKES):
             self.stopped = True
