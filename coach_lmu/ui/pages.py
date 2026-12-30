@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
-                               QPushButton, QScrollArea, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QLabel, QPushButton, QScrollArea, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 from coach_lmu import __version__
@@ -653,35 +653,62 @@ class ProgressPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
-        lay.addWidget(label("Progressi", "h1"))
+        head = QHBoxLayout()
+        head.setSpacing(18)
+        head.addWidget(label("Progressi", "h1"))
         self.key_box = QComboBox()
         self.key_box.currentIndexChanged.connect(lambda _i: self.key_requested.emit(self.key_box.currentData() or ""))
-        lay.addWidget(self.key_box)
-        self.summary = label("", wrap=True)
-        lay.addWidget(self.summary)
-        self.driving = label("La sessione che stai guidando entra qui quando la termini.", "accent", wrap=True)
+        head.addWidget(self.key_box)
+        head.addStretch(1)
+        lay.addLayout(head)
+        self.driving = label("La sessione che stai guidando entra qui quando la termini.", "warn", wrap=True)
         self.driving.hide()
         lay.addWidget(self.driving)
+        self.numbers = QWidget()
+        nums = QHBoxLayout(self.numbers)
+        nums.setContentsMargins(0, 0, 0, 0)
+        nums.setSpacing(44)
+        self.stats: dict[str, QLabel] = {}
+        for key, text in (("best", "giro migliore"), ("typical", "giro tipico"), ("spread", "variazione tra i giri")):
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            self.stats[key] = label("", "big")
+            col.addWidget(self.stats[key])
+            col.addWidget(label(text, "muted"))
+            nums.addLayout(col)
+        nums.addStretch(1)
+        lay.addWidget(self.numbers)
+        self.summary = label("", "muted", wrap=True)
+        lay.addWidget(self.summary)
+        self.empty = EmptyState("Qui vedrai se migliori", ["Guida con il coach acceso."])
+        lay.addWidget(self.empty, 1)
         self.chart_card, cl = card()
-        head = QHBoxLayout()
-        head.setSpacing(16)
-        head.addWidget(label("▬ giro migliore", "accent"))
-        head.addWidget(label("▬ giro tipico (mediana)", "muted"))
-        head.addStretch(1)
-        cl.addLayout(head)
+        key = QHBoxLayout()
+        key.setSpacing(18)
+        key.addWidget(label("▬ giro migliore", "strong"))
+        key.addWidget(label("▬ giro tipico (mediana)", "muted"))
+        key.addStretch(1)
+        key.addWidget(label("Più in alto è più veloce", "muted"))
+        cl.addLayout(key)
         self.chart = TrendChart()
         cl.addWidget(self.chart)
         lay.addWidget(self.chart_card)
         self.corner_card, dl = card()
-        self.corner_title = label("", "kicker")
+        self.corner_title = label("", "h2")
         dl.addWidget(self.corner_title)
         self.table = table(["Curva", "Prima", "Ora", "Differenza"], (0,))
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setMinimumHeight(300)
         dl.addWidget(self.table)
         lay.addWidget(self.corner_card)
-        lay.addStretch(1)
+        lay.addStretch(0)
         self.set_keys([])
+
+    def _blank(self, title: str, steps: list[str]) -> None:
+        self.empty.say(title, steps)
+        self.empty.show()
+        for w in (self.numbers, self.summary, self.chart_card, self.corner_card):
+            w.hide()
 
     def set_keys(self, keys: list[str]) -> None:
         from coach_lmu.core.reference import RefKey
@@ -691,19 +718,22 @@ class ProgressPage(QWidget):
             self.key_box.addItem(RefKey.from_id(k).as_text(), k)
         self.key_box.blockSignals(False)
         self.key_box.setVisible(bool(keys))
-        self.chart_card.setVisible(False)
-        self.corner_card.setVisible(False)
-        self.summary.setText("Calcolo…" if keys else "Qui vedrai come migliori da una sessione all'altra: serve almeno "
-                                                      "un giro valido.")
+        self._blank("Qui vedrai se migliori", ["Guida con il coach acceso e fai almeno un giro valido.",
+                                              "Torna un altro giorno con la stessa auto, pista e condizioni.",
+                                              "Troverai come cambiano i tempi e le singole curve."])
+        self.empty.setVisible(not keys)
 
     def show_progress(self, pr: Progress, driving: bool = False) -> None:
         self.driving.setVisible(driving)
         pts = pr.points
-        self.chart_card.setVisible(len(pts) > 1)
+        for w in (self.numbers, self.summary, self.chart_card):
+            w.setVisible(len(pts) > 1)
+        self.empty.hide()
         self.corner_card.setVisible(bool(pr.corners))
         if len(pts) < 2:
-            self.summary.setText("C'è una sola sessione con questa auto, pista e condizioni: dalla prossima vedrai "
-                                 "come cambiano tempi e curve.")
+            self._blank("Una sessione c'è, ne serve un'altra", ["Usa la stessa auto e la stessa pista, con condizioni e gomme uguali.",
+                                                               "Fai almeno un giro valido con il coach acceso.",
+                                                               "Qui vedrai come cambiano i tempi e le singole curve."])
             return
         a, b = pts[0], pts[-1]
         text = (f"Dalla sessione #{a.session_id} ({local_time(a.date)}) alla #{b.session_id} ({local_time(b.date)}): giro migliore "
@@ -713,8 +743,12 @@ class ProgressPage(QWidget):
         if a.fuel is not None and b.fuel is not None and abs(a.fuel - b.fuel) > 0.1:
             text += f" Attenzione al peso: carburante {a.fuel:.0%} allora, {b.fuel:.0%} ora."
         self.summary.setText(text)
+        for key, change in (("best", b.best - a.best), ("typical", b.typical - a.typical),
+                            ("spread", None if a.spread is None or b.spread is None else b.spread - a.spread)):
+            self.stats[key].setText("–" if change is None else f"{signed(change, 2 if key == 'spread' else 3)} s")
+            restyle(self.stats[key], "big" if not change else "biggain" if change < 0 else "bigloss")
         self.chart.set_points(pts)
-        self.corner_title.setText(f"CURVE · TEMPO TIPICO, SESSIONE #{a.session_id} E #{b.session_id}")
+        self.corner_title.setText(f"Tempo tipico nelle curve, sessione #{a.session_id} e #{b.session_id}")
         self.table.setRowCount(len(pr.corners))
         for r, c in enumerate(pr.corners):
             for i, v in enumerate((c.name, f"{c.first:.2f} s".replace(".", ","), f"{c.last:.2f} s".replace(".", ","),
@@ -741,6 +775,7 @@ class SessionsPage(QWidget):
         lay.setSpacing(14)
         head = QHBoxLayout()
         names = QVBoxLayout()
+        names.setSpacing(0)
         names.addWidget(label("Sessioni", "h1"))
         self.note = label("", "muted")
         names.addWidget(self.note)
@@ -756,14 +791,22 @@ class SessionsPage(QWidget):
         self.table.cellDoubleClicked.connect(lambda *_: self._open())
         cl.addWidget(self.table)
         lay.addWidget(c, 3)
+        self.list_card = c
+        self.empty = EmptyState("Qui trovi tutte le tue uscite", ["Guida con il coach acceso: la sessione si salva da sola.",
+                                                                 "Scegline una per vedere i suoi giri.", "Doppio clic per aprire l'analisi."])
+        lay.addWidget(self.empty, 5)
         c2, l2 = card(margins=(8, 12, 8, 8))
-        k = label("GIRI DELLA SESSIONE SELEZIONATA", "kicker")
-        k.setContentsMargins(8, 0, 0, 0)
-        l2.addWidget(k)
+        self.lap_card = c2
+        self.lap_title = label("", "h2")
+        self.lap_title.setContentsMargins(8, 0, 0, 0)
+        l2.addWidget(self.lap_title)
+        self.bars = LapBars()
+        self.bars.setMinimumHeight(96)
+        l2.addWidget(self.bars)
         self.laps = table(["Giro", "Tempo", "Dal migliore", "Settore 1", "Settore 2", "Settore 3", "Stato"], (6,))
         self.laps.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        l2.addWidget(self.laps)
-        lay.addWidget(c2, 2)
+        l2.addWidget(self.laps, 1)
+        lay.addWidget(c2, 4)
 
     def refresh(self) -> list[int]:
         """Reload from the database; returns the session ids, newest first."""
@@ -781,7 +824,10 @@ class SessionsPage(QWidget):
             for c, v in enumerate(values):
                 self.table.setItem(r, c, item(v, c >= 4, s["id"]))
         self.note.setText(f"{len(rows)} salvate su questo PC, la più recente in alto" if rows
-                          else "Nessuna sessione ancora: avvia il coach e fai qualche giro.")
+                          else "Nessuna sessione ancora")
+        self.empty.setVisible(not rows)
+        for w in (self.list_card, self.lap_card, self.open_btn):
+            w.setVisible(bool(rows))
         self._selected()
         return [s["id"] for s, _ in rows]
 
@@ -796,6 +842,11 @@ class SessionsPage(QWidget):
     def _selected(self) -> None:
         laps = self._laps.get(self.selected(), [])
         best = self._best(laps)
+        self.lap_title.setText(f"I giri della sessione #{self.selected()}" if laps else "Scegli una sessione per vedere i suoi giri")
+        self.bars.set_laps([(str(x["lap_number"] - 1), x["lap_time"], not x["invalidated"] and x["lap_time"] > 0, x["lap_time"] == best)
+                            for x in laps])
+        self.bars.setVisible(best is not None)
+        self.laps.setVisible(bool(laps))
         self.laps.setRowCount(len(laps))
         for r, lap in enumerate(laps):
             t, s1, s2 = lap["lap_time"], lap["sector1"], lap["sector2"]
@@ -836,7 +887,7 @@ class SettingsPage(QWidget):
         lay.setSpacing(16)
         lay.addWidget(label("Impostazioni", "h1"))
 
-        g = self._section(lay, "VOCE")
+        g = self._section(lay, "Voce")
         self.voice_mode = ChipChoice([("cues", "Frasi e parole brevi prima delle curve"),
                                       ("straights", "Solo sui rettilinei"), ("off", "Spenta")], "cues", self._voice)
         self._row(g, "Consigli a voce", self.voice_mode)
@@ -854,7 +905,7 @@ class SettingsPage(QWidget):
         self._row(g, "", self.voice_note)
         self.fill_voices()
 
-        g = self._section(lay, "SEGNALE DI STACCATA")
+        g = self._section(lay, "Segnale di staccata")
         self.beep_volume, self.beep_volume_text = self._slider(0, 100)
         self.beep_test = QPushButton("▶  Prova il beep")
         self.beep_test.clicked.connect(self.beep_test_requested.emit)
@@ -864,7 +915,7 @@ class SettingsPage(QWidget):
         self._row(g, "", label("Il beep e «FRENA» arrivano questo tempo prima del punto di staccata del riferimento.",
                                "muted", wrap=True))
 
-        g = self._section(lay, "HUD IN GIOCO")
+        g = self._section(lay, "HUD in gioco")
         self.element_chips = {}
         box = QWidget()
         bl = QGridLayout(box)
@@ -890,7 +941,7 @@ class SettingsPage(QWidget):
         self._row(g, "Posizione", self.arrange, reset)
         self._row(g, "", label(FULLSCREEN_NOTE, "warn", wrap=True))
 
-        g = self._section(lay, "AGGIORNAMENTI")
+        g = self._section(lay, "Aggiornamenti")
         self.update_btn = QPushButton("Cerca aggiornamenti")
         self.update_btn.clicked.connect(self._update_clicked)
         self.update_note = label(f"Hai la versione {__version__}.", "muted", wrap=True)
@@ -901,7 +952,7 @@ class SettingsPage(QWidget):
         self._row(g, "Automatico", self.auto_update)
         self.update_ready = False
 
-        g = self._section(lay, "DATI")
+        g = self._section(lay, "Dati")
         folder = QPushButton("Apri la cartella dei dati")
         folder.clicked.connect(self.folder_requested.emit)
         self._row(g, "Solo su questo PC", folder)
@@ -927,7 +978,7 @@ class SettingsPage(QWidget):
 
     def _section(self, lay, title: str) -> QGridLayout:
         c, cl = card()
-        cl.addWidget(label(title, "kicker"))
+        cl.addWidget(label(title, "h2"))
         g = QGridLayout()
         g.setHorizontalSpacing(20)
         g.setVerticalSpacing(12)

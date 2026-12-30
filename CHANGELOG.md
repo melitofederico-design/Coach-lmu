@@ -2,6 +2,16 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.20.0
+- Grafica nuova in tutta l'app: ogni pagina mostra prima la cosa più importante. Numeri e consigli sono gli stessi.
+- «In pista»: la mappa occupa la pagina. Più la traccia rossa è larga, più tempo perdi, e le 3 curve peggiori hanno il consiglio accanto.
+- «Strategia»: la gara è disegnata da sinistra a destra, con piloti, soste e giri. Se il lico conviene, vedi i due piani uno sopra l'altro.
+- «Assetto»: la modifica da provare è in cima, a destra i dati da cui nasce.
+- «Progressi» e «Sessioni»: quanto sei migliorato in grande, e i giri di ogni sessione disegnati.
+- HUD più leggibile, anche contro il cielo chiaro: numeri grandi, e il conto alla rovescia si accende 3, 2, 1, FRENA.
+- Senza dati, ogni pagina ti dice cosa fare.
+- Il report da esportare ha gli stessi colori dell'app.
+
 ## 0.19.1
 - Se la sessione riparte nel gioco con il coach acceso, non perdi più i giri: né in archivio, né nei consumi di «Strategia».
 - «Aggiungi» lascia in elenco le uscite che non riesce ad aggiungere, così puoi riprovare.

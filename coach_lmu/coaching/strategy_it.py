@@ -33,6 +33,21 @@ def headline(r: Race, p: Plan) -> str:
     return f"{p.laps} giri, {_stops(p.stops)}, stint fino a {r.stint_laps} giri ({num(r.stint_laps * r.lap_s / 60, 0)} minuti)"
 
 
+def title(p: Plan, a: LicoAdvice) -> str:
+    """The one thing to know."""
+    if a.kind == "yes":
+        return f"Fai lico: {_stops(a.stops - 1)} invece di {a.stops}"
+    return f"{p.laps} giri, {_stops(p.stops)}"
+
+
+def band(name: str, p: Plan) -> str:
+    return f"{name}: {p.laps} giri, {_stops(p.stops)}"
+
+
+def stint_text(r: Race) -> str:
+    return f"Uno stint dura fino a {r.stint_laps} giri ({num(r.stint_laps * r.lap_s / 60, 0)} minuti)."
+
+
 def limit_text(r: Race) -> str:
     if r.energy_pct <= 0:
         return "A decidere la durata dello stint è la benzina."

@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 
 from coach_lmu.ui import theme  # noqa: E402
 from coach_lmu.ui.charts import fit_wide  # noqa: E402
-from tests.test_gui import _record, _wait, _window, app  # noqa: E402,F401
+from test_gui import _record, _wait, _window, app  # noqa: E402,F401
 
 SMALLEST = (1280, 680)               # a 1920 x 1080 screen at 150%, less the title bar
 
@@ -56,7 +56,7 @@ def test_no_text_is_cut_in_the_smallest_window(themed, data):
     w = _loaded(themed) if data else _window()
     w.resize(*SMALLEST)
     w.show()
-    for page in (0, 6, 1):
+    for page in (0, 6, 1, 7, 2, 3, 4, 5):
         w.go(page)
         assert _wait(themed, lambda: not w.busy)
         for _ in range(5):
@@ -97,6 +97,53 @@ def test_the_track_is_turned_but_never_mirrored():
         assert np.ptp(p[:, 0]) > np.ptp(p[:, 1])                    # and it lies along the window
 
 
+def test_no_text_is_cut_where_there_is_more_to_say(themed, tmp_path, monkeypatch):
+    """Two sessions with their setup files, and a race with a lift and coast plan."""
+    import os
+
+    from test_setup import svm
+    folder = tmp_path / "Settings" / "Synthetic Ring"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path / "Settings"))
+    mine = folder / "mine.svm"
+    mine.write_bytes(svm(car="Synthetic_GT3 GT3", bias=22).encode("cp1252"))
+    os.utime(mine, (1.7e9, 1.7e9))
+    w = _loaded(themed)
+    mine.write_bytes(svm(car="Synthetic_GT3 GT3", bias=23).encode("cp1252"))
+    _record(2, laps="7")
+    w.load_latest()
+    assert _wait(themed, lambda: not w.busy and w.result[0] == 2)
+    s = w.strategy
+    for key, v in (("hours", 4), ("lap_s", 85.6), ("fuel_l", 2.39), ("energy_pct", 2.36), ("tank_l", 103)):
+        s.boxes[key].setValue(v)
+    assert s.headline.text() == "Fai lico: 3 soste invece di 4" and len(s.chart.plans) == 2
+    assert [p.stops for _n, p in s.chart.plans] == [3, 4] and s.chart.plans[0][1].laps == s.advice.laps
+    s._edit(True)
+    w.sessions.table.selectRow(0)
+    for page in (7, 2, 3, 4):
+        w.go(page)
+        assert _wait(themed, lambda: not w.busy)
+        for _ in range(5):
+            themed.processEvents()
+        assert _cut(w.pages.currentWidget()) == [], page
+    assert w.trials.left.isVisibleTo(w.trials) and w.progress.chart_card.isVisibleTo(w.progress)
+    s.boxes["hours"].setValue(24)                                    # many stints: still drawn, nothing raises
+    assert len(s.chart.plans[0][1].stints) > 20 and not s.chart.grab().isNull()
+
+
+def test_the_hud_can_be_read_against_a_white_sky():
+    from coach_lmu.ui.overlay import FLASH_COLORS, PLATE, OverlaySettings
+    seen = OverlaySettings().opacity                                 # the whole window fades, letters too
+    over = lambda c, a: [a * v + (1 - a) for v in c]
+    lin = lambda c: sum(k * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for k, v in zip((0.2126, 0.7152, 0.0722), c))
+    rgb = lambda c: (c.redF(), c.greenF(), c.blueF())
+    back = lin(over(over(rgb(PLATE), PLATE.alphaF()), seen))
+    ratio = lambda c: (lin(over(rgb(c), seen)) + 0.05) / (back + 0.05)
+    assert ratio(theme.TEXT) >= 4.5 and ratio(theme.MUTED) >= 4.5
+    for c in (theme.GAIN, theme.LOSS, *FLASH_COLORS.values()):       # large letters
+        assert ratio(c) >= 3.0, (c.name(), ratio(c))
+
+
 def test_an_empty_app_says_what_to_do(themed):
     w = _window()
     w.show()
@@ -105,6 +152,10 @@ def test_an_empty_app_says_what_to_do(themed):
     assert w.analysis.empty.isVisible() and "Sessioni" in w.analysis.empty.accessibleName()
     w.go(6)
     assert w.engineer.empty.isVisible() and not w.engineer.empty.grab().isNull()
+    for i, page in ((2, w.progress), (3, w.trials), (4, w.sessions)):
+        w.go(i)
+        assert _wait(themed, lambda: not w.busy)
+        assert page.empty.isVisible() and page.empty.steps
 
 
 def test_texts_can_be_read():

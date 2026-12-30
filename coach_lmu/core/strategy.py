@@ -222,6 +222,14 @@ def lico(r: Race, base: Plan, margin_s: float) -> LicoAdvice:
     return LicoAdvice(kind, n, need, with_it, laps, gain, saved / with_it if with_it else 0.0, r.fuel_l * (1 - need), r.energy_pct * (1 - need))
 
 
+def with_lico(r: Race, a: LicoAdvice) -> Plan | None:
+    """The plan that the advice describes; only when it says yes and the stops really go down."""
+    if a.kind != "yes":
+        return None
+    p = plan(replace(r, fuel_l=a.fuel_l, energy_pct=a.energy_pct))
+    return p if p is not None and (p.stops, p.laps) == (a.stops - 1, a.laps) else None
+
+
 def in_the_wet(r: Race) -> Race:
     """Slower laps, the same consumption per lap: on the safe side, in the wet a lap takes less."""
     return replace(r, lap_s=r.lap_s * (1 + r.wet_pct / 100))

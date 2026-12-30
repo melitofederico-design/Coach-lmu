@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from coach_lmu.coaching import setup_advice as A
@@ -15,6 +15,7 @@ from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Tyre, tyres
 from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
+from coach_lmu.ui.charts import EmptyState
 from coach_lmu.ui.widgets import ChipChoice, card, clear, label
 
 
@@ -100,17 +101,34 @@ class SetupPage(QWidget):
         self.anyway = False                              # the driver wants a change the laps do not support
         self.offer: A.Change | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
-        lay.addWidget(label("Assetto", "h1"))
+        head = QHBoxLayout()
+        head.setSpacing(18)
+        head.addWidget(label("Assetto", "h1"))
         self.key_box = QComboBox()
         self.key_box.currentIndexChanged.connect(lambda _i: self.key_requested.emit(self.key_box.currentData() or ""))
-        lay.addWidget(self.key_box)
-        self.empty = label("", wrap=True)
-        lay.addWidget(self.empty)
+        head.addWidget(self.key_box)
+        head.addStretch(1)
+        lay.addLayout(head)
+        self.empty = EmptyState("", [])
+        lay.addWidget(self.empty, 1)
+        # what to do on the left, what it is based on at its right
+        self.top = QWidget()
+        cols = QHBoxLayout(self.top)
+        cols.setContentsMargins(0, 0, 0, 0)
+        cols.setSpacing(14)
+        self.left, right = QWidget(), QWidget()
+        todo, based = QVBoxLayout(self.left), QVBoxLayout(right)
+        for x in (todo, based):
+            x.setContentsMargins(0, 0, 0, 0)
+            x.setSpacing(14)
+        cols.addWidget(self.left, 3)
+        cols.addWidget(right, 2)
+        lay.addWidget(self.top)
 
         self.file_card, fl = card()
-        fl.addWidget(label("ASSETTO USATO NELL'ULTIMA SESSIONE", "kicker"))
+        fl.addWidget(label("Assetto dell'ultima sessione", "h2"))
         self.file_box = QComboBox()
         self.file_box.activated.connect(self._chosen)
         fl.addWidget(self.file_box)
@@ -120,11 +138,11 @@ class SetupPage(QWidget):
         fl.addWidget(self.track_text)
         self.uneven = label("", wrap=True)
         fl.addWidget(self.uneven)
-        lay.addWidget(self.file_card)
+        based.addWidget(self.file_card)
 
         self.best_card, bl = card()
-        bl.addWidget(label("ASSETTO DEL TUO GIRO MIGLIORE", "kicker"))
-        self.best_title = label("", "h2", wrap=True)
+        bl.addWidget(label("Assetto del tuo giro migliore", "h2"))
+        self.best_title = label("", "mid", wrap=True)
         self.best_track = label("", "muted", wrap=True)
         self.best_text = label("", wrap=True)
         self.best_effect = label("", "muted", wrap=True)
@@ -154,21 +172,22 @@ class SetupPage(QWidget):
         lay.addWidget(self.best_card)
 
         self.seen_card, sl = card()
-        sl.addWidget(label("COSA VEDO NEI TUOI GIRI · ULTIMA SESSIONE", "kicker"))
+        sl.addWidget(label("Cosa vedo nei tuoi giri", "h2"))
         self.seen_rows = QVBoxLayout()
         sl.addLayout(self.seen_rows)
         sl.addWidget(label("Il confronto è con la tua stessa auto quando curvi piano. Al limite ogni auto chiede più sterzo, quindi "
                            "la percentuale da sola non dice che sbagli.", "muted", wrap=True))
-        lay.addWidget(self.seen_card)
+        based.addWidget(self.seen_card)
+        based.addStretch(1)
 
-        self.ask_card, al = card()
-        al.addWidget(label("COSA SENTI TU?", "kicker"))
-        self.behaviour = ChipChoice(list(A.BEHAVIOURS), "under", self._asked)
+        self.ask_card, al = card("panel", (24, 18, 24, 20))
+        al.addWidget(label("Cosa senti tu?", "h2"))
+        self.behaviour = ChipChoice(list(A.BEHAVIOURS), "under", self._asked, columns=3)
         self.phase = ChipChoice(list(A.PHASES), "entry", self._asked)
         al.addWidget(self.behaviour)
         al.addWidget(self.phase)
         self.judge = label("", wrap=True)
-        self.title = label("", "h2", wrap=True)
+        self.title = label("", "mid", wrap=True)
         self.why = label("", wrap=True)
         al.addSpacing(4)
         al.addWidget(self.judge)
@@ -188,16 +207,17 @@ class SetupPage(QWidget):
         row.addWidget(self.anyway_btn)
         row.addStretch(1)
         al.addLayout(row)
-        lay.addWidget(self.ask_card)
+        todo.addWidget(self.ask_card)
 
         self.trial_card, tl = card()
-        tl.addWidget(label("HA FUNZIONATO?", "kicker"))
+        tl.addWidget(label("Ha funzionato?", "h2"))
         self.trial_rows = QVBoxLayout()
         tl.addLayout(self.trial_rows)
-        lay.addWidget(self.trial_card)
+        todo.addWidget(self.trial_card)
+        todo.addStretch(1)
 
         self.tyre_card, yl = card()
-        yl.addWidget(label("GOMME · MEDIE DELL'ULTIMA SESSIONE", "kicker"))
+        yl.addWidget(label("Gomme, medie dell'ultima sessione", "h2"))
         self.table = table(["Gomma", "Interno", "Centro", "Esterno", "Pressione", "Usura al giro"], (0,))
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setMinimumHeight(190)
@@ -221,12 +241,16 @@ class SetupPage(QWidget):
         self.key_box.setCurrentIndex(max(0, self.key_box.findData(v.key_id)))
         self.key_box.blockSignals(False)
         if not v.keys:
-            self.empty.setText("Serve almeno un giro valido: poi potrai lavorare sull'assetto.")
+            self.empty.say("Qui trovi cosa cambiare sull'auto", ["Guida con il coach acceso e fai almeno un giro valido.",
+                                                                 "Salva nel gioco l'assetto che stai usando.",
+                                                                 "Torna qui e dimmi cosa senti: ti propongo una sola modifica."])
         elif not v.folder_found:
-            self.empty.setText("Non trovo la cartella degli assetti di LMU su questo PC.")
+            self.empty.say("Non trovo gli assetti di LMU", ["Non vedo la cartella degli assetti del gioco su questo PC.",
+                                                            "Avvia LMU e salva un assetto per quest'auto.", "Poi riapri questa pagina."])
         elif not v.files:
-            self.empty.setText("Non trovo assetti salvati per quest'auto: salvane uno nel gioco e riapri questa pagina.")
-        for w, on in ((self.key_box, v.keys), (self.empty, not v.files), (self.file_card, v.files),
+            self.empty.say("Nessun assetto salvato per quest'auto", ["Salva nel gioco l'assetto che stai usando.", "Poi riapri questa pagina."])
+        for w, on in ((self.key_box, v.keys), (self.empty, not v.files), (self.top, v.files or v.measured), (self.left, v.used or v.trials),
+                      (self.file_card, v.files),
                       (self.ask_card, v.used), (self.trial_card, v.trials), (self.tyre_card, v.tyres),
                       (self.seen_card, v.measured), (self.best_card, v.best and (v.best.setup or v.files))):
             w.setVisible(bool(on))
@@ -346,16 +370,17 @@ class SetupPage(QWidget):
     def _seen(self) -> None:
         clear(self.seen_rows)
         for f in self.view.seen:
-            row = QHBoxLayout()
+            row = QVBoxLayout()
+            row.setSpacing(6)
             text = QVBoxLayout()
             text.addWidget(label(A.finding_title(f), "h2" if f.general else "", wrap=True))
             text.addWidget(label(f"{A.finding_text(f, self.view.small_effect)} {A.finding_meaning(f)}", "" if f.general else "muted",
                                  wrap=True))
-            row.addLayout(text, 1)
+            row.addLayout(text)
             if f.general:
                 b = QPushButton("Lavora su questo" if f.worse else "Lo sento anch'io")
                 b.clicked.connect(lambda _=False, f=f: self._work_on(f))
-                row.addWidget(b)
+                row.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
             self.seen_rows.addLayout(row)
         if not self.view.seen:
             self.seen_rows.addWidget(label("Nessun problema che si ripete: l'assetto non è la prima cosa da toccare.", wrap=True))

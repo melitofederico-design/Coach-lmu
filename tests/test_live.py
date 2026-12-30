@@ -523,7 +523,7 @@ def test_hud_repaints_only_when_the_shown_value_changes():
 
 def test_map_colours_where_the_lap_loses_and_is_not_mirrored(reference):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
-    from coach_lmu.ui.overlay import MapElement, OverlaySettings, fit_track
+    from coach_lmu.ui.overlay import MapElement, OverlaySettings
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     m = MapElement(OverlaySettings())
     m.set_reference(reference)
@@ -532,8 +532,8 @@ def test_map_colours_where_the_lap_loses_and_is_not_mirrored(reference):
         delta = 0.0 if i < 10 else (0.05 * (i - 10) if i < 20 else 0.5 - 0.05 * (i - 20) if i < 30 else 0.0)
         m.feed(_state(d=(i + 0.5) * L / n, delta=delta))
     assert m._bins[:9] == [0] * 9 and set(m._bins[11:19]) == {1} and set(m._bins[21:29]) == {-1}
-    pts = fit_track(np.array([0.0, 100.0]), np.array([0.0, 50.0]), 0, 0, 200, 200)
-    assert pts[1, 0] > pts[0, 0] and pts[1, 1] < pts[0, 1]   # +x to the right, +z upwards
+    area = lambda x, y: float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    assert area(reference.x, reference.z) * area(m._pts[:, 0], m._pts[:, 1]) < 0     # turned at most: screen y points down
 
 
 def test_countdown_is_in_time_with_the_beep(reference, other_session):

@@ -428,6 +428,11 @@ class EmptyState(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAccessibleName(" ".join([title, *steps]))
 
+    def say(self, title: str, steps: list[str]) -> None:
+        self.title, self.steps = title, steps
+        self.setAccessibleName(" ".join([title, *steps]))
+        self.update()
+
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -841,6 +846,11 @@ class TrendChart(QWidget):
             p.setBrush(color)
             for q in pts:
                 p.drawEllipse(q, 4, 4)
+            if name == "best":
+                p.setPen(TEXT)
+                p.setFont(px_font(15, True))
+                for i in {0, n - 1}:
+                    p.drawText(QRectF(pts[i].x() - 50, pts[i].y() - 27, 100, 19), Qt.AlignmentFlag.AlignCenter, fmt_lap(self.points[i].best))
         step = max(1, int(np.ceil(n / max(1.0, (right - left) / 74))))
         for i, (x, pt) in enumerate(zip(xs, self.points)):
             if i % step == 0 or i == n - 1:
@@ -868,14 +878,15 @@ class LapBars(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        lo, hi = min(times), max(times)
+        lo = min(times)
+        hi = min(max(times), lo * 1.03)                      # an out lap must not flatten the others
         span = max(hi - lo, 0.2)
         slot = self.width() / len(self.laps)
         bw = min(46.0, slot * 0.66)
         base = self.height() - 21.0
         for i, (label, t, valid, is_ref) in enumerate(self.laps):
             x = slot * (i + 0.5)
-            h = 14 + (hi - t) / span * (base - 38) if valid else 4.0
+            h = 14 + max(0.0, hi - t) / span * (base - 38) if valid else 4.0
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(TEXT if is_ref else (ROAD if valid else PANEL2))
             p.drawRoundedRect(QRectF(x - bw / 2, base - h, bw, h), 3, 3)

@@ -17,21 +17,21 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from coach_lmu.core.live import Flash, HudState, LiveReference
 from coach_lmu.core.race import Neighbour, RaceInfo, Stock
-from coach_lmu.ui.theme import ACCENT, GAIN, LOSS, REF, WARN
+from coach_lmu.ui.charts import fit_wide
+from coach_lmu.ui.theme import ACCENT, GAIN, KERB, LOSS, MUTED, ON_ACCENT, REF, ROAD, TEXT, WARN
+from coach_lmu.ui.theme import px_font as _font
 
 DELTA_RANGE_S = 1.0
 FLASH_COLORS = {"green": GAIN, "yellow": WARN, "red": LOSS}
 FULLSCREEN_NOTE = ("L'HUD si vede solo con LMU in «finestra senza bordi»: "
                    "lo schermo intero esclusivo lo nasconde (il segnale acustico funziona comunque).")
-WHITE = QColor(255, 255, 255)
-SOFT = QColor(255, 255, 255, 150)
-GLASS = QColor(10, 12, 17, 205)
-WELL = QColor(255, 255, 255, 28)
+PLATE = QColor(8, 24, 32, 245)       # nearly solid: it must be readable against a bright sky too
+WELL = QColor("#2a4a5a")
 DEFAULT_ELEMENTS = ["delta", "next", "count"]
 
 
@@ -76,13 +76,6 @@ def fmt_delta(delta: float | None) -> str:
     if delta is None:
         return "–"
     return f"{'+' if delta >= 0 else '−'}{abs(delta):.2f}".replace(".", ",")
-
-
-def _font(size: float, bold: bool = False) -> QFont:
-    f = QFont("Segoe UI")
-    f.setPixelSize(max(1, round(size)))
-    f.setWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
-    return f
 
 
 # --------------------------------------------------------------------------- elements
@@ -195,27 +188,28 @@ class HudElement(QWidget):
         w, h = self.base
         if not self.locked:
             p.setPen(QPen(ACCENT, 2, Qt.PenStyle.DashLine))
-            p.setBrush(QColor(10, 12, 17, 120))
+            p.setBrush(QColor(8, 24, 32, 120))
             p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 12, 12)
         self.draw(p, w, h)
         p.end()
 
     @staticmethod
-    def glass(p: QPainter, w: float, h: float) -> None:
-        p.setPen(QPen(QColor(255, 255, 255, 22), 1))
-        p.setBrush(GLASS)
-        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 12, 12)
+    def plate(p: QPainter, w: float, h: float) -> None:
         p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(PLATE)
+        p.drawRoundedRect(QRectF(0, 0, w, h), 8, 8)
 
     @staticmethod
-    def kicker(p: QPainter, text: str, w: float) -> None:
-        p.setPen(SOFT)
-        p.setFont(_font(10))
-        p.drawText(QRectF(14, 9, w - 28, 14), Qt.AlignmentFlag.AlignLeft, text.upper())
+    def text(p: QPainter, box: QRectF, text: str, size: float, color: QColor = TEXT, weight: int = 600,
+             side: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft) -> None:
+        p.setPen(color)
+        p.setFont(_font(size, weight))
+        p.drawText(box, side | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(box.width())))
 
 
 class DeltaElement(HudElement):
-    id, label, base, anchor = "delta", "Delta", (420, 100), (0.5, 0.0)
+    id, label, base, anchor = "delta", "Delta", (420, 118), (0.5, 0.0)
 
     def __init__(self, settings: OverlaySettings) -> None:
         super().__init__(settings)
@@ -229,60 +223,39 @@ class DeltaElement(HudElement):
         return None if st.delta is None else round(st.delta, 2)
 
     def draw(self, p, w, h):
-        self.glass(p, w, h)
+        self.plate(p, w, h)
         delta = self.state.delta if self.state else None
-        color = WHITE if delta is None or abs(delta) < 0.005 else (LOSS if delta > 0 else GAIN)
-        p.setPen(color)
-        p.setFont(_font(38, True))
-        p.drawText(QRectF(0, 6, w, 46), Qt.AlignmentFlag.AlignCenter, fmt_delta(delta))
-        bar = QRectF(16, 58, w - 32, 9)
+        color = TEXT if delta is None or abs(delta) < 0.005 else (LOSS if delta > 0 else GAIN)
+        self.text(p, QRectF(0, 4, w, 56), fmt_delta(delta), 54, color, side=Qt.AlignmentFlag.AlignHCenter)
+        bar = QRectF(18, 66, w - 36, 13)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(WELL)
-        p.drawRoundedRect(bar, 4, 4)
+        p.drawRoundedRect(bar, 3, 3)
         mid = bar.center().x()
         if delta is not None:
             width = min(1.0, abs(delta) / DELTA_RANGE_S) * bar.width() / 2
-            p.setBrush(color)
-            p.drawRoundedRect(QRectF(mid if delta > 0 else mid - width, bar.top(), width, bar.height()), 4, 4)
-        p.setBrush(WHITE)
-        p.drawRect(QRectF(mid - 1, bar.top() - 4, 2, bar.height() + 8))
-        p.setPen(SOFT)
-        p.setFont(_font(11))
-        text = p.fontMetrics().elidedText(self.status_text, Qt.TextElideMode.ElideRight, int(w - 32))
-        p.drawText(QRectF(16, 76, w - 32, 16), Qt.AlignmentFlag.AlignCenter, text)
+            p.fillRect(QRectF(mid if delta > 0 else mid - width, bar.top(), width, bar.height()), color)
+        p.fillRect(QRectF(mid - 2, bar.top() - 4, 4, bar.height() + 8), TEXT)
+        self.text(p, QRectF(18, 91, w - 36, 20), self.status_text, 15, MUTED, 400, Qt.AlignmentFlag.AlignHCenter)
 
 
 class NextCornerElement(HudElement):
-    id, label, base, anchor = "next", "Prossima curva", (262, 126), (1.0, 0.0)
+    id, label, base, anchor = "next", "Prossima curva", (290, 134), (1.0, 0.0)
 
     def key(self, st):
         return (st.next_corner, None if st.to_brake_m is None else round(st.to_brake_m), st.target_vmin_kmh,
                 st.target_gear)
 
     def draw(self, p, w, h):
-        self.glass(p, w, h)
-        self.kicker(p, "Prossima curva", w)
-        st = self.state
-        p.setPen(WHITE)
-        p.setFont(_font(21, True))
-        name = st.next_corner if st and st.next_corner else "–"
-        p.drawText(QRectF(14, 24, w - 28, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(w - 28)))
-        cells = (("–" if st is None or st.to_brake_m is None else f"{st.to_brake_m:.0f} m", "staccata tra"),
-                 (f"{st.target_vmin_kmh:.0f}" if st and st.target_vmin_kmh else "–", "Vmin km/h"),
-                 (f"{st.target_gear}ª" if st and st.target_gear else "–", "marcia"))
-        cw = (w - 28 - 12) / 3
-        for i, (value, caption) in enumerate(cells):
-            r = QRectF(14 + i * (cw + 6), 60, cw, 54)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(WELL)
-            p.drawRoundedRect(r, 8, 8)
-            p.setPen(WHITE)
-            p.setFont(_font(20, True))
-            p.drawText(QRectF(r.x(), r.y() + 4, cw, 28), Qt.AlignmentFlag.AlignCenter, value)
-            p.setPen(SOFT)
-            p.setFont(_font(10))
-            p.drawText(QRectF(r.x(), r.y() + 34, cw, 14), Qt.AlignmentFlag.AlignCenter, caption)
+        self.plate(p, w, h)
+        st, right = self.state, Qt.AlignmentFlag.AlignRight
+        gear = f"marcia {st.target_gear}" if st and st.target_gear else ""
+        self.text(p, QRectF(18, 12, w - 36 - (88 if gear else 0), 30), st.next_corner if st and st.next_corner else "–", 25)
+        self.text(p, QRectF(w - 106, 12, 88, 30), gear, 19, MUTED, 500, right)
+        self.text(p, QRectF(18, 48, 130, 48), "–" if st is None or st.to_brake_m is None else f"{st.to_brake_m:.0f} m", 42)
+        self.text(p, QRectF(150, 54, w - 168, 42), f"{st.target_vmin_kmh:.0f} km/h" if st and st.target_vmin_kmh else "–", 28, side=right)
+        self.text(p, QRectF(18, 101, 120, 20), "alla staccata", 15, MUTED, 400)
+        self.text(p, QRectF(150, 101, w - 168, 20), "velocità minima", 15, MUTED, 400, right)
 
 
 class CountElement(HudElement):
@@ -300,33 +273,34 @@ class CountElement(HudElement):
         if not self.locked and count is None and flash is None:
             count, flash = 1, Flash(1, "Staccata 4 m dopo · Vmin +3 km/h", "green", 0.0)
         if count is not None:
-            x = (w - (3 * 64 + 150 + 3 * 10)) / 2
-            for n in (3, 2, 1, 0):
-                cw = 150 if n == 0 else 64
-                lit = n == count
-                r = QRectF(x, 2, cw, 64)
-                p.setPen(QPen(QColor(255, 255, 255, 30), 1))
-                p.setBrush((LOSS if n == 0 else ACCENT) if lit else QColor(10, 12, 17, 160))
-                p.drawRoundedRect(r, 14, 14)
-                p.setPen((WHITE if n == 0 else QColor(26, 13, 0)) if lit else QColor(255, 255, 255, 90))
-                p.setFont(_font(27 if n == 0 else 31, True))
-                p.drawText(r, Qt.AlignmentFlag.AlignCenter, "FRENA" if n == 0 else str(n))
-                x += cw + 10
+            box = QRectF((w - 330) / 2, 0, 330, 70)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(ACCENT if count == 0 else PLATE)
+            p.drawRoundedRect(box, 8, 8)
+            if count == 0:
+                self.text(p, box, "FRENA", 46, ON_ACCENT, 700, Qt.AlignmentFlag.AlignHCenter)
+            else:                                            # the lights come on one after the other
+                for i, n in enumerate((3, 2, 1)):
+                    r = QRectF(box.x() + 5 + i * 107, 5, 106, 60)
+                    if n >= count:
+                        p.setPen(Qt.PenStyle.NoPen)
+                        p.setBrush(ACCENT)
+                        p.drawRoundedRect(r, 5, 5)
+                    self.text(p, r, str(n), 42, ON_ACCENT if n >= count else MUTED, 700, Qt.AlignmentFlag.AlignHCenter)
         if flash is not None:
-            r = QRectF(20, 80, w - 40, 44)
+            r = QRectF(20, 82, w - 40, 46)
             c = FLASH_COLORS.get(flash.color, WARN)
-            p.setPen(QPen(c, 2))
-            p.setBrush(GLASS)
-            p.drawRoundedRect(r, 22, 22)
-            p.setPen(c)
-            p.setFont(_font(18, True))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, flash.text)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(PLATE)
+            p.drawRoundedRect(r, 8, 8)
+            p.fillRect(QRectF(r.x(), r.bottom() - 4, r.width(), 4), c)
+            self.text(p, r.adjusted(12, 0, -12, -4), flash.text, 21, c, side=Qt.AlignmentFlag.AlignHCenter)
 
 
 class MapElement(HudElement):
     """The reference line, coloured where this lap gains or loses; the dot is the car."""
 
-    id, label, base, anchor = "map", "Minimappa", (230, 230), (0.0, 0.0)
+    id, label, base, anchor = "map", "Minimappa", (300, 180), (0.0, 0.0)
     min_interval_s = 1 / 30
     BINS = 120
     RATE_S = 0.008                   # below this change per bin the line stays neutral
@@ -335,6 +309,7 @@ class MapElement(HudElement):
         super().__init__(settings)
         self.ref: LiveReference | None = None
         self._pts = np.zeros((0, 2))
+        self._drawn: tuple[tuple, QPixmap] | None = None
         self._bins: list[int] = [0] * self.BINS            # -1 gain, 0 equal, +1 loss
         self._bin: tuple[int, int, float] | None = None    # (lap, bin, delta when it was entered)
 
@@ -346,7 +321,7 @@ class MapElement(HudElement):
         self._bin = None
         if ref is not None:
             idx = np.linspace(0, len(ref.d) - 1, self.BINS + 1).astype(int)
-            self._pts = fit_track(ref.x[idx], ref.z[idx], 14, 28, self.base[0] - 28, self.base[1] - 42)
+            self._pts = fit_wide(ref.x[idx], ref.z[idx], QRectF(20, 20, self.base[0] - 40, self.base[1] - 40))    # as in the app
         self.update()
 
     def feed(self, st: HudState) -> None:
@@ -362,26 +337,45 @@ class MapElement(HudElement):
     def key(self, st):
         return round(st.d / 5.0), st.lap
 
+    def _track(self, w: float, h: float) -> tuple[QPixmap, QRectF]:
+        """The road with its colours, drawn again only when a colour changes: only the dot moves at every step."""
+        k = self.settings.scale * self.devicePixelRatioF()
+        key = (k, id(self._pts), tuple(self._bins))
+        if self._drawn is None or self._drawn[0] != key:
+            pm = QPixmap(round(w * k), round(h * k))
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.scale(k, k)
+            road = QPolygonF([QPointF(*q) for q in self._pts])
+            for color, width in ((KERB, 13), (ROAD, 9)):
+                p.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                p.drawPolyline(road)
+            colors = {1: LOSS, -1: GAIN}
+            for i, change in enumerate(self._bins):
+                if change:
+                    p.setPen(QPen(colors[change], 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    p.drawLine(QPointF(*self._pts[i]), QPointF(*self._pts[i + 1]))
+            p.end()
+            self._drawn = (key, pm)
+        return self._drawn[1], QRectF(self._drawn[1].rect())
+
     def draw(self, p, w, h):
-        self.glass(p, w, h)
-        self.kicker(p, "Dove perdi", w)
+        self.plate(p, w, h)
         if self.ref is None or not np.isfinite(self._pts).all() or not len(self._pts):
-            p.setPen(SOFT)
-            p.setFont(_font(12))
-            p.drawText(QRectF(14, 30, w - 28, h - 44), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+            p.setPen(MUTED)
+            p.setFont(_font(16))
+            p.drawText(QRectF(18, 18, w - 36, h - 36), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        "La mappa compare con il primo riferimento")
             return
-        colors = {0: QColor(120, 130, 148), 1: LOSS, -1: GAIN}
-        for i in range(self.BINS):
-            p.setPen(QPen(colors[self._bins[i]], 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            p.drawLine(QPointF(*self._pts[i]), QPointF(*self._pts[i + 1]))
+        p.drawPixmap(QRectF(0, 0, w, h), *self._track(w, h))
         if self.state is not None:
             f = min(1.0, max(0.0, self.state.d / self.ref.length)) * self.BINS
             i = min(self.BINS - 1, int(f))
             c = self._pts[i] + (self._pts[i + 1] - self._pts[i]) * (f - i)
-            p.setPen(QPen(ACCENT, 3))
-            p.setBrush(WHITE)
-            p.drawEllipse(QPointF(*c), 5, 5)
+            p.setPen(QPen(TEXT, 3))
+            p.setBrush(ACCENT)
+            p.drawEllipse(QPointF(*c), 8, 8)
 
 
 class PedalsElement(HudElement):
@@ -392,24 +386,18 @@ class PedalsElement(HudElement):
         return tuple(None if v is None else round(v, 2) for v in (st.throttle, st.brake, st.ref_throttle, st.ref_brake))
 
     def draw(self, p, w, h):
-        self.glass(p, w, h)
+        self.plate(p, w, h)
         st = self.state
-        top, tall = 14.0, 124.0
-        rows = ((24, GAIN, st.throttle if st else 0.0, st.ref_throttle if st else None, "gas"),
+        top, tall = 14.0, 122.0
+        rows = ((22, GAIN, st.throttle if st else 0.0, st.ref_throttle if st else None, "gas"),
                 (68, LOSS, st.brake if st else 0.0, st.ref_brake if st else None, "freno"))
         for x, color, value, ref, caption in rows:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(WELL)
-            p.drawRoundedRect(QRectF(x, top, 28, tall), 6, 6)
-            p.setBrush(color)
+            p.fillRect(QRectF(x, top, 30, tall), WELL)
             v = min(1.0, max(0.0, value)) * tall
-            p.drawRoundedRect(QRectF(x, top + tall - v, 28, v), 6, 6)
+            p.fillRect(QRectF(x, top + tall - v, 30, v), color)
             if ref is not None:
-                p.setBrush(REF)
-                p.drawRect(QRectF(x - 5, top + tall - min(1.0, max(0.0, ref)) * tall - 1.5, 38, 3))
-            p.setPen(SOFT)
-            p.setFont(_font(10))
-            p.drawText(QRectF(x - 10, top + tall + 6, 48, 14), Qt.AlignmentFlag.AlignCenter, caption)
+                p.fillRect(QRectF(x - 6, top + tall - min(1.0, max(0.0, ref)) * tall - 2, 42, 4), REF)
+            self.text(p, QRectF(x - 10, top + tall + 6, 50, 20), caption, 15, MUTED, 400, Qt.AlignmentFlag.AlignHCenter)
 
 
 class InputsElement(HudElement):
@@ -436,8 +424,8 @@ class InputsElement(HudElement):
         return round(st.d), st.lap
 
     def draw(self, p, w, h):
-        self.glass(p, w, h)
-        self.kicker(p, "Gas e freno · tu e il riferimento", w)
+        self.plate(p, w, h)
+        self.text(p, QRectF(16, 6, w - 32, 20), "Gas e freno, in azzurro il riferimento", 15, MUTED, 400)
         if not self._hist:
             return
         d1 = self._hist[-1][0]
@@ -459,7 +447,7 @@ def _num(v: float, digits: int = 1) -> str:
 class RaceElement(HudElement):
     """Fuel and energy to the finish, place, gaps and pace in class."""
 
-    id, label, base, anchor = "race", "Gara: carburante e distacchi", (300, 178), (0.0, 0.5)
+    id, label, base, anchor = "race", "Gara: carburante e distacchi", (340, 206), (0.0, 0.5)
 
     def __init__(self, settings: OverlaySettings) -> None:
         super().__init__(settings)
@@ -485,10 +473,10 @@ class RaceElement(HudElement):
     @staticmethod
     def _stock(name: str, s: Stock, unit: str) -> tuple[str, str, QColor]:
         if s.laps is None:
-            return name, f"{_num(s.left)}{unit}", WHITE
+            return name, f"{_num(s.left)}{unit}", TEXT
         text = f"{_num(s.laps)} giri"
         if s.spare is None:
-            return name, f"{text} · {_num(s.per_lap)}{unit}/giro", WHITE
+            return name, f"{text} · {_num(s.per_lap)}{unit}/giro", TEXT
         if s.spare < 0:
             return name, f"{text} · mancano {_num(-s.spare)}{unit}", LOSS
         return name, f"{text} · avanzano {_num(s.spare)}{unit}", WARN if s.tight else GAIN
@@ -496,33 +484,19 @@ class RaceElement(HudElement):
     @staticmethod
     def _car(name: str, n: Neighbour | None) -> tuple[str, str, QColor]:
         if n is None:
-            return name, "–", SOFT
+            return name, "–", MUTED
         text = f"{n.laps} gir{'o' if n.laps == 1 else 'i'}" if n.gap_s is None else f"{_num(n.gap_s)} s"
         if n.pace_diff is not None and abs(n.pace_diff) >= 0.05:
             text += f" · {_num(abs(n.pace_diff))} s/giro più {'lento' if n.pace_diff > 0 else 'veloce'}"
-        return name, text, WHITE
+        return name, text, TEXT
 
     def draw(self, p, w, h):
-        self.glass(p, w, h)
-        self.kicker(p, self.title, w)
-        rows = self.rows or [("Carburante", "in attesa di LMU", SOFT)]
-        for i, (name, text, color) in enumerate(rows):
-            y = 32 + i * 35
-            p.setPen(SOFT)
-            p.setFont(_font(11))
-            p.drawText(QRectF(14, y, w - 28, 14), Qt.AlignmentFlag.AlignLeft, name)
-            p.setPen(color)
-            p.setFont(_font(14, True))
-            p.drawText(QRectF(14, y + 13, w - 28, 20), Qt.AlignmentFlag.AlignLeft,
-                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(w - 28)))
-
-
-def fit_track(x: np.ndarray, z: np.ndarray, left: float, top: float, w: float, h: float) -> np.ndarray:
-    """World x/z -> widget points, same scale on both axes, z upwards."""
-    x0, x1, z0, z1 = np.nanmin(x), np.nanmax(x), np.nanmin(z), np.nanmax(z)
-    k = min(w / max(x1 - x0, 1.0), h / max(z1 - z0, 1.0))
-    ox, oy = left + (w - (x1 - x0) * k) / 2, top + (h - (z1 - z0) * k) / 2
-    return np.column_stack([ox + (x - x0) * k, oy + (z1 - z) * k])
+        self.plate(p, w, h)
+        self.text(p, QRectF(16, 8, w - 32, 22), self.title, 17)
+        for i, (name, text, color) in enumerate(self.rows or [("Carburante", "in attesa di LMU", MUTED)]):
+            y = 34 + i * 42
+            self.text(p, QRectF(16, y, w - 32, 18), name, 15, MUTED, 400)
+            self.text(p, QRectF(16, y + 17, w - 32, 24), text, 19, color)
 
 
 ELEMENTS: dict[str, type[HudElement]] = {

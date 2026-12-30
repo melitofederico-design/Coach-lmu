@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from dataclasses import fields, replace
 
-from PySide6.QtCore import QLocale, QTimer, Signal
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout,
-                               QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+                               QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from coach_lmu.coaching import strategy_it as T
-from coach_lmu.core.strategy import Race, in_the_wet, lico, plan
+from coach_lmu.core.strategy import Plan, Race, in_the_wet, lico, plan, with_lico
 from coach_lmu.ui.pages import item, table
-from coach_lmu.ui.widgets import card, chip, label
+from coach_lmu.ui.theme import ACCENT, BG, LINE, MUTED, PANEL2, ROAD, SIDE, TEXT, WARN, px_font
+from coach_lmu.ui.widgets import card, chip, label, restyle
 
 #        field           text                                       lo     hi   decimals unit
 FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
@@ -28,6 +30,130 @@ FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
 MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "lico_save_pct", "lico_cost_s"}
 
 
+#: One colour per driver, only to follow a name along the race: the name is always written.
+DRIVERS = [QColor(c) for c in ("#2a6b8a", "#5b62a6", "#7d5a85", "#3a7068", "#6f6a3c", "#7a5650")]
+
+
+class StintChart(QWidget):
+    """The race from left to right: who drives, until when, on which lap to stop. One band for each plan."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.race, self.plans = Race(), []
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_plans(self, r: Race, plans: list[tuple[str, Plan]]) -> None:
+        """The first is the one to follow, the others are for comparison."""
+        self.race, self.plans = r, plans
+        self.setFixedHeight(34 + sum(self._height(i) for i in range(len(plans))))
+        self.setAccessibleName(". ".join(name for name, _p in plans))
+        self.update()
+
+    @staticmethod
+    def _height(i: int) -> int:
+        return 182 if i == 0 else 108
+
+    def paintEvent(self, _e) -> None:
+        if not self.plans:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        total = max(self.race.hours * 3600, *(pl.time_s for _n, pl in self.plans))
+        left, wide = 1.0, self.width() - 32.0
+        x = lambda s: left + s / total * wide
+        step = next((h for h in (0.25, 0.5, 1, 2, 3, 6, 12) if h * 3600 / total * wide >= 76), 24)
+        p.setFont(px_font(15))
+        for i in range(int(total / 3600 / step + 1e-6) + 1):
+            at = x(i * step * 3600)
+            p.setPen(QPen(LINE, 1))
+            p.drawLine(QPointF(at, 26), QPointF(at, self.height()))
+            p.setPen(MUTED)
+            side = Qt.AlignmentFlag.AlignLeft if i == 0 else Qt.AlignmentFlag.AlignHCenter
+            p.drawText(QRectF(at if i == 0 else at - 38, 2, 76, 20), side, T.clock(i * step * 3600, self.race.start))
+        names = list(dict.fromkeys(s.driver for _n, pl in self.plans for s in pl.stints if s.driver))
+        y = 34.0
+        for i, (name, pl) in enumerate(self.plans):
+            self._band(p, x, y, i == 0, name, pl, names)
+            y += self._height(i)
+        p.end()
+
+    def _band(self, p: QPainter, x, y: float, main: bool, name: str, pl: Plan, names: list[str]) -> None:
+        p.setFont(px_font(18, 600))
+        width = p.fontMetrics().horizontalAdvance(name)
+        p.fillRect(QRectF(0, y, width + 10, 26), BG)                       # the hour lines do not cross the words
+        p.setPen(TEXT if main else MUTED)
+        p.drawText(QRectF(1, y, self.width(), 26), Qt.AlignmentFlag.AlignVCenter, name)
+        y, tall, last = y + 32, 82.0 if main else 56.0, -1e9
+        for k, s in enumerate(pl.stints):
+            r = QRectF(x(s.begin), y, max(2.0, x(s.end) - x(s.begin)), tall)
+            color = QColor(DRIVERS[names.index(s.driver) % len(DRIVERS)] if s.driver else SIDE)
+            p.setPen(Qt.PenStyle.NoPen if s.driver else QPen(WARN, 1.5))
+            p.setBrush(color if main else color.darker(135))
+            p.drawRoundedRect(r, min(6.0, r.width() / 2), 6)
+            room = int(r.width() - 16)
+            if room >= 24:
+                p.setPen(TEXT if s.driver else WARN)
+                p.setFont(px_font(20 if main else 16, 600))
+                who, laps = s.driver or "nessuno libero", f"{s.laps} giri, fino a {T.clock(s.end, self.race.start)}"
+                p.drawText(QRectF(r.x() + 8, y + (14 if main else 6), room, 26), Qt.AlignmentFlag.AlignVCenter,
+                           p.fontMetrics().elidedText(who, Qt.TextElideMode.ElideRight, room))
+                p.setFont(px_font(15))
+                if p.fontMetrics().horizontalAdvance(laps) > room:
+                    laps = f"{s.laps} giri"
+                if p.fontMetrics().horizontalAdvance(laps) <= room:
+                    p.drawText(QRectF(r.x() + 8, y + (42 if main else 30), room, 20), Qt.AlignmentFlag.AlignVCenter, laps)
+            if k + 1 < len(pl.stints):
+                at = (x(s.end) + x(pl.stints[k + 1].begin)) / 2
+                p.fillRect(QRectF(at - 1.5, y - 5, 3, tall + 10), ACCENT)
+                if main and at - last >= 66:
+                    last = at
+                    p.fillRect(QRectF(at - 32, y + tall + 8, 64, 40), BG)
+                    p.setPen(TEXT)
+                    p.setFont(px_font(15, 600))
+                    p.drawText(QRectF(at - 32, y + tall + 8, 64, 20), Qt.AlignmentFlag.AlignCenter, f"Sosta {k + 1}")
+                    p.setPen(MUTED)
+                    p.setFont(px_font(15))
+                    p.drawText(QRectF(at - 32, y + tall + 27, 64, 20), Qt.AlignmentFlag.AlignCenter, f"giro {s.first + s.laps - 1}")
+
+
+class LoadBars(QWidget):
+    """How many laps the fuel and the energy last: the shorter one decides the stint."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[tuple[str, float, str]] = []
+
+    def set_race(self, r: Race) -> None:
+        rows = [("Benzina", r.tank_l / r.fuel_l, f"{T.num(r.fuel_l, 2)} l a giro")]
+        if r.energy_pct > 0:
+            rows.append(("Energia virtuale", 100 / r.energy_pct, f"{T.num(r.energy_pct, 2)}% a giro"))
+        self.rows = sorted(rows, key=lambda x: x[1])
+        self.setFixedHeight(62 * len(rows))
+        self.setAccessibleName(". ".join(f"{n}: {T.num(v)} giri" for n, v, _t in self.rows))
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width()
+        for i, (name, laps, each) in enumerate(self.rows):
+            y = 62.0 * i
+            p.setPen(TEXT)
+            p.setFont(px_font(16))
+            p.drawText(QRectF(0, y, w, 22), Qt.AlignmentFlag.AlignVCenter, name)
+            p.setFont(px_font(16, 600))
+            p.drawText(QRectF(0, y, w, 22), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, f"{T.num(laps)} giri")
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(PANEL2)
+            p.drawRoundedRect(QRectF(0, y + 25, w, 9), 4, 4)
+            p.setBrush(ROAD if i else TEXT)
+            p.drawRoundedRect(QRectF(0, y + 25, w * laps / self.rows[-1][1], 9), 4, 4)
+            p.setPen(MUTED)
+            p.setFont(px_font(14))
+            p.drawText(QRectF(0, y + 37, w, 18), Qt.AlignmentFlag.AlignVCenter, each)
+        p.end()
+
+
 class StrategyPage(QWidget):
     key_requested = Signal(str)
 
@@ -38,56 +164,71 @@ class StrategyPage(QWidget):
         self.race, self.by_hand = strategy.saved()
         self._filling = False
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setContentsMargins(32, 22, 32, 20)
         lay.setSpacing(14)
-        lay.addWidget(label("Strategia endurance", "h1"))
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        row.addWidget(label("Strategia", "h1"))
         self.key_box = QComboBox()
         self.key_box.currentIndexChanged.connect(lambda _i: self.key_requested.emit(self.key_box.currentData() or ""))
         self.key_box.hide()
-        lay.addWidget(self.key_box)
+        row.addWidget(self.key_box)
+        row.addStretch(1)
+        lay.addLayout(row)
 
-        hero, hl = card("hero", (24, 18, 24, 18), 6)
-        hl.addWidget(label("IL PIANO", "kicker"))
-        self.headline = label("", "h1", wrap=True)
-        self.limit = label("", "muted", wrap=True)
+        self.headline = label("", "big", wrap=True)
         self.verdict = label("", "h2")
         self.why = label("", wrap=True)
-        for w in (self.headline, self.limit, self.verdict, self.why):
-            hl.addWidget(w)
-        row = QHBoxLayout()
-        self.copy_btn = QPushButton("Copia per la chat della squadra")
+        for w in (self.headline, self.verdict, self.why):
+            lay.addWidget(w)
+        lay.addSpacing(6)
+        self.chart = StintChart()
+        lay.addWidget(self.chart)
+
+        self.below = QWidget()
+        cols = QHBoxLayout(self.below)
+        cols.setContentsMargins(0, 0, 0, 0)
+        cols.setSpacing(14)
+
+        def column(title: str):
+            c, cl = card(margins=(20, 14, 20, 16), spacing=8)
+            cl.addWidget(label(title, "h2"))
+            cols.addWidget(c, 1)
+            return cl
+        cl = column("Cosa finisce prima")
+        self.loads = LoadBars()
+        cl.addWidget(self.loads)
+        self.limit = label("", "muted", wrap=True)
+        cl.addWidget(self.limit)
+        cl.addStretch(1)
+        cl = column("Se cambia qualcosa")
+        self.wet = label("", wrap=True)
+        for w in (self.wet, label(T.SAFETY_CAR, wrap=True), label(T.ALSO, "muted", wrap=True)):
+            cl.addWidget(w)
+        cl.addStretch(1)
+        cl = column("Per la squadra")
+        cl.addWidget(label("I tempi di sosta sono esempi: cronometra una sosta in prova libera e correggili.", "warn", wrap=True))
+        cl.addStretch(1)
+        self.copy_btn = QPushButton("Copia il piano")
         self.copy_btn.setObjectName("primary")
         self.copy_btn.clicked.connect(self._copy)
+        cl.addWidget(self.copy_btn)
         self.save_btn = QPushButton("Salva come file")
         self.save_btn.clicked.connect(self._save_file)
-        self.said = label("", "muted")
-        for w in (self.copy_btn, self.save_btn, self.said):
-            row.addWidget(w)
-        row.addStretch(1)
-        hl.addLayout(row)
-        lay.addWidget(hero)
+        cl.addWidget(self.save_btn)
+        self.said = label("", "muted", wrap=True)
+        cl.addWidget(self.said)
+        lay.addWidget(self.below)
 
-        self.stint_card, sl = card(margins=(8, 6, 8, 8))
-        self.table = table(list(T.COLUMNS), (1,))
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        sl.addWidget(self.table)
-        self.driven = label("", "muted", wrap=True)
-        sl.addWidget(self.driven)
-        lay.addWidget(self.stint_card)
-
-        c, cl = card()
-        cl.addWidget(label("SE CAMBIA QUALCOSA", "kicker"))
-        self.wet = label("", wrap=True)
-        cl.addWidget(self.wet)
-        cl.addWidget(label(T.SAFETY_CAR, wrap=True))
-        cl.addWidget(label(T.ALSO, wrap=True))
-        lay.addWidget(c)
-
-        c, cl = card()
-        cl.addWidget(label("I DATI DELLA GARA", "kicker"))
+        self.edit_btn = QPushButton()
+        self.edit_btn.clicked.connect(lambda: self._edit(not self.edit_card.isVisibleTo(self)))
+        rr = QHBoxLayout()
+        rr.addWidget(self.edit_btn)
         self.source = label("", "muted", wrap=True)
-        cl.addWidget(self.source)
-        cl.addWidget(label("I tempi di sosta sono esempi: cronometra una sosta in prova libera e correggili.", "warn", wrap=True))
+        rr.addWidget(self.source, 1)
+        lay.addLayout(rr)
+
+        self.edit_card, cl = card("panel", (20, 16, 20, 18))
         g = QGridLayout()
         g.setHorizontalSpacing(20)
         g.setVerticalSpacing(8)
@@ -117,10 +258,7 @@ class StrategyPage(QWidget):
         rr.addWidget(self.reset_btn)
         rr.addStretch(1)
         cl.addLayout(rr)
-        lay.addWidget(c)
-
-        c, cl = card()
-        cl.addWidget(label("I PILOTI", "kicker"))
+        cl.addWidget(label("Piloti", "h2"))
         cl.addWidget(label("Uno per riga. Se uno c'è solo in certe ore della gara scrivile accanto, per esempio «Anna 0-3, 5-6».",
                            "muted", wrap=True))
         self.drivers = QPlainTextEdit()
@@ -140,10 +278,22 @@ class StrategyPage(QWidget):
         rr.addWidget(self.start)
         rr.addStretch(1)
         cl.addLayout(rr)
-        lay.addWidget(c)
+        lay.addWidget(self.edit_card)
 
-        c, cl = card()
-        cl.addWidget(label("IL TUO LICO (LIFT AND COAST)", "kicker"))
+        self.stint_card, sl = card(margins=(12, 14, 12, 12))
+        k = label("Stint per stint", "h2")
+        k.setContentsMargins(8, 0, 0, 0)
+        sl.addWidget(k)
+        self.table = table(list(T.COLUMNS), (1,))
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        sl.addWidget(self.table)
+        self.driven = label("", "muted", wrap=True)
+        self.driven.setContentsMargins(8, 0, 0, 0)
+        sl.addWidget(self.driven)
+        lay.addWidget(self.stint_card)
+
+        c, cl = card(margins=(20, 14, 20, 16))
+        cl.addWidget(label("Il tuo lico (lift and coast)", "h2"))
         self.lico_note = label("", wrap=True)
         cl.addWidget(self.lico_note)
         lay.addWidget(c)
@@ -152,7 +302,12 @@ class StrategyPage(QWidget):
         self._keep.setSingleShot(True)
         self._keep.setInterval(400)
         self._keep.timeout.connect(lambda: strategy.save(self.race, self.by_hand))
+        self._edit(False)
         self._fill()
+
+    def _edit(self, on: bool) -> None:
+        self.edit_card.setVisible(on)
+        self.edit_btn.setText("Chiudi i dati della gara" if on else "Modifica i dati della gara")
 
     # -- data --------------------------------------------------------------------
     def show_view(self, view) -> None:
@@ -211,16 +366,22 @@ class StrategyPage(QWidget):
         self.reset_btn.setVisible(m is not None and self.by_hand == self.view.key_id)
         self.lico_note.setText(T.lico_measured(m))
         self.plan = p = plan(r)
-        for w in (self.stint_card, self.verdict, self.why, self.limit, self.copy_btn, self.save_btn):
+        for w in (self.stint_card, self.verdict, self.why, self.chart, self.below):
             w.setVisible(p is not None)
         if p is None:
             self.headline.setText("Con questi consumi un pieno non basta per un giro: controlla i dati della gara.")
             self.wet.setText("")
+            self._edit(True)
             return
         self.advice = lico(r, p, self.cfg["strategy"]["min_gain_s"])
-        self.headline.setText(T.headline(r, p))
-        self.limit.setText(T.limit_text(r))
         verdict, why = T.lico_text(r, self.advice, self.lico_measured)
+        self.headline.setText(T.title(p, self.advice))
+        self.limit.setText(f"{T.limit_text(r)} {T.stint_text(r)}")
+        self.loads.set_race(r)
+        saving = with_lico(r, self.advice)
+        plain = T.band("Senza lico" if saving else "Il piano", p)
+        self.chart.set_plans(r, [(T.band("Con il lico", saving), saving), (plain, p)] if saving else [(plain, p)])
+        restyle(self.verdict, "midgain" if self.advice.kind == "yes" else "h2")
         self.verdict.setText(verdict)
         self.why.setText(why)
         self.wet.setText(T.wet_text(p, plan(in_the_wet(r)), r))

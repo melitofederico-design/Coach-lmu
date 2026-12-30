@@ -51,6 +51,8 @@ QLabel { background: transparent; }
 #h1 { font-size: 28px; font-weight: 600; }
 #h2 { font-size: 20px; font-weight: 600; }
 #big { font-size: 34px; font-weight: 600; }
+#biggain { font-size: 34px; font-weight: 600; color: $GAIN; }
+#bigloss { font-size: 34px; font-weight: 600; color: $LOSS; }
 #mid { font-size: 24px; font-weight: 600; }
 #strong { font-weight: 600; }
 #kicker { color: $MUTED; font-size: 14px; }

@@ -17,24 +17,27 @@ from coach_lmu.core.analysis import KeyAnalysis, LapResult, SessionAnalysis
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.core.reference import delta_trace
 
-GAIN = "#1a9850"
-LOSS = "#d73027"
-REF_COLOR = "#4575b4"
-CMP_COLOR = "#f46d43"
-IDEAL_COLOR = "#7b3294"
-MUTED = "#888"
+# The colours of the app (ADR-0027); written here because the report does not depend on Qt.
+GAIN, LOSS, REF_COLOR = "#4fdc97", "#ff8a80", "#8fcbff"
+CMP_COLOR, IDEAL_COLOR = "#f1f6f7", "#c9b3ff"
+ROAD, KERB = "#3d6373", "#071820"
 
 CSS = """
-body{font-family:Segoe UI,Helvetica,Arial,sans-serif;margin:24px;color:#222;max-width:1200px}
-h1{font-size:22px;margin:0 0 4px} h2{font-size:18px;margin:28px 0 8px;border-bottom:1px solid #ddd}
-h3{font-size:15px;margin:18px 0 6px} .muted{color:#777} .note{background:#fff7e0;border:1px solid #f0d58c;
-padding:8px 12px;border-radius:6px;margin:8px 0} table{border-collapse:collapse;font-size:12.5px;margin:6px 0}
-th,td{border:1px solid #ddd;padding:3px 7px;text-align:right;white-space:nowrap} th{background:#f4f4f4}
-td.l,th.l{text-align:left} .bad{color:#b2182b} .good{color:#1a7f37} .tag{display:inline-block;padding:1px 6px;
-border-radius:8px;background:#eee;font-size:11.5px;margin-right:3px} .est{font-style:italic;color:#6a3d9a}
-.top{border:1px solid #ddd;border-radius:8px;padding:8px 12px;margin:6px 0} svg text{font-size:11px;fill:#444}
-.scroll{overflow-x:auto} .legend span{display:inline-block;margin-right:14px;font-size:12px} .sw{display:inline-block;width:18px;height:3px;
-vertical-align:middle;margin-right:4px}
+:root{color-scheme:dark}
+body{font-family:Bahnschrift,"Segoe UI",Helvetica,Arial,sans-serif;font-size:16px;line-height:1.45;margin:0 auto;padding:28px 32px 48px;
+background:#0f2a36;color:#f1f6f7;max-width:1180px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+h1{font-size:28px;font-weight:600;margin:0 0 4px} h1::first-letter{text-transform:uppercase} h2{font-size:24px;font-weight:600;margin:36px 0 10px} h3{font-size:19px;font-weight:600;margin:28px 0 8px}
+.muted{color:#a9c2cb} .note{color:#ffd257;background:#143443;padding:12px 16px;border-radius:8px;margin:12px 0}
+.stats{display:flex;flex-wrap:wrap;gap:12px 48px;margin:14px 0 6px} .stats b{display:block;font-size:36px;font-weight:600;line-height:1.15}
+.stats div{color:#a9c2cb} .stats b{color:#f1f6f7}
+table{border-collapse:collapse;font-size:14px;margin:6px 0} th,td{border-bottom:1px solid #2f5868;padding:6px 10px;text-align:right;white-space:nowrap}
+th{color:#a9c2cb;font-weight:400} td.l,th.l{text-align:left} .bad{color:#ff8a80} .good{color:#4fdc97} .est{color:#c9b3ff}
+.tag{display:inline-block;padding:1px 8px;border-radius:4px;background:#17394a;color:#a9c2cb;font-size:13px;margin-right:4px}
+.tag.ok{color:#4fdc97} .tag.ref{color:#8fcbff} .tag.cmp{color:#f1f6f7}
+.top,ol.plan li{background:#17394a;border-radius:8px;padding:12px 16px;margin:8px 0} ol.plan{list-style:none;padding:0} ol.plan li>b:first-child{font-size:19px}
+.map{background:#0a1f29;border-radius:8px;padding:8px;display:inline-block;max-width:100%} svg{max-width:100%;height:auto} svg text{font-size:13px;fill:#a9c2cb}
+.scroll{overflow-x:auto} .legend span{display:inline-block;margin-right:16px;font-size:14px}
+.sw{display:inline-block;width:20px;height:4px;vertical-align:middle;margin-right:6px} summary{cursor:pointer;padding:8px 0}
 """
 
 
@@ -69,19 +72,7 @@ def _poly(xs: np.ndarray, ys: np.ndarray, color: str, width: float = 1.4, dash: 
     ok = ~(np.isnan(xs) | np.isnan(ys))
     pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs[ok], ys[ok]))
     dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
-    return f'<polyline fill="none" stroke="{color}" stroke-width="{width}"{dash_attr} points="{pts}"/>'
-
-
-def _loss_color(rate: float, scale: float) -> str:
-    """Diverging colour for a time-loss rate (s per bin): green gain, red loss."""
-    if scale <= 0 or math.isnan(rate):
-        return "#999999"
-    u = max(-1.0, min(1.0, rate / scale))
-    base = (0xdd, 0xdd, 0xdd)
-    tgt = (0xd7, 0x30, 0x27) if u > 0 else (0x1a, 0x98, 0x50)
-    a = abs(u)
-    r, g, b = (round(base[i] + (tgt[i] - base[i]) * a) for i in range(3))
-    return f"#{r:02x}{g:02x}{b:02x}"
+    return f'<polyline fill="none" stroke="{color}" stroke-width="{width:.1f}" stroke-linecap="round" stroke-linejoin="round"{dash_attr} points="{pts}"/>'
 
 
 def track_map(ka: KeyAnalysis, bin_m: float) -> str:
@@ -107,22 +98,26 @@ def track_map(ka: KeyAnalysis, bin_m: float) -> str:
         mean_delta = np.zeros_like(ref.d)
     rates = [mean_delta[min(i + nb, len(ref.d) - 1)] - mean_delta[i] for i in range(0, len(ref.d) - 1, nb)]
     scale = float(np.nanpercentile(np.abs(rates), 95)) if compare and len(rates) else 0.0
-    parts = [f'<svg width="{w_px:.0f}" height="{h_px:.0f}" viewBox="0 0 {w_px:.0f} {h_px:.0f}">']
+    parts = [f'<div class="map"><svg width="{w_px:.0f}" height="{h_px:.0f}" viewBox="0 0 {w_px:.0f} {h_px:.0f}">']
+    road = px(x[::nb], z[::nb])
+    parts += [_poly(*road, KERB, 16.0), _poly(*road, ROAD, 12.0)]
     for bi, i in enumerate(range(0, len(ref.d) - 1, nb)):
+        share = 0.0 if scale <= 0 or math.isnan(rates[bi]) else min(1.0, abs(rates[bi]) / scale)
+        if share < 0.15:
+            continue                                         # the same as the reference: the road stays as it is
         j = min(i + nb, len(ref.d) - 1)
-        xs, ys = px(x[i:j + 1], z[i:j + 1])
-        parts.append(_poly(xs, ys, _loss_color(rates[bi], scale), 5.0))
+        parts.append(_poly(*px(x[i:j + 1], z[i:j + 1]), LOSS if rates[bi] > 0 else GAIN, 3.0 + 7.0 * share))
     sx, sy = px(x[0], z[0])
-    parts.append(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="5" fill="#222"/>'
+    parts.append(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="6" fill="#f1f6f7"/>'
                  f'<text x="{sx + 8:.1f}" y="{sy - 6:.1f}">Via</text>')
     for c in ka.corners:
         i = int(np.clip(np.searchsorted(ref.d, c.apex_d), 0, len(ref.d) - 1))
         cx, cy = px(x[i], z[i])
-        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="9" fill="white" stroke="#333"/>'
-                     f'<text x="{cx:.1f}" y="{cy + 4:.1f}" text-anchor="middle">{c.number}</text>')
-    parts.append("</svg>")
-    legend = ('<div class="legend"><span><span class="sw" style="background:#1a9850"></span>guadagno</span>'
-              '<span><span class="sw" style="background:#d73027"></span>perdita</span>'
+        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="11" fill="#0a1f29" stroke="#a9c2cb"/>'
+                     f'<text x="{cx:.1f}" y="{cy + 4.5:.1f}" text-anchor="middle" style="fill:#f1f6f7">{c.number}</text>')
+    parts.append("</svg></div>")
+    legend = ('<div class="legend"><span><span class="sw" style="background:' + GAIN + '"></span>guadagni</span>'
+              '<span><span class="sw" style="background:' + LOSS + '"></span>perdi: più è largo, più tempo</span>'
               '<span class="muted">media dei giri validi rispetto al riferimento, ogni '
               f'{bin_m:.0f} m · orientamento della mappa da verificare su LMU</span></div>')
     if not compare:
@@ -167,20 +162,20 @@ def chart(ka: KeyAnalysis, channel: str, title: str, unit: str, scale: float, st
         return top + (hi - v) / (hi - lo) * (height - top - bottom)
 
     parts = [f'<svg width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}">',
-             f'<text x="{left}" y="13" style="font-weight:600">{_e(title)} ({_e(unit)})</text>',
-             f'<line x1="{left}" y1="{sy(lo):.1f}" x2="{width - right}" y2="{sy(lo):.1f}" stroke="#ccc"/>']
+             f'<text x="{left}" y="13" style="font-weight:600;fill:#f1f6f7;font-size:15px">{_e(title)} ({_e(unit)})</text>',
+             f'<line x1="{left}" y1="{sy(lo):.1f}" x2="{width - right}" y2="{sy(lo):.1f}" stroke="#2f5868"/>']
     for v in (lo, hi):
         parts.append(f'<text x="{left - 4}" y="{sy(v) + 4:.1f}" text-anchor="end">{v:.0f}</text>'
                      if abs(hi - lo) >= 5 else
                      f'<text x="{left - 4}" y="{sy(v) + 4:.1f}" text-anchor="end">{v:.2f}</text>')
     if channel == "delta":
-        parts.append(f'<line x1="{left}" y1="{sy(0):.1f}" x2="{width - right}" y2="{sy(0):.1f}" stroke="#aaa"/>')
+        parts.append(f'<line x1="{left}" y1="{sy(0):.1f}" x2="{width - right}" y2="{sy(0):.1f}" stroke="#5d8494"/>')
     for c in ka.corners:
         xx = sx(c.apex_d)
-        parts.append(f'<line x1="{xx:.1f}" y1="{top}" x2="{xx:.1f}" y2="{height - bottom}" stroke="#eee"/>'
+        parts.append(f'<line x1="{xx:.1f}" y1="{top}" x2="{xx:.1f}" y2="{height - bottom}" stroke="#1d4152"/>'
                      f'<text x="{xx:.1f}" y="{height - 6}" text-anchor="middle">{c.number}</text>')
     for values, color, dash in series:
-        parts.append(_poly(sx(d), sy(values), color, 1.3, dash))
+        parts.append(_poly(sx(d), sy(values), color, 1.6, dash))
     parts.append("</svg>")
     return "".join(parts)
 
@@ -192,11 +187,11 @@ def laps_table(ka: KeyAnalysis) -> str:
     rows = []
     for lap in ka.laps:
         tags = "".join(f'<span class="tag">{_e(r)}</span>' for r in lap.status.reasons) or \
-            '<span class="tag" style="background:#d9f0d3">valido</span>'
+            '<span class="tag ok">valido</span>'
         if lap.is_reference:
-            tags += '<span class="tag" style="background:#c6dbef">riferimento</span>'
+            tags += '<span class="tag ref">riferimento</span>'
         if ka.comparison is lap:
-            tags += '<span class="tag" style="background:#fdd0a2">confronto</span>'
+            tags += '<span class="tag cmp">confronto</span>'
         rows.append(f'<tr><td class="l">{_e(lap.label)}</td><td>{_t(lap.lap_time if lap.raw.closed else None)}</td>'
                     f'<td>{_signed(lap.delta_ref) if lap.raw.closed else "–"}</td><td class="l">{tags}</td></tr>')
     return ('<table><tr><th class="l">Giro</th><th>Tempo</th><th>Δ riferimento</th><th class="l">Stato</th></tr>'
@@ -292,12 +287,12 @@ def coaching_section(ka: KeyAnalysis, co: Coaching | None) -> str:
     if co.note:
         out.append(f'<p class="muted">{_e(co.note)}</p>')
     if co.plan:
-        out.append(f"<h3>Piano per la prossima sessione: le {len(co.plan)} curve dove perdi più tempo</h3><ol>")
+        out.append(f"<h3>Piano per la prossima sessione: le {len(co.plan)} curve dove perdi più tempo</h3><ol class=\"plan\">")
         by_no = {s.corner.number: s for s in ka.corner_summaries}
         for item in co.plan:
             s = by_no[item.corner]
             why = f"<b>Perché:</b> {_e(cause_text(s.cause))}<br>" if s.cause is not None and item.advice is not None else ""
-            out.append(f"<li><b>{_e(item.name)}</b> — perdi in media {_signed(s.loss_vs_ref)} a giro rispetto al "
+            out.append(f"<li><b>{_e(item.name)}</b><br>Perdi in media {_signed(s.loss_vs_ref)} a giro rispetto al "
                        f"riferimento ({_signed(s.loss_vs_ideal)} rispetto al giro ideale).<br>"
                        f"{why}<b>Esercizio:</b> {_e(item.exercise)}</li>")
         out.append("</ol>")
@@ -314,7 +309,7 @@ def top_section(ka: KeyAnalysis) -> str:
     out = []
     for rank, no in enumerate(ka.top_corners, start=1):
         s = by_no[no]
-        out.append(f'<div class="top"><b>{rank}. {_e(s.corner.name)}</b> — perdi in media '
+        out.append(f'<div class="top"><b>{rank}. {_e(s.corner.name)}</b><br>Perdi in media '
                    f'{_signed(s.loss_vs_ref)} rispetto al riferimento e {_signed(s.loss_vs_ideal)} rispetto al '
                    f'giro ideale · σ staccata {_f(s.brake_point_std, 1)} m · confidenza {s.confidence:.2f}</div>')
     return "".join(out)
@@ -329,29 +324,32 @@ def key_section(ka: KeyAnalysis, cfg: dict, co: Coaching | None = None) -> str:
     if ka.reference is None:
         return head + laps_table(ka) + ('<div class="note">Nessun giro valido completo: niente riferimento '
                                          'né analisi per questa combinazione.</div>')
-    info = [f"Riferimento: <b>{_t(ka.reference.lap_time)}</b> ({_e(ka.reference_source)})"]
+    stats = [(_t(ka.reference.lap_time), f"riferimento ({_e(ka.reference_source)})")]
+    info = []
     if ka.ideal is not None:
-        info.append(f"Giro ideale: <b>{_t(ka.ideal.time)}</b> "
-                    f"({_signed(ka.ideal.time - ka.reference.lap_time)}, {len(ka.ideal.pieces)} tratti"
+        stats.append((_t(ka.ideal.time), "giro ideale, i tuoi tratti migliori"))
+        info.append(f"Giro ideale: {_signed(ka.ideal.time - ka.reference.lap_time)} ({len(ka.ideal.pieces)} tratti"
                     + (f", {ka.ideal.merged_junctions} "
                        + ("raccordo unito" if ka.ideal.merged_junctions == 1 else "raccordi uniti")
                        + " per differenza di velocità" if ka.ideal.merged_junctions else "") + ")")
     if ka.comparison is not None:
         info.append(f"Confronto nei grafici: {_e(ka.comparison.label)} ({_t(ka.comparison.lap_time)})")
-    info.append(f"Giri validi: {ka.n_valid_session} in questa sessione"
-                + (f", {ka.prior_used} da sessioni precedenti" if ka.prior_used else ""))
-    parts = [head, "<p>" + " · ".join(info) + "</p>"]
+    stats.append((str(ka.n_valid_session), "giri validi in questa sessione"
+                  + (f", più {ka.prior_used} da sessioni precedenti" if ka.prior_used else "")))
+    parts = [head, '<div class="stats">' + "".join(f"<div><b>{v}</b>{text}</div>" for v, text in stats) + "</div>"]
+    if info:
+        parts.append('<p class="muted">' + ". ".join(info) + ".</p>")
     if not ka.enough_laps:
         parts.append(f'<div class="note">Con meno di {cfg["reference"]["min_valid_laps"]} giri validi '
                      'le stime e le priorità non vengono mostrate: le metriche sono solo informative.</div>')
     parts += [coaching_section(ka, co) if co is not None and co.enough_laps
               else "<h3>Le curve dove perdi più tempo</h3>" + top_section(ka),
+              "<h3>Dove guadagni e dove perdi</h3>", track_map(ka, rcfg["map_bin_m"]),
               "<h3>Giri</h3>", laps_table(ka),
-              "<h3>Mappa: dove guadagni e dove perdi</h3>", track_map(ka, rcfg["map_bin_m"]),
               "<h3>Telemetria sovrapposta al riferimento</h3>",
-              '<div class="legend"><span><span class="sw" style="background:#4575b4"></span>riferimento</span>'
-              '<span><span class="sw" style="background:#f46d43"></span>confronto</span>'
-              '<span><span class="sw" style="background:#7b3294"></span>ideale</span></div>',
+              '<div class="legend"><span><span class="sw" style="background:' + REF_COLOR + '"></span>riferimento</span>'
+              '<span><span class="sw" style="background:' + CMP_COLOR + '"></span>confronto</span>'
+              '<span><span class="sw" style="background:' + IDEAL_COLOR + '"></span>ideale</span></div>',
               chart(ka, "speed", "Velocità", "km/h", 3.6, rcfg["chart_step_m"], with_ideal=True),
               chart(ka, "delta", "Delta tempo (+ = più lento del riferimento)", "s", 1.0, rcfg["chart_step_m"]),
               chart(ka, "brake", "Freno", "%", 100.0, rcfg["chart_step_m"], 0.0, 100.0),
@@ -366,7 +364,7 @@ def key_section(ka: KeyAnalysis, cfg: dict, co: Coaching | None = None) -> str:
 
 
 def render(analysis: SessionAnalysis, cfg: dict, title: str, coachings: dict[str, Coaching] | None = None) -> str:
-    body = [f"<h1>Coach LMU · {_e(title)}</h1>",
+    body = [f"<h1>{_e(title)}</h1>",
             f'<p class="muted">Telemetria a {analysis.rate_hz:.0f} Hz · {analysis.total_laps} giri registrati. '
             'Il riferimento è il tuo miglior giro valido o, se l&#39;hai scelto, il giro più '
             'veloce visto con la tua stessa auto; il giro ideale unisce i tuoi tratti migliori. '

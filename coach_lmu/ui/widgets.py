@@ -6,7 +6,7 @@ from typing import Callable
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QPainter, QPen
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from coach_lmu.ui.theme import ACCENT, MUTED, PANEL2, TEXT, draw_glyph, px_font
 
@@ -59,21 +59,23 @@ def chip(text: str, checked: bool = False) -> QPushButton:
 class ChipChoice(QWidget):
     """A row of chips where exactly one is on."""
 
-    def __init__(self, options: list[tuple[str, str]], value: str, on_change: Callable[[str], None]) -> None:
+    def __init__(self, options: list[tuple[str, str]], value: str, on_change: Callable[[str], None],
+                 columns: int = 0) -> None:
         super().__init__()
-        lay = QHBoxLayout(self)
+        lay = QGridLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
+        columns = columns or len(options)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.buttons: dict[str, QPushButton] = {}
-        for key, text in options:
+        for i, (key, text) in enumerate(options):
             b = chip(text)
             self.group.addButton(b)
             self.buttons[key] = b
             b.clicked.connect(lambda _=False, k=key: on_change(k))
-            lay.addWidget(b)
-        lay.addStretch(1)
+            lay.addWidget(b, i // columns, i % columns)
+        lay.setColumnStretch(columns, 1)
         self.set_value(value)
 
     def set_value(self, value: str) -> None:

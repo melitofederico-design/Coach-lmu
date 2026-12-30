@@ -62,7 +62,7 @@ La pagina **Strategia** prepara la gara: giri, soste, turni dei piloti e se conv
 1. Scegli auto e pista. Tempo sul giro, benzina ed energia virtuale vengono dai tuoi giri validi; se non ce ne sono, vedi valori d'esempio da correggere.
 2. Scrivi durata, piloti e, se serve, le ore in cui sono liberi: «Anna 0-3, 5-6».
 3. **Cronometra una sosta** in prova libera e correggi i due tempi di sosta: quelli iniziali sono solo esempi, e decidono se il lico conviene.
-4. Con **«Copia per la chat della squadra»** mandi il piano ai compagni.
+4. Con **«Copia il piano»** mandi il piano ai compagni.
 
 **Quando conviene il lico.** Quando ti toglie una sosta e il tempo perso è meno di quello risparmiato ai box. Se il numero di soste resta uguale, no: spingi. La pagina ti dice quanto devi consumare a giro, in quanti giri farlo e sotto quale costo conviene.
 
