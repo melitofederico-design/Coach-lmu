@@ -2,6 +2,9 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.11.2
+- Corretto il testo che indicava il menu sbagliato quando manca l'assetto del giro migliore.
+
 ## 0.11.1
 - «Cosa vedo nei tuoi giri» ora confronta lo sterzo in più con la sessione del tuo giro migliore, invece di dire «più del necessario».
 - Parla di possibile problema d'assetto solo se è peggiorato in quasi tutte le curve; altrimenti chiede se lo senti anche tu.

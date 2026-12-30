@@ -190,6 +190,7 @@ def test_the_setup_of_the_best_lap():
     assert best_lap([fast], {1: a}, {}, CFG).is_last and best_lap([], {}, {}, CFG) is None
     unknown = best_lap([fast, slow], {2: b}, {2: "Monza/b"}, CFG)
     assert unknown.setup is None and unknown.since is None and "senza l'assetto" in A.best_text(unknown)
+    assert "qui sotto" in A.best_text(unknown) and "qui sopra" in A.best_text(best_lap([fast], {}, {}, CFG))
     at = datetime(2026, 12, 20, 20, tzinfo=timezone.utc).timestamp()
     assert unknown.saved_later(SavedSetup("Monza", "a", at + 1, a)) and not unknown.saved_later(SavedSetup("Monza", "a", at - 1, a))
 

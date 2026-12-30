@@ -206,7 +206,8 @@ def changes_text(diffs: list[Difference]) -> str:
 def best_text(b) -> str:
     """The latest session against the setup of the best lap (a ``BestLap``)."""
     if b.setup is None:
-        return "Quella sessione è stata registrata senza l'assetto. Se ricordi quale file usavi, sceglilo qui sotto."
+        where = "sopra" if b.is_last else "sotto"        # the latest session is corrected in the card above
+        return f"Quella sessione è stata registrata senza l'assetto. Se ricordi quale file usavi, sceglilo qui {where}."
     if b.is_last:
         return "L'hai fatto nell'ultima sessione: questi valori sono il tuo punto di partenza."
     if b.since is None:
