@@ -45,3 +45,6 @@ Manca una sosta completa registrata: ingresso dalla pista, rifornimento, riparte
 
 ## Q20 — Il muretto in una gara vera (aperta)
 Mai provato con LMU. Da verificare con `muretto.log`: se `mNumPitstops` conta anche i passaggi senza fermarsi e le penalità, se `mGamePhase` 6 compare con la safety car, che cosa pubblica LMU sul PC del pilota mentre guida un compagno, e se l'energia che LMU chiede di caricare corrisponde al valore consigliato.
+
+## Q21 — Medium o Wet (aperta)
+Da quanta acqua in poi le Wet sono più veloci delle Medium con la Mustang a Indianapolis? Servono almeno 3 giri validi per mescola con la stessa acqua, su almeno due livelli. Verificare anche che `mAvgPathWetness` segua quello che si vede in pista e che il nome della mescola sia giusto (Q18).

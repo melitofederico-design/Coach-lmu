@@ -8,10 +8,14 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from coach_lmu.core.race import RaceInfo, median
 from coach_lmu.core.strategy import Race, parse_drivers, plan
 from coach_lmu.sources.base import RaceFrame
+
+if TYPE_CHECKING:
+    from coach_lmu.core.rain import Fit
 
 GREEN, SAFETY_CAR = 5, 6               # mGamePhase
 
@@ -39,6 +43,11 @@ class Call:
     lico: Lico | None = None
     measured: bool = True              # False: still the numbers of the plan
     safety_car: bool = False
+    most: int = 1                      # laps of a full load
+    share: float = 0.0                 # of a full load, per lap
+    reserve: float = 0.0               # laps left on board at a stop
+    water: float = 0.0                 # on the racing line, 0..1
+    fit: "Fit | None" = None           # other tyres are faster on this water (core/rain.py)
 
 
 @dataclass(frozen=True)
@@ -160,7 +169,8 @@ class PitWall:
         lap = me.laps + 1
         used = share * (100 if by_energy else cap)
         if now.stops == 0:
-            return Call(lap, now.laps, 0, None, None, 0.0, False, None, used, by_energy, lico, measured, f.phase == SAFETY_CAR)
+            return Call(lap, now.laps, 0, None, None, 0.0, False, None, used, by_energy, lico, measured, f.phase == SAFETY_CAR,
+                        now.most, share, self.r.reserve_laps)
         old = self.call.box if self.call is not None else None
         last = lap - 1 + now.reach
         box = max(lap, math.floor(last + 1e-9))
@@ -170,7 +180,7 @@ class PitWall:
         spare = self.cfg["finish_margin_laps"] if now.stops == 1 else 0.0       # never one more stop for a drop
         return Call(lap, now.laps, now.stops, box, (min(box, max(lap, lap - 1 + now.laps - now.stops * now.most)), box),
                     min(1.0, (coming + self.r.reserve_laps + spare) * share), self.r.new_tyres(self.stops + 1), self._driver(),
-                    used, by_energy, lico, measured, f.phase == SAFETY_CAR)
+                    used, by_energy, lico, measured, f.phase == SAFETY_CAR, now.most, share, self.r.reserve_laps)
 
     # -- the race as it goes -------------------------------------------------------
     def update(self, f: RaceFrame, info: RaceInfo | None) -> bool:

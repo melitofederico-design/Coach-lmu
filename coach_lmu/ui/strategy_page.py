@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoub
                                QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from coach_lmu.coaching import strategy_it as T
-from coach_lmu.core.strategy import Plan, Race, in_the_wet, lico, plan, with_lico
+from coach_lmu.core.strategy import Plan, Race, in_the_wet, lico, plan, rain_plan, with_lico
 from coach_lmu.ui.pages import item, table
 from coach_lmu.ui.theme import ACCENT, BG, LINE, MUTED, PANEL2, ROAD, SIDE, TEXT, WARN, px_font
 from coach_lmu.ui.widgets import card, chip, label, restyle
@@ -27,6 +27,7 @@ FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
           ("tyre_every", "Gomme nuove ogni quante soste (0 = mai)", 0, 20, 0, ""),
           ("reserve_laps", "Riserva a ogni sosta", 0, 5, 1, " giri"),
           ("wet_pct", "Quanto è più lento il giro sul bagnato", 0, 60, 0, " %"),
+          ("rain_from", "Pioggia prevista dal giro (0 = no)", 0, 1000, 0, ""),
           ("lico_save_pct", "Lico: quanto risparmi a giro", 0, 40, 1, " %"),
           ("lico_cost_s", "Lico: quanto perdi a giro", 0, 10, 2, " s"))
 MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "stop_s", "refuel_s", "tyre_s", "lico_save_pct", "lico_cost_s"}
@@ -206,7 +207,8 @@ class StrategyPage(QWidget):
         cl.addStretch(1)
         cl = column("Se cambia qualcosa")
         self.wet = label("", wrap=True)
-        for w in (self.wet, label(T.SAFETY_CAR, wrap=True), label(T.ALSO, "muted", wrap=True)):
+        self.rain = label("", wrap=True)
+        for w in (self.rain, self.wet, label(T.SAFETY_CAR, wrap=True), label(T.ALSO, "muted", wrap=True)):
             cl.addWidget(w)
         cl.addStretch(1)
         cl = column("Per la squadra")
@@ -301,6 +303,11 @@ class StrategyPage(QWidget):
         self.lico_note = label("", wrap=True)
         cl.addWidget(self.lico_note)
         lay.addWidget(c)
+        c, cl = card(margins=(20, 14, 20, 16))
+        cl.addWidget(label("Gomme da asciutto o Wet", "h2"))
+        self.tyres = label("", wrap=True)
+        cl.addWidget(self.tyres)
+        lay.addWidget(c)
         lay.addStretch(1)
         self._keep = QTimer(self)
         self._keep.setSingleShot(True)
@@ -369,6 +376,7 @@ class StrategyPage(QWidget):
         self.source.setText(T.measure_text(m) + (" Hai cambiato qualche valore a mano." if m and self.by_hand == self.view.key_id else ""))
         self.reset_btn.setVisible(m is not None and self.by_hand == self.view.key_id)
         self.lico_note.setText(T.lico_measured(m))
+        self.tyres.setText(T.tyres_text(self.view.tyres))
         self.stop_note.setText(f"{T.stop_kinds(r)} {T.stop_text(r, self.view.stops)}")
         warning = T.stop_warning(r, self.cfg["strategy"]["stop_min_s"])
         self.warning.setText(warning)
@@ -379,6 +387,7 @@ class StrategyPage(QWidget):
         if p is None:
             self.headline.setText("Con questi consumi un pieno non basta per un giro: controlla i dati della gara.")
             self.wet.setText("")
+            self.rain.setText("")
             self._edit(True)
             return
         self.advice = lico(r, p, self.cfg["strategy"]["min_gain_s"])
@@ -392,6 +401,7 @@ class StrategyPage(QWidget):
         restyle(self.verdict, "midgain" if self.advice.kind == "yes" else "h2")
         self.verdict.setText(verdict)
         self.why.setText(why)
+        self.rain.setText(self._rain())
         self.wet.setText(T.wet_text(p, plan(in_the_wet(r)), r))
         rows = T.rows(r, p)
         self.table.setRowCount(len(rows))
@@ -401,9 +411,13 @@ class StrategyPage(QWidget):
         self.table.setFixedHeight(min(len(rows), 12) * 36 + 40)
         self.driven.setText("Tempo di guida: " + ", ".join(f"{n} {T.clock(t)}" for n, t in p.driven().items()))
 
+    def _rain(self) -> str:
+        return T.rain_text(self.race, rain_plan(self.race, self.plan, self.cfg["rain"]["unknown_tyre_s"]))
+
     # -- for the team --------------------------------------------------------------
     def text(self) -> str:
-        return T.shared(self.key_box.currentText(), self.race, self.plan, plan(in_the_wet(self.race)), self.advice, self.lico_measured)
+        return T.shared(self.key_box.currentText(), self.race, self.plan, plan(in_the_wet(self.race)), self.advice, self.lico_measured,
+                        self._rain() if self.race.rain_from >= 1 else "")
 
     def _copy(self) -> None:
         QApplication.clipboard().setText(self.text())

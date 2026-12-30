@@ -21,6 +21,7 @@ class Race:
     tyre_every: float = 2.0            # new tyres at every so many stops; 0: never
     reserve_laps: float = 1.0          # left on board at every stop
     wet_pct: float = 10.0              # slower lap in the rain
+    rain_from: float = 0.0             # the lap on which it is expected, to the end; 0: not
     lico_save_pct: float = 10.0
     lico_cost_s: float = 0.5
     drivers: str = "Pilota 1\nPilota 2\nPilota 3"
@@ -43,6 +44,26 @@ class Race:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    def drive_s(self, first: int, laps: int) -> float:
+        rainy = max(0, first + laps - max(first, round(self.rain_from))) if self.rain_from >= 1 else 0
+        return laps * self.lap_s + rainy * self.lap_s * self.wet_pct / 100
+
+    def laps_in(self, seconds: float) -> int:
+        """Finished in that time, from the start."""
+        dry = round(self.rain_from) - 1 if self.rain_from >= 1 else 0
+        if self.rain_from < 1 or seconds <= dry * self.lap_s:
+            return math.floor(seconds / self.lap_s)
+        return dry + math.floor((seconds - dry * self.lap_s) / (self.lap_s * (1 + self.wet_pct / 100)))
+
+    def swap_stop(self, lengths: list[int]) -> int | None:
+        """The first stop, from 1, at which the rain has come (or comes at once): there the wets can go on."""
+        end = 0
+        for i, k in enumerate(lengths[:-1], 1):
+            end += k
+            if self.rain_from >= 1 and end >= round(self.rain_from) - 1:
+                return i
+        return None
 
     @property
     def share(self) -> float:
@@ -86,6 +107,7 @@ class Stint:
     add: float                         # share taken on at the stop before it
     tyres: bool                        # new ones at the stop before it
     window: tuple[int, int] | None     # laps between which the stop after it can be made without adding one
+    wet: bool = False                  # at that stop the rain has come: wets, if the track asks for them
 
 
 @dataclass(frozen=True)
@@ -141,20 +163,26 @@ def _fills(lengths: list[int], share: float, reserve: float) -> list[float]:
     return out
 
 
+def _standing(r: Race, lengths: list[int]) -> list[float]:
+    swap = r.swap_stop(lengths)
+    return [r.stop_s + (r.tyre_s if r.new_tyres(i) or i == swap else 0.0) for i in range(1, len(lengths))]
+
+
 def _stop_time(r: Race, laps: int, stops: int, most: int, share: float) -> float:
-    return sum(r.standing(i + 1) for i in range(stops)) + r.refuel_s * sum(_fills(_lengths(laps, stops, most), share, r.reserve_laps))
+    lengths = _lengths(laps, stops, most)
+    return sum(_standing(r, lengths)) + r.refuel_s * sum(_fills(lengths, share, r.reserve_laps))
 
 
 def _distance(r: Race, stops: int, most: int, share: float, extra_s: float = 0.0) -> int:
     """Laps done with that many stops, whether or not the load is enough. The lap under way at the end is finished."""
     total, laps = r.hours * 3600 - extra_s, 0
-    new = math.floor(total / r.lap_s) + 1
+    new = r.laps_in(total) + 1
     for _ in range(20):                                      # the stops take time, so there are fewer laps, so ...
         if new == laps:
             break
         laps = new
         lost = _stop_time(r, min(laps, (stops + 1) * most), stops, most, share)
-        new = max(1, math.floor((total - lost) / r.lap_s) + 1)
+        new = max(1, r.laps_in(total - lost) + 1)
     return min(laps, new)
 
 
@@ -189,17 +217,18 @@ def plan(r: Race, stops: int | None = None) -> Plan | None:
         return None
     lengths = _lengths(laps, n, most)
     fills = _fills(lengths, r.share, r.reserve_laps)
-    spans, t = [], 0.0
+    spans, t, lap, standing, swap = [], 0.0, 1, _standing(r, lengths), r.swap_stop(lengths)
     for i, k in enumerate(lengths):
         if i:
-            t += r.standing(i) + r.refuel_s * fills[i - 1]
-        spans.append((t, t + k * r.lap_s))
-        t = spans[-1][1]
+            t += standing[i - 1] + r.refuel_s * fills[i - 1]
+        spans.append((t, t + r.drive_s(lap, k)))
+        t, lap = spans[-1][1], lap + k
     who = _assign(spans, parse_drivers(r.drivers), r.double)
     stints, first = [], 1
     for i, (k, (a, b)) in enumerate(zip(lengths, spans)):
         window = (max(1, laps - (n - i) * most), (i + 1) * most) if i < n else None
-        stints.append(Stint(k, first, a, b, who[i], fills[i - 1] if i else 0.0, i > 0 and r.new_tyres(i), window))
+        stints.append(Stint(k, first, a, b, who[i], fills[i - 1] if i else 0.0, i > 0 and (r.new_tyres(i) or i == swap), window,
+                            swap is not None and i == swap))
         first += k
     return Plan(laps, stints, t)
 
@@ -244,4 +273,29 @@ def with_lico(r: Race, a: LicoAdvice) -> Plan | None:
 
 def in_the_wet(r: Race) -> Race:
     """Slower laps, the same consumption per lap: on the safe side, in the wet a lap takes less."""
-    return replace(r, lap_s=r.lap_s * (1 + r.wet_pct / 100))
+    return replace(r, lap_s=r.lap_s * (1 + r.wet_pct / 100), rain_from=0.0)
+
+
+@dataclass(frozen=True)
+class RainPlan:
+    """What the driver can do about the rain expected from a lap on."""
+    stop: int | None                   # the first planned stop with rain; None: no stop left
+    lap: int                           # its lap, or the last of the race
+    slicks: int                        # laps in the rain until then
+    move: tuple[int, int] | None       # (stop, lap): a planned stop can wait or come forward to the rain, none added
+    cost_s: float                      # of a stop made for the tyres only
+    even_s: float                      # what the wets must gain a lap for that stop to pay
+
+
+def rain_plan(r: Race, p: Plan, tyre_s: float) -> RainPlan | None:
+    """``tyre_s``: what a tyre change takes while the plan does not know."""
+    x = round(r.rain_from)
+    if r.rain_from < 1 or x > p.laps:
+        return None
+    ends = [s.first + s.laps - 1 for s in p.stints[:-1]]
+    i = r.swap_stop([s.laps for s in p.stints])
+    lap = ends[i - 1] if i else p.laps
+    slicks = max(0, lap - x + 1)
+    move = next(((k, x - 1) for k, s in enumerate(p.stints[:-1], 1) if slicks and s.window[0] <= x - 1 <= s.window[1]), None)
+    cost = r.stop_s + (r.tyre_s or tyre_s)
+    return RainPlan(i, lap, slicks, move, cost, cost / slicks if slicks else 0.0)

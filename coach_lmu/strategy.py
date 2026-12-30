@@ -9,6 +9,7 @@ from pathlib import Path
 from coach_lmu.core.analysis import _common, track_id
 from coach_lmu.core.lico import Measured, measure, use_by_lap
 from coach_lmu.core.pitstop import Passage, Stops, measure_stops, passages
+from coach_lmu.core.rain import Tyres, compare
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.strategy import Race
 from coach_lmu.storage import paths
@@ -21,6 +22,7 @@ class StrategyView:
     key_id: str = ""
     measured: Measured | None = None
     stops: Stops | None = None
+    tyres: Tyres | None = None             # slicks and wets compared on the water
 
 
 def _passages(db, cfg: dict, track: str) -> list[Passage]:
@@ -46,6 +48,8 @@ def load(db, cfg: dict, key_id: str = "") -> StrategyView:
     if not keys:
         return StrategyView([])
     key_id = key_id if key_id in keys else keys[0]
+    k = RefKey.from_id(key_id)
+    tyres = compare(db.laps_with_water(k.vehicle, k.track, k.track_length_m, cfg["rain"]["trusted_from"]), cfg["rain"])
     sessions = []
     for sid, _, laps in reversed(db.traces_by_session(key_id)[-cfg["lico"]["last_sessions"]:]):
         try:
@@ -56,13 +60,13 @@ def load(db, cfg: dict, key_id: str = "") -> StrategyView:
         if uses:
             sessions.insert(0, (laps, uses, most))
     if not sessions:
-        return StrategyView(keys, key_id)
+        return StrategyView(keys, key_id, tyres=tyres)
     flat = iter(_common([t for laps, _, _ in sessions for t in laps]))
     sessions = [([next(flat) for _ in laps], uses, most) for laps, uses, most in sessions]
     corners = db.corner_map(track_id(RefKey.from_id(key_id))) or []
     key, laps = RefKey.from_id(key_id), [t for laps, _, _ in sessions for t in laps]
     stops = measure_stops(_passages(db, cfg["strategy"], key.track), key.vehicle, key.track, laps[-cfg["lico"]["last_laps"]:], cfg["strategy"])
-    return StrategyView(keys, key_id, measure(sessions, corners, cfg["lico"]), stops)
+    return StrategyView(keys, key_id, measure(sessions, corners, cfg["lico"]), stops, tyres)
 
 
 def with_stops(r: Race, s: Stops | None) -> Race:

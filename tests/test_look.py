@@ -111,6 +111,22 @@ def test_home_callouts_cover_neither_the_road_nor_each_other(themed):
     assert seen == [n] and w.pages.currentIndex() == 1 and w.analysis.selected == n
 
 
+def test_strategy_with_rain_is_not_cut(themed):
+    from dataclasses import replace
+    from test_rain import KNOWN, RACE
+    w = _window()
+    w.resize(*SMALLEST)
+    w.show()
+    w.go(7)
+    assert _wait(themed, lambda: not w.busy)
+    w.strategy.race, w.strategy.view.tyres = replace(RACE, rain_from=260.0), KNOWN
+    w.strategy._fill()
+    for _ in range(9):
+        themed.processEvents()
+    _keep(w.strategy, "strategy-rain")
+    assert _cut(w.strategy) == []
+
+
 def test_pit_wall_on_the_hud_and_in_the_window(themed):
     from coach_lmu.coaching import pitwall_it as T
     from coach_lmu.core.pitwall import Call, Lico
@@ -118,10 +134,12 @@ def test_pit_wall_on_the_hud_and_in_the_window(themed):
     from coach_lmu.ui.live_panel import LivePanel
     push = Call(36, 292, 7, 41, (39, 41), 0.98, True, "B", 2.38, True)
     save = Call(141, 292, 7, 141, (139, 141), 0.98, True, "B", 2.41, True, Lico(0.015, 2.36, True, 6))
+    from coach_lmu.core.rain import Fit
+    rain = Call(260, 60, 2, 260, (260, 260), 1.0, True, None, 2.38, True, fit=Fit("Medium", 12.3, True))
     end = Call(290, 38, 0, None, None, 0, False, None, 2.38, True)
     o = Overlay(OverlaySettings())
     e = o.elements["wall"]
-    for i, c in enumerate((push, save, end)):
+    for i, c in enumerate((push, save, end, rain)):
         o.set_wall(c)
         for text, px, room in ((T.stop_line(c), 21, 328), (T.detail(c), 18, 328), (T.pace_line(c), 20, 328)):
             assert QFontMetrics(theme.px_font(px)).horizontalAdvance(text) <= room, text

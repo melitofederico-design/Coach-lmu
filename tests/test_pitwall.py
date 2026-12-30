@@ -149,7 +149,7 @@ def test_only_in_a_race():
 
 def test_texts():
     c = Call(36, 292, 7, 41, (39, 41), 0.98, True, "B", 2.41, True, Lico(0.015, 2.36, True, 6))
-    assert T.stop_line(c) == "Box alla fine del giro 41, tra 5 giri" and T.detail(c) == "Benzina e gomme, riparti con il 98%"
+    assert T.stop_line(c) == "Box alla fine del giro 41, tra 5 giri" and T.detail(c) == "Carica al 98%, gomme nuove"
     assert T.pace_line(c) == "Lico: 2,36% a giro, ora 2,41"
     text = T.panel(c)
     assert "7 soste" in text and "dal giro 39 al 41" in text and "sale B" in text

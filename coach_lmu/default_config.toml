@@ -193,6 +193,16 @@ pace_laps = 3                    # a car's pace: median of its last N laps
 warn_laps = [3, 1]               # spoken when the fuel or the energy lasts this many laps
 low_margin_laps = 0.5            # "just enough" when less than this is left at the finish
 
+[rain]
+band = 0.1                       # laps are grouped by water on the racing line in steps of this share
+least_water = 0.1                # below this the track counts as dry
+min_laps = 3                     # of each tyre in a group, to compare them
+trusted_from = "2026-12-31"      # before this day the name of the tyres in the archive can be wrong (0.21.0)
+min_gain_lap_s = 0.5             # a smaller difference between the tyres says nothing
+sure_laps = 2                    # laps in a row with the wrong tyres before it is said
+unknown_tyre_s = 20.0            # guess for a tyre change, while the plan has none
+min_gain_s = 10.0                # a stop of its own must give back at least this
+
 [pit_wall]
 pace_laps = 5                    # your pace: median of the last N laps under green and out of the pits
 average_laps = 10                # consumption: mean of the last N such laps ...

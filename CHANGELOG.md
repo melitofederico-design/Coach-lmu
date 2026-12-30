@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.25.0
+- «Strategia»: scrivi da quale giro prevedi la pioggia. Il piano rallenta i giri da lì in poi e ti dice a quale sosta montare le Wet, o quanto costa fermarsi apposta.
+- Confronto tra gomme da asciutto e Wet sui tuoi giri, in base all'acqua in pista. Servono almeno 3 giri validi per tipo con la stessa acqua.
+- In gara il muretto ti dice quando le gomme montate sono le più lente e se conviene rientrare subito o aspettare la sosta. Finché non hai giri per confrontarle, tace.
+
 ## 0.24.0
 - Muretto in gara: a ogni giro l'app rifà il piano con consumo, passo e tempo reali. Ti dice a voce, in rettilineo, quando fermarti e cosa fare alla sosta: solo benzina o anche gomme.
 - Se un piccolo risparmio toglie una sosta, ti chiede di fare lico e ti dà l'obiettivo a giro. Quando non serve più, te lo dice.

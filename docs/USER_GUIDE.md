@@ -136,7 +136,14 @@ In gara l'app rifà il piano a ogni giro, con il consumo e il passo che stai ten
 
 Il riquadro **Muretto** nell'HUD mostra il giro della sosta, cosa fare e il consumo da tenere. Nei primi giri usa i consumi del piano. I dettagli sono nella finestra dell'app. Si spegne in *Impostazioni → Voce → Muretto in gara*.
 
-Benzina e gomme le imposti sempre tu nel gioco. Il muretto non consiglia quali gomme montare con la pioggia. Quando guida un compagno, serve il coach acceso sul suo PC con lo stesso piano.
+Benzina e gomme le imposti sempre tu nel gioco. Quando guida un compagno, serve il coach acceso sul suo PC con lo stesso piano.
+
+### Pioggia: gomme da asciutto o Wet
+1. **Prima della gara, in prova libera:** con benzina simile e pioggia costante fai 4 giri di riscaldamento e almeno 3 validi con le Medium, poi lo stesso con le Wet. Ripeti con più pioggia. In **Strategia**, sotto «Gomme da asciutto o Wet», leggi quali sono più veloci e con quanta acqua.
+2. **Nel piano:** in «Modifica i dati della gara» scrivi da quale giro prevedi la pioggia. L'app ti dice a quale sosta montare le Wet, o quanto devono farti guadagnare perché convenga fermarsi apposta.
+3. **In gara:** «Alla prossima sosta monta le Wet» oppure «Rientra adesso e monta le Wet». Lo stesso, al contrario, quando la pista si asciuga.
+
+Senza giri per confrontarle il muretto non dice niente sulle gomme. Se non riesci a tenere l'auto in pista, monta le Wet senza aspettarlo.
 
 ### Traffico
 In *Impostazioni → Traffico*:

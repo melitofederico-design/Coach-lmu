@@ -12,11 +12,17 @@ def _n(v: float, digits: int = 2) -> str:
     return f"{v:.{digits}f}".replace(".", ",")
 
 
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _laps(n: int) -> str:
     return "1 giro" if n == 1 else f"{n} giri"
 
 
 def work(c: Call) -> str:
+    if c.fit is not None:
+        return f"benzina e gomme {c.fit.name}"
     return "benzina e gomme" if c.tyres else "solo benzina"
 
 
@@ -34,10 +40,17 @@ def stop_line(c: Call) -> str:
 def detail(c: Call) -> str:
     if c.box is None:
         return f"Al traguardo: {_laps(c.laps_left)}"
-    return f"{work(c).capitalize()}, riparti con il {round(c.fill * 100)}%"
+    tyres = f"gomme {c.fit.name}" if c.fit is not None else "gomme nuove" if c.tyres else "solo benzina"
+    return f"Carica al {round(c.fill * 100)}%, {tyres}"
+
+
+def rain_line(c: Call) -> str:
+    return "" if c.fit is None else f"{c.fit.name}: {_n(c.fit.gain_s, 1)} s a giro più veloci"
 
 
 def pace_line(c: Call) -> str:
+    if c.fit is not None:
+        return rain_line(c)
     unit = "%" if c.energy else " l"
     if c.lico is not None:
         return f"Lico: {target(c)}, ora {_n(c.used)}"
@@ -55,6 +68,8 @@ def panel(c: Call | None) -> str:
     if c.driver:
         lines.append(f"Alla sosta sale {c.driver}.")
     lines.append(pace_line(c) + ".")
+    if c.water >= 0.05:
+        lines.append(f"Acqua in pista: {round(c.water * 100)}%.")
     if not c.measured:
         lines.append("Consumi ancora presi dal piano: servono 2 giri puliti.")
     return "\n".join(lines)
@@ -71,6 +86,7 @@ class WallCoach:
         self._box = self._stops = None                       # as last known to the driver
         self._lico = False
         self._sc = False
+        self._fit: tuple[str, bool] | None = None
         self._held: dict[str, tuple[object, int]] = {}       # what -> (value, since lap)
 
     def _sure(self, what: str, value: object, lap: int) -> bool:
@@ -87,20 +103,31 @@ class WallCoach:
         out: list[str] = []
         if stops_made != self._stop:                         # a new stint, everything starts again
             self._stop, self._called = stops_made, set()
+            self._fit = None
             self._box = self._stops = None
             self._held.pop("box", None), self._held.pop("stops", None)
         if c.safety_car and not self._sc and c.box is not None:
             out.append("Safety car. Se la corsia box è aperta, fermati adesso." if c.window[0] <= c.lap
                        else "Safety car. Resta fuori, è presto per fermarsi.")
         self._sc = c.safety_car
+        fit = (c.fit.name, c.fit.now) if c.fit is not None else None
+        if fit is not None and fit != self._fit and (self._fit is None or c.fit.now):
+            gain = f"sono più veloci di circa {_n(c.fit.gain_s, 0)} secondi a giro"
+            out.append(f"Rientra adesso e monta le {c.fit.name}, {gain}." if c.fit.now
+                       else f"Alla prossima sosta monta le {c.fit.name}, {gain}.")
+            if c.fit.now:
+                self._called |= {0, 1}
+        self._fit = fit or self._fit
+        if c.fit is not None and c.fit.now:                  # one thing at a time
+            return out
         if c.box is not None:
             to = c.box - c.lap
             if to <= 0 and 0 not in self._called:
                 self._called |= {0, 1}
-                out.append(f"Box alla fine di questo giro. {work(c).capitalize()}.")
+                out.append(f"Box alla fine di questo giro. {_cap(work(c))}.")
             elif 0 < to <= self.cfg["warn_laps"] and 1 not in self._called:
                 self._called.add(1)
-                out.append(f"Box tra {_laps(to)}. {work(c).capitalize()}.")
+                out.append(f"Box tra {_laps(to)}. {_cap(work(c))}.")
         if not c.measured or c.safety_car:
             return out
         want = c.lico is not None

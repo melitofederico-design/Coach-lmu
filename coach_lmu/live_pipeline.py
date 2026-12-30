@@ -33,8 +33,9 @@ from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveRefer
 from coach_lmu.core.pitwall import Call, PitWall
 from coach_lmu.core.race import RaceInfo, RaceTracker
 from coach_lmu.core.rivals import RivalLaps
+from coach_lmu.core.rain import RainWatch, Tyres, WaterLap, compare
 from coach_lmu.core.strategy import Race
-from coach_lmu.sources.base import (CarState, Event, RaceFrame, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
+from coach_lmu.sources.base import (CarState, Compound, Event, RaceFrame, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
 
 _TERMINAL = (SourceState.ENDED, SourceState.ERROR)
@@ -64,6 +65,7 @@ class ReferenceBundle:
     text: str
     keep: bool = False                  # only a message: the current reference stays
     trial: TrialStatus | None = None    # the engineer's trial under way for this car, track and conditions
+    tyres: Tyres | None = None          # slicks and wets compared on the water, on every lap known
     progress: str = ""                  # "Riscaldamento: giro 2 di 4", "Giri validi: 3 di 5"
 
 
@@ -183,7 +185,7 @@ class LiveWorker(threading.Thread):
                  on_update: Callable[[LiveUpdate], None], analysis: AnalysisWorker | None = None,
                  first_analysis_after_s: float = 2.0, race: RaceTracker | None = None,
                  race_coach: RaceCoach | None = None, wall: PitWall | None = None, wall_coach: WallCoach | None = None,
-                 wall_log: Callable[[str], None] | None = None, on_error: Callable[[str], None] | None = None) -> None:
+                 rain: RainWatch | None = None, wall_log: Callable[[str], None] | None = None, on_error: Callable[[str], None] | None = None) -> None:
         super().__init__(name="live", daemon=True)
         self.on_error = on_error
         self.events, self.tracker, self.coach = events, tracker, coach
@@ -191,6 +193,7 @@ class LiveWorker(threading.Thread):
         self.first_analysis_after_s = first_analysis_after_s
         self.race, self.race_coach = race, race_coach
         self.wall, self.wall_coach, self.wall_log = wall, wall_coach, wall_log
+        self.rain, self._call = rain, None
         self._state: HudState | None = None
         self._pending_ref: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
@@ -217,6 +220,8 @@ class LiveWorker(threading.Thread):
                 b = self._pending_ref.get_nowait()
             except queue.Empty:
                 return text
+            if b.tyres is not None and self.rain is not None:
+                self.rain.tyres = b.tyres
             if b.keep:
                 text = b.text
                 continue
@@ -268,11 +273,18 @@ class LiveWorker(threading.Thread):
         self.history.append(ev)
         if isinstance(ev, SessionInfo):
             self.tracker.on_session(ev)
+            if self.rain is not None:
+                self.rain.water, self.rain.compound = ev.avg_path_wetness, ev.front_compound
             self.history = [ev] + [e for e in self.history if isinstance(e, RivalLap)]
             self._session_t0 = None
             self._first_done = False
         elif isinstance(ev, ScoringSample):
             self.tracker.on_scoring(ev)
+            if self.rain is not None:
+                self.rain.water = ev.avg_path_wetness
+        elif isinstance(ev, Compound):
+            if self.rain is not None:
+                self.rain.compound = ev.front
         elif isinstance(ev, RivalLap):
             if self.analysis is not None and self._first_done:
                 self._submit()
@@ -296,7 +308,7 @@ class LiveWorker(threading.Thread):
         if self.wall is not None:
             if self.wall.update(f, info):
                 self._wall_call(self.wall.call)
-            call = self.wall.call
+            call = self._call
         says = []
         if self.race_coach is not None and self._state is not None:
             st = self._state
@@ -312,6 +324,9 @@ class LiveWorker(threading.Thread):
                                   processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _wall_call(self, call: Call | None) -> None:
+        if self.rain is not None:
+            call = self.rain.apply(call)
+        self._call = call
         says = self.wall_coach.on_call(call, self.wall.stops) if self.wall_coach is not None else []
         self.coach.wall = says if self.wall_voice else []                # what was not said last lap is old
         if self.wall_log is not None and call is not None:
@@ -388,9 +403,10 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             ka = next(k for k in analysis.keys if current in k.laps)
             status = trial_status(db, ka, cfg, before) if db else None
             progress = lap_progress(db, ka, cfg, status, earlier)
+            tyres = compare_tyres(db, ka.key, analysis.keys, cfg["rain"])
             if ka.reference is None or not ka.corners:
                 return ReferenceBundle(None, [], "Nessun riferimento: arriva con il primo giro valido dopo il riscaldamento "
-                                                 f"(uscita dai box e {cfg['lap_filter']['warmup_laps']} giri).", progress=progress)
+                                                 f"(uscita dai box e {cfg['lap_filter']['warmup_laps']} giri).", progress=progress, tyres=tyres)
             ref_metrics = [s.ref for s in ka.corner_summaries]
             live_ref = LiveReference.build(ka.key.as_id(), ka.reference, ka.corners, ref_metrics,
                                            cfg["metrics"]["exit_speed_distance_m"], ka.targets)
@@ -404,12 +420,24 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             text = f"Riferimento {int(m)}:{s:06.3f} ({ka.reference_source})"
             if not found:
                 text += " · " + M.FOCUS_EMPTY.format(focus=M.FOCUS_LABELS[focus])
-            return ReferenceBundle(live_ref, advice, text, trial=status, progress=progress)
+            return ReferenceBundle(live_ref, advice, text, trial=status, progress=progress, tyres=tyres)
         finally:
             if db is not None:
                 db.close()
 
     return run
+
+
+def compare_tyres(db, key, keys: list, cfg: dict) -> Tyres:
+    """Every lap of this car here: the archive and the ones just driven, which is how the race itself teaches."""
+    from coach_lmu.core import track
+    laps = db.laps_with_water(key.vehicle, key.track, key.track_length_m, cfg["trusted_from"]) if db else []
+    for ka in keys:
+        for lap in ka.valid_laps:
+            water = track.of(lap.trace).get("wet")
+            if water is not None:
+                laps.append(WaterLap(water, lap.trace.lap_time, ka.key.compound))
+    return compare(laps, cfg)
 
 
 def lap_progress(db, ka, cfg: dict, status: TrialStatus | None, earlier: dict[str, list]) -> str:
@@ -530,6 +558,7 @@ class LiveSession:
                                  race=RaceTracker(cfg["race"]),
                                  race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic),
                                  wall=PitWall(plan or Race(), cfg["pit_wall"]), wall_coach=WallCoach(cfg["pit_wall"]),
+                                 rain=RainWatch(cfg["rain"], (plan or Race()).stop_s, (plan or Race()).tyre_s),
                                  wall_log=wall_log, on_error=on_error)
         self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
                                        on_error)

@@ -11,6 +11,7 @@ import numpy as np
 
 from coach_lmu.core.corners import CornerDef
 from coach_lmu.core.laps import LapTrace
+from coach_lmu.core.rain import WaterLap
 from coach_lmu.core.rivals import RIVAL_LABEL, fuel_band
 from coach_lmu.core.session_summary import SessionSummary
 
@@ -361,6 +362,18 @@ class Database:
         return self.conn.execute(
             """SELECT * FROM sessions s WHERE EXISTS (SELECT 1 FROM laps l WHERE l.session_id = s.id AND l.lap_time > 0)
                AND NOT EXISTS (SELECT 1 FROM lap_traces t WHERE t.session_id = s.id)""").fetchall()
+
+    def laps_with_water(self, vehicle: str, track: str, length_m: int, since: str = "") -> list[WaterLap]:
+        """Valid laps with any tyres in any weather, without reading the traces."""
+        out = []
+        for r in self.conn.execute(
+                f"""SELECT t.key_id, t.lap_time, t.track FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+                    WHERE t.track IS NOT NULL AND s.recorded_at >= ? AND NOT {_WARM} ORDER BY t.id""", (since,)):
+            v, tr, length, _, compound = r["key_id"].split("|")
+            water = json.loads(r["track"]).get("wet")
+            if (v, tr, int(length)) == (vehicle, track, length_m) and water is not None:
+                out.append(WaterLap(water, r["lap_time"], compound))
+        return out
 
     def progress_keys(self) -> list[str]:
         """Keys with saved valid laps, the one driven last first."""

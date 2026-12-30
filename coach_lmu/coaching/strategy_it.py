@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from coach_lmu.core.lico import Measured
 from coach_lmu.core.pitstop import Stops
-from coach_lmu.core.strategy import LicoAdvice, Plan, Race
+from coach_lmu.core.rain import Tyres
+from coach_lmu.core.strategy import LicoAdvice, Plan, Race, RainPlan
 
 
 def num(v: float, digits: int = 1) -> str:
@@ -141,6 +142,43 @@ def lico_measured(m: Measured | None) -> str:
     return text
 
 
+def rain_text(r: Race, a: RainPlan | None) -> str:
+    """The rain that is expected in the last part of the race."""
+    if a is None and r.rain_from >= 1:
+        return f"Il giro {round(r.rain_from)} è oltre la fine della gara: la pioggia non cambia il piano."
+    if a is None:
+        return "Se prevedi pioggia, scrivi da quale giro in «Modifica i dati della gara»."
+    head = f"Pioggia prevista dal giro {round(r.rain_from)}. "
+    if a.stop is not None and a.slicks == 0:
+        return head + (f"Coincide con la sosta {a.stop} (giro {a.lap}): se la pista è già bagnata monti lì le Wet, senza soste in più. "
+                       "Se è ancora asciutta, resta su gomme da asciutto e decidi alla sosta dopo.")
+    if a.move is not None:
+        return head + f"Puoi spostare la sosta {a.move[0]} al giro {a.move[1]} senza aggiungerne, e montare lì le Wet se è già bagnato."
+    where = f"alla sosta {a.stop} (giro {a.lap})" if a.stop is not None else "all'arrivo"
+    n = "1 giro" if a.slicks == 1 else f"{a.slicks} giri"
+    return head + (f"Fino {where} sono {n} con le gomme da asciutto. Fermarti prima solo per le Wet costa circa {num(a.cost_s, 0)} s: "
+                   f"conviene se con le Wet guadagni più di {num(a.even_s)} s a giro.")
+
+
+def tyres_text(t: Tyres | None) -> str:
+    """Medium against wets on the driver's own laps."""
+    how = (f"Per confrontarle: con benzina simile fai almeno 3 giri validi con le {t.slick if t else 'Medium'} e 3 con le Wet, dopo il "
+           "riscaldamento, con la stessa acqua in pista. Ripeti con più acqua.")
+    if t is None or not t.bands:
+        return f"Non ho ancora giri sul bagnato. {how}"
+    lines = []
+    for b in t.bands:
+        head = f"Acqua {round(b.low * 100)}-{round(b.high * 100)}%: "
+        if b.gain is None:
+            lines.append(head + f"{b.slicks} giri con le {t.slick}, {b.wets} con le Wet. Ne servono almeno 3 per tipo.")
+        elif abs(b.gain) < 0.5:
+            lines.append(head + "si equivalgono.")
+        else:
+            lines.append(head + f"{'Wet' if b.gain > 0 else t.slick} più veloci di {num(abs(b.gain))} s a giro "
+                                f"({b.slicks} giri contro {b.wets}).")
+    return "\n".join(lines + ([] if len(t.compared) > 1 else [how]))
+
+
 def wet_text(dry: Plan, wet: Plan | None, r: Race) -> str:
     if wet is None:
         return ""
@@ -160,14 +198,14 @@ def rows(r: Race, p: Plan) -> list[tuple[str, ...]]:
     out = []
     for i, s in enumerate(p.stints):
         out.append((str(i + 1), s.driver or "nessuno libero", f"{clock(s.begin, r.start)} - {clock(s.end, r.start)}",
-                    f"{s.laps} ({s.first}-{s.first + s.laps - 1})", "pieno" if i == 0 else f"+{s.add * 100:.0f}%{' e gomme' if s.tyres else ''}", window_text(s.window)))
+                    f"{s.laps} ({s.first}-{s.first + s.laps - 1})", "pieno" if i == 0 else f"+{s.add * 100:.0f}%{' e gomme' if s.tyres else ''}{', Wet se bagnato' if s.wet else ''}", window_text(s.window)))
     return out
 
 
 COLUMNS = ("Stint", "Pilota", "Orario", "Giri", "Prima dello stint", "Finestra sosta")
 
 
-def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measured: bool) -> str:
+def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measured: bool, rain: str = "") -> str:
     """The whole plan as text, for the team chat."""
     verdict, why = lico_text(r, a, measured)
     lines = [f"PIANO GARA · {name}" if name else "PIANO GARA", f"{num(r.hours)} ore · {headline(r, p)}", limit_text(r), ""]
@@ -175,5 +213,5 @@ def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measure
         lines.append(f"{row[0]}. {row[1]} · {row[2]} · giri {row[3]} · prima: {row[4]} · "
                      + ("arrivo" if row[5] == "arrivo" else f"sosta: {row[5]}"))
     lines += ["", "Tempo di guida: " + ", ".join(f"{n} {clock(t)}" for n, t in p.driven().items()), "", f"{verdict}. {why}",
-              wet_text(p, wet, r), SAFETY_CAR]
+              rain or wet_text(p, wet, r), SAFETY_CAR]
     return "\n".join(lines)
