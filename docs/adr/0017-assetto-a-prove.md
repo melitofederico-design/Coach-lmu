@@ -1,6 +1,6 @@
 # ADR-0017 — Assetto a prove
 
-Stato: accettata (0.8.0)
+Stato: sostituita in parte da ADR-0018 (0.9.0): restano il confronto dei tempi e le gomme solo mostrate
 
 ## Contesto
 L'utente chiede consigli di assetto. Il significato dei dati (temperature, ripartizione, barre) non è ancora verificato in pista (Q14) e gli intervalli ideali per auto non sono noti.

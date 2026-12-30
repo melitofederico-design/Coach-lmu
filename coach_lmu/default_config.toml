@@ -129,6 +129,7 @@ warn_laps = [3, 1]               # spoken when the fuel or the energy lasts this
 low_margin_laps = 0.5            # "just enough" when less than this is left at the finish
 
 [setup]
+snapshot_within_min = 15         # the setup in use is noted only if the recording ended this recently
 min_laps = 3                     # valid laps before and after a change
 noise_factor = 2.0               # a difference counts beyond this many standard errors ...
 min_change_s = 0.05              # ... and never below this

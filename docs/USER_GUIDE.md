@@ -103,12 +103,16 @@ In *Impostazioni → Traffico*:
 - **Anche auto affiancate (sperimentale):** «auto a destra», «auto a sinistra», «libero». La precisione delle posizioni online non è ancora misurata: **non usarla al posto degli specchietti.**
 
 ## Assetto
-1. In **Assetto** scegli cosa fa l'auto (per esempio «Sovrasterza») e in quale punto della curva.
-2. L'app propone **una** modifica. Falla nel gioco e premi **«Ho fatto questa modifica»**. Se la tua auto non ha quella regolazione, premi «Proponi un'altra».
-3. Guida almeno 3 giri validi, con benzina simile a prima. L'app confronta il giro tipico: «Tienila», «Torna al valore di prima» o nessuna differenza chiara.
-4. Se torni indietro premi **«Sono tornato a prima»**, così la prova successiva parte dall'assetto giusto.
+L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modifiche le fai tu nel gioco.
 
-Le proposte sono regole generali, non calcoli sulla tua auto. L'app non cambia mai l'assetto da sola. Pista che si gomma, gomme usate e la tua confidenza con la pista incidono sul confronto: più giri fai, più è affidabile.
+1. In **Assetto** controlla il file indicato come usato nell'ultima sessione. LMU non dice quale è caricato: se non è quello, scegli quello giusto.
+2. Scegli cosa fa l'auto e in quale punto della curva. L'app propone **una** modifica che la tua auto permette, con il valore di adesso.
+3. Falla nel gioco e **salva l'assetto**: se non lo salvi, l'app non vede la modifica.
+4. Ferma e riavvia il coach, poi guida almeno 3 giri validi con benzina simile a prima. In «Cosa hai cambiato» trovi le differenze e se ti hanno reso più veloce.
+
+Con **Confronta due assetti** vedi solo le regolazioni diverse tra due file della stessa auto.
+
+La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.
 
 ## Guida in VR: modalità solo audio
 In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»**. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).

@@ -104,10 +104,7 @@ class MainWindow(QMainWindow):
         self.analysis.corner_renamed.connect(self._rename_corner)
         self.progress.key_requested.connect(self.load_progress)
         self.trials.key_requested.connect(self.load_setup)
-        self.trials.trial_started.connect(
-            lambda key, b, ph, c: self.load_setup(key, lambda db: db.add_setup_change(key, b, ph, c)))
-        self.trials.trial_removed.connect(
-            lambda key, no: self.load_setup(key, lambda db: db.remove_setup_change(key, no)))
+        self.trials.setup_chosen.connect(self._setup_chosen)
         self.sessions.open_requested.connect(self.open_session)
         self.sessions.selection_changed.connect(self._buttons)
         self.setup.changed.connect(self._settings_changed)
@@ -511,6 +508,10 @@ class MainWindow(QMainWindow):
                 db.close()
 
         self._job(work, self.setup_ready.emit, "Leggo le prove di assetto…", "setup")
+
+    def _setup_chosen(self, key_id: str, session_id: int, f) -> None:
+        import time
+        self.load_setup(key_id, lambda db: db.save_setup(session_id, key_id, f.ref, f.setup.to_json(), time.time()))
 
     def _on_setup(self, view) -> None:
         self._job_done()

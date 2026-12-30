@@ -267,6 +267,9 @@ def _analyze_session(ref: str):
             co = coach(ka, config, db.previous_advice(key_id, sid))
             db.save_advice(sid, key_id, co.history())
             coachings[key_id] = co
+        from coach_lmu.setup_history import note_setup
+        for ka in analysis.keys:
+            note_setup(db, sid, ka.key, path, config["setup"])
         return sid, analysis, config, coachings
     finally:
         db.close()

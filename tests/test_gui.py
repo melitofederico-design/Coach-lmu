@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import os
 import struct
 import threading
 import time
@@ -383,8 +384,14 @@ def test_line_view_and_progress_pages(app):
     win.hide()
 
 
-def test_setup_trial_from_symptom_to_verdict(app):
+def test_setup_page_reads_the_drivers_file(app, tmp_path, monkeypatch):
     from coach_lmu.ui.main_window import SETUP
+    from test_setup import svm
+    folder = tmp_path / "game" / "Synthetic Ring"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path / "game"))
+    mine = folder / "mine.svm"
+    mine.write_bytes(svm(car="Synthetic_GT3 GT3").encode("cp1252"))
     _record(1, laps="4")
     win = _window()
     win.show()
@@ -392,21 +399,25 @@ def test_setup_trial_from_symptom_to_verdict(app):
     assert _wait(app, lambda: not win.busy and win.result is not None)
     win.go(SETUP)
     page = win.trials
-    assert _wait(app, lambda: not win.busy and bool(page.view.keys))
-    page.behaviour.buttons["over"].click()
-    page.phase.buttons["exit"].click()
-    assert page.offer.id == "tc_up"
+    assert _wait(app, lambda: not win.busy and page.view.used is not None)
+    assert page.view.used_ref == "Synthetic Ring/mine" and not page.uneven.isHidden()
+    assert "(ora b22)" in page.title.text()
     page.skip_btn.click()
-    assert page.offer.id == "arb_rear_soft"
-    page.try_btn.click()
-    assert _wait(app, lambda: not win.busy and len(page.view.trials) == 1)
-    assert page.view.trials[0].verdict.kind == "waiting" and not page.try_btn.isEnabled()      # one change at a time
+    assert "b22" not in page.title.text()
+    (folder / "zz.svm").write_bytes(svm(car="Synthetic_GT3 GT3", spring=5).encode("cp1252"))
+    mine.write_bytes(svm(car="Synthetic_GT3 GT3", bias=23).encode("cp1252"))
+    t = time.time() + 5
+    os.utime(mine, (t, t))
+    before = mine.read_bytes()
     _record(2, laps="4")
     win.load_latest()
     assert _wait(app, lambda: not win.busy and win.result[0] == 2)
     win.go(SETUP)
-    assert _wait(app, lambda: not win.busy and page.view.trials[0].verdict.kind != "waiting")
-    assert page.view.trials[0].verdict.laps == 4 and page.try_btn.isEnabled()
-    page.trial_removed.emit(page.view.key_id, page.view.trials[0].no)
-    assert _wait(app, lambda: not win.busy and not page.view.trials)
+    assert _wait(app, lambda: not win.busy and len(page.view.trials) == 1)
+    assert [d.as_text() for d in page.view.trials[0].changes] == ["Ripartizione di frenata: b22 → b23"]
+    assert page.view.trials[0].verdict.laps == 4
+    assert page.diff_table.rowCount() == 2
+    page._chosen(next(i for i, f in enumerate(page.view.files) if f.name == "zz"))
+    assert _wait(app, lambda: not win.busy and page.view.used_ref == "Synthetic Ring/zz")
+    assert mine.read_bytes() == before and len(list(folder.iterdir())) == 2              # the game folder is untouched
     win.hide()

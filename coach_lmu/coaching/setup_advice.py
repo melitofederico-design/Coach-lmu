@@ -1,87 +1,106 @@
-"""From what the driver feels to one setup change at a time (ADR-0017). Pure. Italian text.
+"""From what the driver feels to one change of *this* setup (ADR-0018). Pure. Italian text.
 
-The rules are the general ones of vehicle dynamics, not measurements of this car: the app says so,
-and the trial decides. Nothing here is a number the app has not measured.
+Which setting to touch is general vehicle dynamics; whether the car has it, its value and its limits
+come from the driver's own file. The lap times decide.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Change:
-    id: str
-    text: str
-    why: str
-
-
-_C = {c.id: c for c in (
-    Change("bias_rear", "Sposta la ripartizione di frenata di un passo verso il posteriore",
-           "Le ruote davanti frenano un po' meno e conservano aderenza per girare."),
-    Change("bias_front", "Sposta la ripartizione di frenata di un passo verso l'anteriore",
-           "Il posteriore frena un po' meno e resta più stabile."),
-    Change("abs_up", "Alza l'ABS di un passo", "Interviene prima che le ruote si blocchino."),
-    Change("tc_up", "Alza il controllo di trazione di un passo", "Limita prima lo slittamento quando riapri il gas."),
-    Change("tc_down", "Abbassa il controllo di trazione di un passo",
-           "Il posteriore spinge di più e aiuta l'auto a chiudere la curva."),
-    Change("arb_front_soft", "Ammorbidisci di un passo la barra antirollio anteriore",
-           "L'asse anteriore guadagna aderenza in appoggio."),
-    Change("arb_rear_soft", "Ammorbidisci di un passo la barra antirollio posteriore",
-           "L'asse posteriore guadagna aderenza in appoggio."),
-    Change("arb_rear_stiff", "Irrigidisci di un passo la barra antirollio posteriore",
-           "Sposta aderenza dal posteriore all'anteriore."),
-    Change("arb_front_stiff", "Irrigidisci di un passo la barra antirollio anteriore",
-           "Sposta aderenza dall'anteriore al posteriore."),
-    Change("wing_up", "Aumenta di un passo l'ala posteriore",
-           "Più carico dietro nelle curve veloci; perdi un po' di velocità in rettilineo."),
-    Change("wing_down", "Riduci di un passo l'ala posteriore",
-           "Il bilanciamento va verso l'anteriore nelle curve veloci e guadagni in rettilineo."),
-    Change("spring_rear_soft", "Ammorbidisci di un passo le molle posteriori",
-           "Il posteriore trova più trazione in uscita."),
-    Change("preload_up", "Aumenta di un passo il precarico del differenziale",
-           "Le ruote posteriori restano più legate e l'auto è più stabile quando lasci il gas."),
-    Change("preload_down", "Riduci di un passo il precarico del differenziale",
-           "L'auto gira più liberamente quando lasci il gas."),
-)}
+from coach_lmu.core.carsetup import NAMES, CarSetup, Difference
 
 BEHAVIOURS = (("under", "Sottosterza (non gira)"), ("over", "Sovrasterza (scappa dietro)"),
-              ("lock_front", "Blocca davanti"), ("lock_rear", "Blocca dietro"))
+              ("lock_front", "Blocca davanti"), ("lock_rear", "Blocca dietro"), ("kerbs", "Salta sui cordoli"))
 PHASES = (("entry", "In ingresso"), ("mid", "A centro curva"), ("exit", "In uscita"), ("fast", "Nelle curve veloci"))
 
+BIAS, PRESSURE, ABS = "CONTROLS.RearBrake", "CONTROLS.BrakePressure", "CONTROLS.AntilockBrakeSystemMap"
+TC, CUT, SLIP = "CONTROLS.TractionControlMap", "CONTROLS.TCPowerCutMap", "CONTROLS.TCSlipAngleMap"
+ARB_F, ARB_R, TOE_R = "SUSPENSION.FrontAntiSway", "SUSPENSION.RearAntiSway", "SUSPENSION.RearToeIn"
+WING, PRELOAD = "REARWING.RW", "DRIVELINE.DiffPreload"
+
+# (field, direction): the direction in words and why. Steps are positions in the garage menu.
+_MOVES: dict[tuple[str, int], tuple[str, str]] = {
+    (BIAS, +1): ("un passo verso il posteriore", "Le ruote davanti frenano un po' meno e tengono aderenza per girare."),
+    (BIAS, -1): ("un passo verso l'anteriore", "Il posteriore frena un po' meno e resta più stabile."),
+    (PRESSURE, -1): ("un passo in meno", "A pedale premuto a fondo le ruote arrivano meno facilmente al bloccaggio."),
+    (ABS, -1): ("un passo in meno", "LMU indica la mappa più alta come la più sottosterzante."),
+    (ABS, +1): ("un passo in più", "LMU indica la mappa più alta come la più sottosterzante: l'ingresso è più stabile."),
+    (TC, +1): ("un passo in più", "Interviene prima quando le ruote slittano."),
+    (TC, -1): ("un passo in meno", "Lascia slittare di più il posteriore e aiuta a chiudere la curva."),
+    (CUT, +1): ("un passo in più", "Quando interviene toglie più potenza."),
+    (CUT, -1): ("un passo in meno", "Quando interviene toglie meno potenza."),
+    (SLIP, +1): ("un passo in più", "Interviene prima quando il posteriore va di traverso."),
+    (SLIP, -1): ("un passo in meno", "Lascia ruotare di più l'auto con il gas."),
+    (ARB_F, -1): ("un passo più morbida", "L'anteriore guadagna aderenza in appoggio."),
+    (ARB_F, +1): ("un passo più dura", "Sposta aderenza dall'anteriore al posteriore."),
+    (ARB_R, -1): ("un passo più morbida", "Il posteriore guadagna aderenza in appoggio."),
+    (ARB_R, +1): ("un passo più dura", "Sposta aderenza dal posteriore all'anteriore."),
+    (TOE_R, +1): ("un passo in più", "Il posteriore è più stabile; scalda un po' di più le gomme."),
+    (WING, +1): ("un passo in più", "Più carico dietro nelle curve veloci, un po' meno velocità in rettilineo."),
+    (WING, -1): ("un passo in meno", "Sposta il bilanciamento in avanti nelle curve veloci e guadagni in rettilineo."),
+    (PRELOAD, +1): ("un passo in più", "L'auto è più stabile quando lasci il gas. Non tutti lo trovano efficace in LMU."),
+    (PRELOAD, -1): ("un passo in meno", "L'auto gira più liberamente quando lasci il gas. Non tutti lo trovano efficace in LMU."),
+    ("FRONT.Spring", -1): ("un passo più morbide", "L'anteriore guadagna aderenza; controlla che non tocchi sotto."),
+    ("REAR.Spring", -1): ("un passo più morbide", "Il posteriore guadagna aderenza e trazione."),
+    ("REAR.RideHeight", +1): ("un passo più alta", "Sposta il bilanciamento aerodinamico in avanti."),
+    ("REAR.RideHeight", -1): ("un passo più bassa", "Sposta il bilanciamento aerodinamico verso il posteriore."),
+    ("FRONT.SlowBump", -1): ("un passo più morbida", "Il peso arriva sull'anteriore in modo più graduale quando freni e inserisci."),
+    ("FRONT.FastBump", -1): ("un passo più morbida", "La sospensione anteriore assorbe meglio il colpo."),
+    ("REAR.FastBump", -1): ("un passo più morbida", "La sospensione posteriore assorbe meglio il colpo."),
+}
+
 # the easiest to undo first
-_RULES: dict[tuple[str, str], tuple[str, ...]] = {
-    ("under", "entry"): ("bias_rear", "arb_front_soft", "preload_down"),
-    ("under", "mid"): ("arb_front_soft", "arb_rear_stiff"),
-    ("under", "exit"): ("arb_rear_stiff", "arb_front_soft", "tc_down"),
-    ("under", "fast"): ("wing_down", "arb_front_soft"),
-    ("over", "entry"): ("bias_front", "arb_rear_soft", "preload_up"),
-    ("over", "mid"): ("arb_rear_soft", "arb_front_stiff"),
-    ("over", "exit"): ("tc_up", "arb_rear_soft", "spring_rear_soft"),
-    ("over", "fast"): ("wing_up", "arb_rear_soft"),
-    ("lock_front", ""): ("bias_rear", "abs_up"),
-    ("lock_rear", ""): ("bias_front", "abs_up"),
+_RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
+    ("under", "entry"): ((BIAS, +1), (ABS, -1), (ARB_F, -1), ("FRONT.SlowBump", -1), (PRELOAD, -1)),
+    ("under", "mid"): ((ARB_F, -1), (ARB_R, +1), ("FRONT.Spring", -1), ("REAR.RideHeight", +1)),
+    ("under", "exit"): ((SLIP, -1), (TC, -1), (ARB_R, +1), (ARB_F, -1)),
+    ("under", "fast"): (("REAR.RideHeight", +1), (WING, -1), (ARB_F, -1)),
+    ("over", "entry"): ((BIAS, -1), (ABS, +1), (TOE_R, +1), (PRELOAD, +1), (ARB_R, -1)),
+    ("over", "mid"): ((ARB_R, -1), (ARB_F, +1), ("REAR.Spring", -1), ("REAR.RideHeight", -1)),
+    ("over", "exit"): ((CUT, +1), (SLIP, +1), (TC, +1), (ARB_R, -1), ("REAR.Spring", -1), (TOE_R, +1)),
+    ("over", "fast"): ((WING, +1), ("REAR.RideHeight", -1), (ARB_R, -1)),
+    ("lock_front", ""): ((BIAS, +1), (PRESSURE, -1)),
+    ("lock_rear", ""): ((BIAS, -1), (PRESSURE, -1)),
+    ("kerbs", ""): (("REAR.FastBump", -1), ("FRONT.FastBump", -1)),
 }
 
 
-REVERT = "revert"                # stored like a change: the driver went back to the setup before it
+@dataclass(frozen=True)
+class Change:
+    field: str
+    step: int
+    text: str
+    why: str
+
+    @property
+    def id(self) -> tuple[str, int]:
+        return self.field, self.step
 
 
 def needs_phase(behaviour: str) -> bool:
     return behaviour in ("under", "over")
 
 
-def change(change_id: str) -> Change | None:
-    return _C.get(change_id)
+def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
+            labels: dict[tuple[str, int], str] | None = None) -> Change | None:
+    """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
+
+    ``labels``: what the game calls each position, as far as the driver's own files for this car show it.
+    """
+    for field, step in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]:
+        if (field, step) in discarded or not setup.can_move(field, step):
+            continue
+        how, why = _MOVES[field, step]
+        v = setup.values[field]
+        target = (labels or {}).get((field, v.index + step)) if v.index == v.right else None
+        now = f"da {v.label} a {target}" if target else f"ora {v.label}"
+        return Change(field, step, f"{NAMES[field]}: {how} ({now})", why)
+    return None
 
 
-def options(behaviour: str, phase: str) -> list[Change]:
-    return [_C[i] for i in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]]
-
-
-def suggest(behaviour: str, phase: str, discarded: set[str]) -> Change | None:
-    """The first change for this symptom that was not already tried without success, or skipped."""
-    return next((c for c in options(behaviour, phase) if c.id not in discarded), None)
+def changes_text(diffs: list[Difference]) -> str:
+    return "\n".join(d.as_text() for d in diffs)
 
 
 def verdict_text(v) -> str:

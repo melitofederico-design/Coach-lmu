@@ -6,8 +6,12 @@ import pytest
 
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.config import load_defaults
+from coach_lmu.core.carsetup import NAMES, CarSetup, differences, parse, same_car, same_track, uneven
+from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import tyres, verdict
+from coach_lmu.setup_history import guess, trials
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState, TelemetrySample
+from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
 
 CFG = load_defaults()["setup"]
@@ -32,17 +36,6 @@ def test_verdict():
     v = verdict(laps(100.0, 100.1, 99.9, fuel=0.8), laps(99.0, 99.1, 98.9, fuel=0.3), CFG)
     assert v.kind == "fuel" and "Non confrontabile" in A.verdict_text(v)
     assert A.verdict_text(verdict(base, laps(99.4, 99.5, 99.3), CFG)) == "Giro tipico 0,60 s più veloce. Tienila."
-
-
-def test_every_symptom_has_changes_and_opposites_differ():
-    for b, _ in A.BEHAVIOURS:
-        for ph, _ in A.PHASES:
-            opts = A.options(b, ph)
-            assert opts and len({c.id for c in opts}) == len(opts)
-            assert A.suggest(b, ph, {c.id for c in opts}) is None
-            assert A.suggest(b, ph, {opts[0].id}) == opts[1]
-    for ph, _ in A.PHASES:
-        assert not {c.id for c in A.options("under", ph)} & {c.id for c in A.options("over", ph)}
 
 
 def _with_states(events, temp_k=363.15, pressure=170.0):
@@ -72,15 +65,110 @@ def test_tyres_inside_outside_and_plausibility():
     assert tyres(ev, CFG) == []
 
 
-def test_a_reverted_change_is_not_the_base_of_the_next():
-    from coach_lmu.ui.setup_page import judge
-    row = lambda i, after, c: {"id": i, "after_session": after, "change_id": c}
+SVM = """VehicleClassSetting="{car} WEC2026"
+UpgradeSetting=(1,0,0,0)
+[GENERAL]
+FuelSetting={fuel}//x
+[REARWING]
+RWSetting=0//P1
+[SUSPENSION]
+FrontAntiSwaySetting=18//30x3 6-6 (dura)
+RearAntiSwaySetting=0//Separata
+RearToeInSetting=18//0.12 °
+[CONTROLS]
+RearBrakeSetting={bias}//b{bias}
+TractionControlMapSetting=6//6
+TCPowerCutMapSetting=7//7
+TCSlipAngleMapSetting=5//Linked
+AntilockBrakeSystemMapSetting=0//N/A
+[DRIVELINE]
+DiffPreloadSetting=0//Non-adjustable
+[FRONTLEFT]
+SpringSetting={spring}//s{spring}
+FastBumpSetting=3//4
+[FRONTRIGHT]
+SpringSetting={spring}//s{spring}
+FastBumpSetting=1//2
+"""
+
+
+def svm(car="Ford_Mustang_LMGT3 GT3", bias=22, spring=9, fuel=50):
+    return SVM.format(car=car, bias=bias, spring=spring, fuel=fuel)
+
+
+def test_parse_diff_and_sides():
+    a, b = parse(svm()), parse(svm(bias=17, fuel=10))
+    d = differences(b, a)
+    assert [(x.field, x.step, x.as_text()) for x in d] == [
+        ("CONTROLS.RearBrake", 1, "Ripartizione di frenata: b17 → b22")]                # fuel is not a setup change
+    assert differences(a, parse(svm().replace("(dura)", "(hard)").replace("Separata", "Detached"))) == []
+    assert uneven(a) == ["Ammortizzatori, compressione veloce davanti: 4 sx / 2 dx"]
+    assert CarSetup.from_json(a.to_json()) == a
+    assert parse("not a setup") is None
+
+
+def test_what_can_move():
+    s = parse(svm())
+    can = lambda f: (s.can_move(f, -1), s.can_move(f, 1))
+    assert can("SUSPENSION.FrontAntiSway") == (True, False)            # marked as the hardest
+    assert can("SUSPENSION.RearAntiSway") == (False, True)             # detached
+    assert can("REARWING.RW") == (False, True)
+    for f in ("CONTROLS.AntilockBrakeSystemMap", "CONTROLS.TCSlipAngleMap", "DRIVELINE.DiffPreload", "REAR.Spring"):
+        assert can(f) == (False, False)
+
+
+def test_only_possible_changes_with_the_current_value():
+    s = parse(svm())
+    assert A.suggest(s, "under", "entry", set()).text == "Ripartizione di frenata: un passo verso il posteriore (ora b22)"
+    assert "(da b22 a 51.2)" in A.suggest(s, "under", "entry", set(), {("CONTROLS.RearBrake", 23): "51.2"}).text
+    for b, _ in A.BEHAVIOURS:
+        for ph, _ in A.PHASES:
+            tried = set()
+            while (c := A.suggest(s, b, ph, tried)) is not None:
+                assert s.can_move(*c.id) and c.field in NAMES
+                tried.add(c.id)
+    assert {f for (f, _) in A._MOVES} <= set(NAMES)
+    assert {m for r in A._RULES.values() for m in r} <= set(A._MOVES)
+
+
+def test_car_and_track_names():
+    assert same_car("Ford Mustang LMGT3", "Ford_Mustang_LMGT3 GT3 WEC2026")
+    assert same_car("Oreca 07", "LMP2 Oreca_07 WEC2026")
+    assert not same_car("Oreca 07", "Ford_Mustang_LMGT3 GT3 WEC2026")
+    assert same_track("Watkins Glen International", "Watkins Glen International")
+    assert not same_track("Watkins Glen International", "Watkinsglen Short")
+
+
+def test_saved_setups_are_read_from_the_game_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path))
+    (tmp_path / "Monza").mkdir()
+    (tmp_path / "Monza" / "a.svm").write_bytes(svm().encode("cp1252"))
+    (tmp_path / "Monza" / "bad.svm").write_bytes(b"\x00\xff")
+    (found,) = saved_setups()
+    assert found.ref == "Monza/a" and found.setup.values["SUSPENSION.RearToeIn"].label == "0.12 °"
+    monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path / "none"))
+    assert saved_setups() == []
+
+
+def test_guess_of_the_setup_in_use():
+    key = RefKey("Ford Mustang LMGT3", "Monza", 5793, "asciutto")
+    f = lambda name, t, folder="Monza", car="Ford_Mustang_LMGT3 GT3": SavedSetup(folder, name, t, parse(svm(car=car)))
+    files = [f("other car", 9, car="LMP2 Oreca_07"), f("other track", 8, "Spa"), f("new", 5), f("old", 1)]
+    assert guess(key, files, []).name == "new"
+    assert guess(key, files, [{"ref": "Monza/old", "taken_at": 6}]).name == "old"       # nothing saved since
+    assert guess(key, files, [{"ref": "Monza/old", "taken_at": 4}]).name == "new"
+    assert guess(key, files, [{"ref": "Monza/gone", "taken_at": 6}]) is None
+    assert guess(key, files[:2], []) is None
+
+
+def test_each_setup_against_the_most_similar_one():
+    a, b, c = parse(svm()), parse(svm(bias=23)), parse(svm(spring=8))
     good, bad, best = laps(100.0, 100.1, 99.9), laps(101.0, 101.1, 100.9), laps(99.0, 99.1, 98.9)
-    sessions = [(1, "", good), (2, "", bad), (3, "", best)]
-    rows = [row(1, 1, "tc_up"), row(2, 2, A.REVERT), row(3, 2, "arb_rear_soft")]
-    a, b = judge(rows, sessions, CFG)
-    assert (a.verdict.kind, a.reverted) == ("worse", True)
-    assert b.verdict.kind == "better" and b.verdict.change_s == pytest.approx(-1.0)     # against 100.0, not 101.0
-    # kept instead: the next change starts from the slower setup
-    assert judge([rows[0], row(3, 2, "arb_rear_soft")], sessions, CFG)[1].verdict.change_s == pytest.approx(-2.0)
-    assert judge([row(1, 0, "tc_up")], sessions, CFG)[0].verdict.kind == "no_base"
+    sessions = [(1, "", good), (2, "", bad), (3, "", best), (4, "", best)]
+    one, two = trials(sessions, {1: a, 2: b, 3: c, 4: c}, CFG)
+    assert [d.field for d in one.changes] == ["CONTROLS.RearBrake"] and one.verdict.kind == "worse"
+    # b was undone: c is a + softer springs, so it is judged against a
+    assert [d.field for d in two.changes] == ["FRONT.Spring"]
+    assert two.verdict.change_s == pytest.approx(-1.0) and two.verdict.laps == 6
+    assert len(trials(sessions, {1: a, 2: b, 3: a}, CFG)) == 1                          # going back is not a trial
+    assert trials(sessions, {}, CFG) == []

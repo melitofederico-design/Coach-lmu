@@ -129,6 +129,17 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     """,
+    # v9: the setup driven in a session, as it was then (replaces setup_changes, unused since 0.9.0)
+    """
+    CREATE TABLE session_setups (
+        session_id INTEGER NOT NULL REFERENCES sessions(id),
+        key_id TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        data TEXT NOT NULL,
+        taken_at REAL NOT NULL,
+        PRIMARY KEY (session_id, key_id)
+    );
+    """,
 ]
 
 
@@ -263,20 +274,14 @@ class Database:
         return [r[0] for r in self.conn.execute(
             "SELECT DISTINCT key_id FROM lap_traces WHERE session_id < ? ORDER BY key_id", (before_session_id,))]
 
-    # -- setup changes -----------------------------------------------------------
-    def add_setup_change(self, key_id: str, behaviour: str, phase: str, change_id: str) -> None:
+    # -- setups used --------------------------------------------------------------
+    def save_setup(self, session_id: int, key_id: str, ref: str, data: str, taken_at: float) -> None:
         with self.conn:
-            self.conn.execute("""INSERT INTO setup_changes (key_id, after_session, behaviour, phase, change_id)
-                                 VALUES (?, (SELECT COALESCE(MAX(id), 0) FROM sessions), ?, ?, ?)""",
-                              (key_id, behaviour, phase, change_id))
+            self.conn.execute("INSERT OR REPLACE INTO session_setups (session_id, key_id, ref, data, taken_at) "
+                              "VALUES (?,?,?,?,?)", (session_id, key_id, ref, data, taken_at))
 
-    def remove_setup_change(self, key_id: str, change_no: int) -> None:
-        """The latest trial, with the step back that may follow it."""
-        with self.conn:
-            self.conn.execute("DELETE FROM setup_changes WHERE key_id = ? AND id >= ?", (key_id, change_no))
-
-    def setup_changes(self, key_id: str) -> list[sqlite3.Row]:
-        return self.conn.execute("SELECT * FROM setup_changes WHERE key_id = ? ORDER BY id", (key_id,)).fetchall()
+    def setups_used(self, key_id: str) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM session_setups WHERE key_id = ? ORDER BY session_id", (key_id,)).fetchall()
 
     # -- corner maps (stable numbering, user names) ---------------------------
     def corner_map(self, track_id: str) -> list[CornerDef]:

@@ -1,4 +1,4 @@
-"""The setup page: a symptom, one change to try, and whether it worked."""
+"""The setup page: the driver's own setup, one change to try, what was changed and whether it worked."""
 
 from __future__ import annotations
 
@@ -8,44 +8,24 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from coach_lmu.coaching import setup_advice as A
+from coach_lmu.core.carsetup import NAMES, CarSetup, differences, uneven
 from coach_lmu.core.reference import RefKey
-from coach_lmu.core.setup import Tyre, Verdict, tyres, verdict
+from coach_lmu.core.setup import Tyre, tyres
+from coach_lmu.setup_history import Trial, for_car, trials
+from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.widgets import ChipChoice, card, clear, label
-
-
-@dataclass
-class Trial:
-    no: int
-    change_id: str
-    verdict: Verdict
-    reverted: bool = False
-
-
-def judge(rows, sessions, cfg: dict) -> list[Trial]:
-    """Each change against the laps driven just before it with the setup it started from."""
-    trials: list[Trial] = []
-    base: list = []                                      # last session driven with the setup in use
-    before_last: list = []
-    for i, r in enumerate(rows):
-        start = rows[i - 1]["after_session"] if i else 0
-        end = rows[i + 1]["after_session"] if i + 1 < len(rows) else 1 << 62
-        base = ([s[2] for s in sessions if start < s[0] <= r["after_session"]] or [base])[-1]
-        if r["change_id"] == A.REVERT:
-            base = before_last
-            if trials:
-                trials[-1].reverted = True
-            continue
-        before_last = base
-        after = [t for s in sessions if r["after_session"] < s[0] <= end for t in s[2]]
-        trials.append(Trial(r["id"], r["change_id"], verdict(base, after, cfg)))
-    return trials
 
 
 @dataclass
 class SetupView:
     keys: list[str]
     key_id: str = ""
-    trials: list[Trial] = field(default_factory=list)      # oldest first
+    folder_found: bool = False
+    files: list[SavedSetup] = field(default_factory=list)         # the driver's files for this car
+    session_id: int = 0                                          # the last session of this key ...
+    used_ref: str = ""                                           # ... and the setup it was driven with
+    used: CarSetup | None = None
+    trials: list[Trial] = field(default_factory=list)            # oldest first
     tyres: list[Tyre] = field(default_factory=list)
 
 
@@ -58,25 +38,27 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
         return SetupView([])
     key_id = key_id if key_id in keys else keys[0]
     sessions = db.traces_by_session(key_id)
-    trials = judge(db.setup_changes(key_id), sessions, cfg["setup"])
-    found: list[Tyre] = []
-    row = db.session(sessions[-1][0])
+    last = sessions[-1][0]
+    rows = {r["session_id"]: r for r in db.setups_used(key_id)}
+    setups = {sid: CarSetup.from_json(r["data"]) for sid, r in rows.items()}
+    v = SetupView(keys, key_id, setups_dir() is not None, for_car(RefKey.from_id(key_id), saved_setups()), last,
+                  rows[last]["ref"] if last in rows else "", setups.get(last), trials(sessions, setups, cfg["setup"]))
     try:
-        found = tyres(read_all(Path(row["recording_path"]))[1], cfg["setup"])
+        v.tyres = tyres(read_all(Path(db.session(last)["recording_path"]))[1], cfg["setup"])
     except (OSError, RecordingError):
         pass                                             # the recording was moved or deleted
-    return SetupView(keys, key_id, trials, found)
+    return v
 
 
 class SetupPage(QWidget):
     key_requested = Signal(str)
-    trial_started = Signal(str, str, str, str)           # key, behaviour, phase, change
-    trial_removed = Signal(str, int)
+    setup_chosen = Signal(str, int, object)              # key, session, SavedSetup
 
     def __init__(self) -> None:
+        from coach_lmu.ui.pages import table
         super().__init__()
         self.view = SetupView([])
-        self.skipped: set[str] = set()
+        self.skipped: set[tuple[str, int]] = set()
         self.offer: A.Change | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(26, 20, 26, 20)
@@ -85,8 +67,19 @@ class SetupPage(QWidget):
         self.key_box = QComboBox()
         self.key_box.currentIndexChanged.connect(lambda _i: self.key_requested.emit(self.key_box.currentData() or ""))
         lay.addWidget(self.key_box)
-        self.empty = label("Serve almeno un giro valido: poi potrai provare una modifica alla volta.", wrap=True)
+        self.empty = label("", wrap=True)
         lay.addWidget(self.empty)
+
+        self.file_card, fl = card()
+        fl.addWidget(label("ASSETTO USATO NELL'ULTIMA SESSIONE", "kicker"))
+        self.file_box = QComboBox()
+        self.file_box.activated.connect(self._chosen)
+        fl.addWidget(self.file_box)
+        fl.addWidget(label("LMU non dice quale assetto è caricato: se non è questo, scegli quello giusto. "
+                           "Dopo ogni modifica salva l'assetto nel gioco, altrimenti l'app non la vede.", "muted", wrap=True))
+        self.uneven = label("", wrap=True)
+        fl.addWidget(self.uneven)
+        lay.addWidget(self.file_card)
 
         self.ask_card, al = card()
         al.addWidget(label("COSA FA L'AUTO?", "kicker"))
@@ -99,27 +92,37 @@ class SetupPage(QWidget):
         al.addSpacing(6)
         al.addWidget(self.title)
         al.addWidget(self.why)
-        al.addWidget(label("È una regola generale, non una misura della tua auto: cambia solo questo e decidono i tuoi "
-                           "tempi. Se la tua auto non ha questa regolazione, passa alla prossima.", "muted", wrap=True))
+        al.addWidget(label("Il valore è quello del tuo file; la direzione è una regola generale. Cambia solo questo, salva "
+                           "l'assetto e guida almeno 3 giri validi: decidono i tuoi tempi.", "muted", wrap=True))
         row = QHBoxLayout()
-        self.try_btn = QPushButton("Ho fatto questa modifica")
-        self.try_btn.setObjectName("primary")
-        self.try_btn.clicked.connect(self._start)
         self.skip_btn = QPushButton("Proponi un'altra")
         self.skip_btn.clicked.connect(self._skip)
-        row.addWidget(self.try_btn)
         row.addWidget(self.skip_btn)
         row.addStretch(1)
         al.addLayout(row)
         lay.addWidget(self.ask_card)
 
         self.trial_card, tl = card()
-        tl.addWidget(label("MODIFICHE PROVATE", "kicker"))
+        tl.addWidget(label("COSA HAI CAMBIATO", "kicker"))
         self.trial_rows = QVBoxLayout()
         tl.addLayout(self.trial_rows)
         lay.addWidget(self.trial_card)
 
-        from coach_lmu.ui.pages import table
+        self.compare_card, cl = card()
+        cl.addWidget(label("CONFRONTA DUE ASSETTI", "kicker"))
+        row = QHBoxLayout()
+        self.a_box, self.b_box = QComboBox(), QComboBox()
+        for b in (self.a_box, self.b_box):
+            b.activated.connect(lambda _i: self._compare())
+            row.addWidget(b, 1)
+        cl.addLayout(row)
+        self.same = label("Nessuna differenza nelle regolazioni.", "muted")
+        cl.addWidget(self.same)
+        self.diff_table = table(["Regolazione", "Primo", "Secondo"], (0,))
+        self.diff_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        cl.addWidget(self.diff_table)
+        lay.addWidget(self.compare_card)
+
         self.tyre_card, yl = card()
         yl.addWidget(label("GOMME · MEDIE DELL'ULTIMA SESSIONE", "kicker"))
         self.table = table(["Gomma", "Interno", "Centro", "Esterno", "Pressione", "Usura al giro"], (0,))
@@ -143,32 +146,62 @@ class SetupPage(QWidget):
             self.key_box.addItem(RefKey.from_id(k).as_text(), k)
         self.key_box.setCurrentIndex(max(0, self.key_box.findData(v.key_id)))
         self.key_box.blockSignals(False)
-        for w, on in ((self.key_box, v.keys), (self.empty, not v.keys), (self.ask_card, v.keys),
-                      (self.trial_card, v.trials), (self.tyre_card, v.tyres)):
+        if not v.keys:
+            self.empty.setText("Serve almeno un giro valido: poi potrai lavorare sull'assetto.")
+        elif not v.folder_found:
+            self.empty.setText("Non trovo la cartella degli assetti di LMU su questo PC.")
+        elif not v.files:
+            self.empty.setText("Non trovo assetti salvati per quest'auto: salvane uno nel gioco e riapri questa pagina.")
+        for w, on in ((self.key_box, v.keys), (self.empty, not v.files), (self.file_card, v.files),
+                      (self.ask_card, v.used), (self.trial_card, v.trials), (self.compare_card, len(v.files) > 1),
+                      (self.tyre_card, v.tyres)):
             w.setVisible(bool(on))
+        self._files()
         self._trials()
+        self._compare()
         self._tyres()
         self._offer()
+
+    def _files(self) -> None:
+        v = self.view
+        for box in (self.file_box, self.a_box, self.b_box):
+            box.clear()
+            for i, f in enumerate(v.files):
+                box.addItem(f"{f.name}  ·  {f.folder}", i)
+        at = next((i for i, f in enumerate(v.files) if f.ref == v.used_ref), -1)
+        self.file_box.setPlaceholderText(v.used_ref or "Scegli il tuo assetto")
+        self.file_box.setCurrentIndex(at)
+        self.b_box.setCurrentIndex(max(0, at))
+        self.a_box.setCurrentIndex(1 if max(0, at) == 0 and len(v.files) > 1 else 0)
+        odd = uneven(v.used) if v.used else []
+        self.uneven.setVisible(bool(odd))
+        self.uneven.setText("Sinistra e destra diverse, controlla che sia voluto:\n" + "\n".join(odd))
+
+    def _chosen(self, i: int) -> None:
+        if 0 <= i < len(self.view.files):
+            self.setup_chosen.emit(self.view.key_id, self.view.session_id, self.view.files[i])
 
     def _trials(self) -> None:
         clear(self.trial_rows)
         for n, tr in enumerate(reversed(self.view.trials)):
-            c = A.change(tr.change_id)
-            row = QHBoxLayout()
-            text = QVBoxLayout()
-            text.addWidget(label(c.text if c else tr.change_id, "h2" if n == 0 else "", wrap=True))
-            text.addWidget(label(A.verdict_text(tr.verdict) + (" Sei tornato al valore di prima." if tr.reverted else ""),
-                                 "" if n == 0 else "muted", wrap=True))
-            row.addLayout(text, 1)
-            if n == 0:
-                if not tr.reverted and tr.verdict.kind in ("worse", "unclear", "fuel", "no_base"):
-                    back = QPushButton("Sono tornato a prima")
-                    back.clicked.connect(lambda _=False: self.trial_started.emit(self.view.key_id, "", "", A.REVERT))
-                    row.addWidget(back)
-                undo = QPushButton("Cancella questa prova")
-                undo.clicked.connect(lambda _=False, i=tr.no: self.trial_removed.emit(self.view.key_id, i))
-                row.addWidget(undo)
-            self.trial_rows.addLayout(row)
+            self.trial_rows.addWidget(label(A.changes_text(tr.changes), "" if n == 0 else "muted", wrap=True))
+            text = A.verdict_text(tr.verdict)
+            if len(tr.changes) > 1:
+                text += " Hai cambiato più cose insieme: il risultato vale per tutte, non per una sola."
+            self.trial_rows.addWidget(label(text, "h2" if n == 0 else "muted", wrap=True))
+            self.trial_rows.addSpacing(8)
+
+    def _compare(self) -> None:
+        from coach_lmu.ui.pages import item
+        f, a, b = self.view.files, self.a_box.currentIndex(), self.b_box.currentIndex()
+        diffs = differences(f[a].setup, f[b].setup) if a >= 0 and b >= 0 else []
+        self.same.setVisible(not diffs)
+        self.diff_table.setVisible(bool(diffs))
+        self.diff_table.setRowCount(len(diffs))
+        for r, d in enumerate(diffs):
+            for c, text in enumerate((NAMES[d.field], d.before.label, d.after.label)):
+                self.diff_table.setItem(r, c, item(text, c > 0))
+        self.diff_table.setFixedHeight(42 + 36 * len(diffs))
 
     def _tyres(self) -> None:
         from coach_lmu.ui.pages import item
@@ -181,31 +214,28 @@ class SetupPage(QWidget):
             for i, text in enumerate(cells):
                 self.table.setItem(r, i, item(text, i > 0))
 
-    @property
-    def waiting(self) -> bool:
-        t = self.view.trials
-        return bool(t) and t[-1].verdict.kind == "waiting" and not t[-1].reverted
-
     def _offer(self) -> None:
         b, ph = self.behaviour.value(), self.phase.value()
         self.phase.setVisible(A.needs_phase(b))
-        failed = {t.change_id for t in self.view.trials if t.verdict.kind in ("worse", "unclear")}
-        self.offer = A.suggest(b, ph, failed | self.skipped)
-        if self.waiting:
-            self.offer = None
+        v = self.view
+        self.offer = None
+        last = v.trials[-1].verdict.kind if v.trials else ""
+        if last == "waiting":
             self.title.setText("Prima finisci la prova in corso")
-            self.why.setText("Se cambi due cose insieme non sai quale ha funzionato.")
-        elif self.view.trials and self.view.trials[-1].verdict.kind == "worse" and not self.view.trials[-1].reverted:
-            self.offer = None
-            self.title.setText("Prima torna al valore di prima")
-            self.why.setText("L'ultima modifica ti ha rallentato: quando l'hai annullata, premi «Sono tornato a prima».")
-        elif self.offer is None:
-            self.title.setText("Non ho altre modifiche da proporre per questo problema")
-            self.why.setText("Quelle che conosco le hai già provate o scartate: può dipendere dalla guida. Guarda Analisi.")
-        else:
-            self.title.setText(self.offer.text)
-            self.why.setText(self.offer.why)
-        self.try_btn.setEnabled(self.offer is not None)
+            self.why.setText(A.verdict_text(v.trials[-1].verdict))
+        elif v.used is not None:
+            failed = {(t.changes[0].field, t.changes[0].step) for t in v.trials
+                      if len(t.changes) == 1 and t.verdict.kind in ("worse", "unclear")}
+            labels = {(f, x.index): x.label for s in v.files if s.setup.car == v.used.car
+                      for f, x in s.setup.values.items() if x.index == x.right}
+            self.offer = A.suggest(v.used, b, ph, failed | self.skipped, labels)
+            if self.offer is None:
+                self.title.setText("Non ho altre modifiche da proporre per questo problema")
+                self.why.setText("Quelle che la tua auto permette le hai già provate o scartate: può dipendere dalla guida. "
+                                 "Guarda Analisi.")
+            else:
+                self.title.setText(self.offer.text)
+                self.why.setText(self.offer.why)
         self.skip_btn.setEnabled(self.offer is not None)
 
     def _asked(self, _key: str) -> None:
@@ -216,8 +246,3 @@ class SetupPage(QWidget):
         if self.offer is not None:
             self.skipped.add(self.offer.id)
             self._offer()
-
-    def _start(self) -> None:
-        if self.offer is not None:
-            b = self.behaviour.value()
-            self.trial_started.emit(self.view.key_id, b, self.phase.value() if A.needs_phase(b) else "", self.offer.id)
