@@ -166,7 +166,7 @@ class _Audio:
     def set_volumes(self, beep, voice): pass
 
 
-def _live(name, break_):
+def _live(name, break_, late=False):
     """Drive a whole recording with something broken; what the driver saw, the log, the session."""
     from coach_lmu.live_pipeline import LiveSession
     from coach_lmu.ui.live_app import LiveController
@@ -183,7 +183,7 @@ def _live(name, break_):
     sess.start()
     sess.acq.join(20)
     sess.join(10)
-    for u in ups:
+    for u in sorted(ups, key=lambda u: bool(u.alert) == late):      # the order between two threads is not fixed
         ctl.on_update(u)
     text = panel.status.text(), ctl._where()
     overlay.close()
@@ -201,10 +201,11 @@ def _fails_after(fn, n, exc, times=10**9):
     return call
 
 
-def test_a_full_disk_is_said_and_fills_no_memory(app):
+@pytest.mark.parametrize("late", [False, True])
+def test_a_full_disk_is_said_and_fills_no_memory(app, late):
     def broken(s):
         s.recorder.writer.write = _fails_after(s.recorder.writer.write, 500, OSError(28, "No space left on device"))
-    ups, log, sess, (panel, hud) = _live("disk", broken)
+    ups, log, sess, (panel, hud) = _live(f"disk{late}", broken, late)
     assert isinstance(sess.recorder.error, OSError) and sess.recorder.events.qsize() == 0
     assert "Registrazione ferma" in panel and "Registrazione ferma" in hud
     assert len(log) == 1 and "No space left" in log[0]

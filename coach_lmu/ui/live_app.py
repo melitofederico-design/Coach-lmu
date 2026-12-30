@@ -58,6 +58,10 @@ class LiveController(QObject):
         self.bridge.update.emit(u)
 
     def on_update(self, u: LiveUpdate) -> None:
+        if u.alert:                                      # also after the end: the last laps may be missing
+            self._alert = u.alert
+            if self.panel is not None:
+                self.panel.status.setText(u.alert)
         if self._ended:
             return                                       # late updates: the HUD may already be closed
         for _ in u.beeps:
@@ -73,10 +77,6 @@ class LiveController(QObject):
         if u.progress and self.panel is not None:
             self.panel.progress.setText(u.progress)
             self._progress = u.progress
-        if u.alert:
-            self._alert = u.alert
-            if self.panel is not None:
-                self.panel.status.setText(u.alert)
         if (u.reference or u.progress or u.alert) and self.overlay is not None:
             self.overlay.set_status(self._where())
         if u.live_ref is not None and self.overlay is not None:
