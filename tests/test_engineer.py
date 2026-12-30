@@ -142,6 +142,18 @@ def test_time_paid_after_a_faster_corner_is_a_trade_not_slipstream():
     assert "prezzo di Curva 3, dove guadagni 0,10 s" in T.unclear_text(d) and "scia" not in T.unclear_text(d)
 
 
+def test_the_first_corner_pays_for_the_last_one():
+    ka, laps = drive([(6, 0.0, -8.0)])
+    ref = ka.reference
+    first = ka.corners[0]
+    slower = [t if t is ref else replace(t, speed=np.where(t.d < first.apex_d - 120, t.speed * 0.96, t.speed),
+                                         t=t.t + np.interp(t.d, [0, first.apex_d - 120], [0, 0.15])) for t in laps]
+    d = debrief(slower, ref, ka.corners, CFG)
+    assert any(t.corner == 6 for t in d.topics)
+    u = next(u for u in d.unclear if u.name == "Curva 1")
+    assert u.reason == "chain" and "correggi quella" in T.unclear_text(d) and u.before_name == "Curva 6"
+
+
 def test_the_reference_comes_from_a_similar_track(slow):
     ka, laps = slow
     fast = [replace(t, lap_time=t.lap_time - 3) for t in with_meta(laps, track=on(wet=0.0))]

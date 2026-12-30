@@ -134,11 +134,13 @@ def verdict_text(d: Debrief) -> str:
 
 
 def unclear_text(d: Debrief) -> str:
+    link = {"trade": lambda u: f"è il prezzo di {u.before_name}, dove guadagni {sec(u.gain_s)}. In tutto cambia poco",
+            "chain": lambda u: f"ci arrivi già più lento da {u.before_name}: correggi quella e migliora anche questa"}
     why = {"straight": "lo perdi a gas pieno: può essere scia o benzina, non la guida",
            "before": "ci arrivi già più lento, ma nella curva prima non vedo un errore: può essere scia o benzina",
            "unknown": "i dati non spiegano perché: guarda la traiettoria in «Analisi»"}
     return "\n".join(f"{u.name}, {sec(u.loss_s)} a giro: "
-                     + (f"è il prezzo di {u.gain_name}, dove guadagni {sec(u.gain_s)}. In tutto cambia poco" if u.reason == "trade" else why[u.reason])
+                     + (link[u.reason](u) if u.reason in link else why[u.reason])
                      + "." for u in d.unclear[:3])
 
 

@@ -58,9 +58,9 @@ class Unclear:
 
     name: str
     loss_s: float
-    reason: str                        # "straight" | "before" | "trade" | "unknown"
+    reason: str                        # "straight" | "before" | "chain" | "trade" | "unknown"
     gain_s: float = 0.0                # for "trade": gained in the corner before, and paid here
-    gain_name: str = ""
+    before_name: str = ""              # the corner before; for the first one, the last of the lap
 
 
 @dataclass(frozen=True)
@@ -214,7 +214,8 @@ def topics(laps: list[LapTrace], ref: LapTrace, corners: list[CornerDef], cfg: d
                 if gained < 0:
                     unclear.append(Unclear(c.name, seconds, "trade", -gained, corners[i - 1].name))
                 else:
-                    unclear.append(Unclear(c.name, seconds, "before"))
+                    unclear.append(Unclear(c.name, seconds, "before" if np.median(lost["previous"][i][ok]) >= seconds / 2 else "unknown",
+                                           before_name=corners[i - 1].name))
             continue
         exit_side = leaving > entry
         apex = int(np.clip(np.searchsorted(ref.d, rm.apex), 0, len(ref.d) - 1))
@@ -240,6 +241,8 @@ def topics(laps: list[LapTrace], ref: LapTrace, corners: list[CornerDef], cfg: d
         where = [i for i in range(len(corners)) if wrong[i][j]]
         if where:
             bad.append(BadLap(t.meta.get("lap_number", j + 1), float(sum(total[i][j] for i in where)), tuple(corners[i].name for i in where)))
+    to_fix = {t.name for t in found}                     # slower because of something already on the list
+    unclear = [replace(u, reason="chain") if u.reason == "before" and u.before_name in to_fix else u for u in unclear]
     order = sorted(found, key=lambda t: -t.loss_s)[:e["max_topics"]]
     owners = {t.next_name for t in found if t.next_name}
     return order, sorted((u for u in unclear if u.name not in owners), key=lambda u: -u.loss_s), bad
