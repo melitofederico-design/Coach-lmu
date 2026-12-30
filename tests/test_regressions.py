@@ -85,3 +85,41 @@ def test_consumption_of_every_lap_after_a_restart():
     from test_strategy import with_fuel
     uses, _ = use_by_lap([*with_fuel(drive(4), lambda lap: 2.4), *with_fuel(drive(4, seed=5), lambda lap: 3.0)])
     assert uses[(1, 2)].fuel_l == pytest.approx(2.4, abs=0.05) and uses[(101, 2)].fuel_l == pytest.approx(3.0, abs=0.05)
+
+
+# --------------------------------------------------------------------------- 3. an old outing added later
+
+
+def test_an_old_outing_does_not_answer_a_trial():
+    from coach_lmu import engineer as E
+    from coach_lmu.live_pipeline import trial_status
+    slow = tuple((i, 3, 15.0, -8.0) for i in range(1, 12) if i != 8)
+    _analyze_session(str(record("today", drive(11, corner_offsets=slow), at=1_800_000_000)))
+    db = Database(paths.database_path())
+    view = E.load(db, CFG)
+    key = view.key_id
+    E.start(db, view, view.report.topics[0])
+    res = _analyze_session(str(record("old", drive(11, seed=9), at=1_700_000_000)))
+    view = E.load(db, CFG, key)
+    assert view.trial is not None and view.outcome.kind == "waiting" and view.outcome.laps == 0 and view.just_closed is None
+    assert trial_status(db, res[1].keys[0], CFG, {}).laps == len(res[1].keys[0].valid_laps)      # those of the live run only
+    assert db.previous_advice(key, 1 << 62) == db.previous_advice(key, 99) and db.session(2)["recorded_at"] < db.session(1)["recorded_at"]
+    assert {t.meta["session_id"] for t in db.prior_traces(key, 2)} == set()                  # nothing was driven before it
+    assert {t.meta["session_id"] for t in db.prior_traces(key, 1)} == {2}
+    _analyze_session(str(record("next", drive(11, seed=7), at=1_800_010_000)))
+    assert E.load(db, CFG, key).just_closed["status"] == "confirmed"                         # the real answer still counts
+    db.close()
+
+
+def test_advice_to_praise_is_the_one_of_the_last_outing():
+    for name, at in (("new", 1_800_000_000), ("old", 1_700_000_000)):
+        _analyze_session(str(record(name, drive(6, seed=len(name) + at % 7), at=at)))
+    db = Database(paths.database_path())
+    key = db.progress_keys()[0]
+    with db.conn:
+        db.conn.execute("DELETE FROM advice_history")
+        for sid in (1, 2):
+            db.conn.execute("INSERT INTO advice_history (session_id, key_id, corner, kind, metric, baseline, direction, text, short, target, priority) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (sid, key, sid, "vmin", "vmin", 1.0, 1, "t", "s", 0.0, 1.0))
+    assert [a["corner"] for a in db.previous_advice(key, 1 << 62)] == [1]
+    db.close()

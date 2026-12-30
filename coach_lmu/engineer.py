@@ -50,6 +50,12 @@ def _reference(sessions, rivals, cfg):
     return (other, True) if other is not None else (best, False)
 
 
+def after_trial(when: str, sid: int, row: dict) -> bool:
+    """Was this session driven after the one the trial started from? An old recording can be added at any time."""
+    at = row.get("session_at")
+    return (when, sid) > (at, row["session_id"]) if at else sid > row["session_id"]
+
+
 def _outing(sessions, sid: int, setups: dict[int, CarSetup], trials: list[dict], cfg) -> list:
     """The laps of session ``sid`` and of the ones just before it: stopping the coach does not end the outing.
 
@@ -58,12 +64,12 @@ def _outing(sessions, sid: int, setups: dict[int, CarSetup], trials: list[dict],
     i = next((i for i, s in enumerate(sessions) if s[0] == sid), None)
     if i is None:
         return []
-    start = max((r["session_id"] for r in trials if r["session_id"] < sid), default=0)
+    start = max(((r.get("session_at") or "", r["session_id"]) for r in trials if after_trial(sessions[i][1], sid, r)), default=("", 0))
     laps, mine = list(sessions[i][2]), setups.get(sid)
     for (s, when, ls), (_, after, _) in zip(reversed(sessions[:i]), reversed(sessions[1:i + 1])):
         gap = datetime.fromisoformat(after) - datetime.fromisoformat(when)
         other = setups.get(s)
-        if s <= start or gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or \
+        if (when, s) <= start or gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or \
                 (mine and other and differences(other, mine)):
             break
         laps, mine = ls + laps, mine or other
@@ -78,7 +84,7 @@ def earlier_today(db, key_id: str, cfg) -> list:
     sid, when, _ = sessions[-1]
     trials = db.trials(key_id)
     gap = datetime.now(timezone.utc).replace(tzinfo=None) - datetime.fromisoformat(when)
-    if gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or any(r["session_id"] >= sid for r in trials):
+    if gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or any(not after_trial(when, sid, r) for r in trials):
         return []
     setups = {r["session_id"]: CarSetup.from_json(r["data"]) for r in db.setups_used(key_id)}
     return _outing(sessions, sid, setups, trials, cfg)
@@ -86,7 +92,7 @@ def earlier_today(db, key_id: str, cfg) -> list:
 
 def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg, before, trials=()) -> Outcome:
     """The setup file must show that change, and only that."""
-    later = [(sid, ls) for sid, _, ls in sessions if sid > row["session_id"]]
+    later = [(sid, ls) for sid, when, ls in sessions if after_trial(when, sid, row)]
     base = setups.get(row["session_id"])
     if not later:
         return Outcome("waiting")
@@ -121,7 +127,7 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
     if not sessions:                                     # only warm-up laps
         return EngineerView(keys, key_id)
     sid, when, _ = sessions[-1]
-    rivals = db.prior_rivals(key_id, sid + 1) if follow_fastest else []
+    rivals = db.prior_rivals(key_id, 1 << 62) if follow_fastest else []
     ref, rival = _reference(sessions, rivals, cfg)
     flat = _common([ref] + [t for _, _, ls in sessions for t in ls])
     ref, rest = flat[0], iter(flat[1:])
@@ -141,7 +147,7 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
 
     row = db.open_trial(key_id)
     if row is not None:
-        after = pushing([t for s, _, ls in sessions if s > row["session_id"] for t in ls])
+        after = pushing([t for s, w, ls in sessions if after_trial(w, s, row) for t in ls])
         before = pushing(_outing(sessions, row["session_id"], setups, db.trials(key_id), cfg))
         if row["kind"] == SETUP:
             res = _judge_setup(row, sessions, setups, corners, cfg, before, db.trials(key_id))

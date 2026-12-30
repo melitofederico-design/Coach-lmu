@@ -271,11 +271,20 @@ class Database:
                  for w, group in ((0, traces), (1, warm)) for tr in group],
             )
 
+    def _before(self, session_id: int, column: str = "s.id") -> tuple[str, tuple]:
+        """SQL for the sessions ``s`` driven before this one: by date, an old recording can be added at any time."""
+        row = self.session(session_id)
+        if row is None:                                      # not saved yet, so the latest one
+            return f"{column} < ?", (session_id,)
+        return "(s.recorded_at, s.id) < (?, ?)", (row["recorded_at"], session_id)
+
     def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
         """Valid laps of this key recorded in earlier sessions, without the warm-up ones (deterministic order)."""
+        before, args = self._before(before_session_id)
         rows = self.conn.execute(
-            f"""SELECT t.*, 0 AS is_warm FROM lap_traces t WHERE key_id = ? AND session_id < ? AND NOT {_WARM}
-               ORDER BY session_id, game_session, lap_number""", (key_id, before_session_id)).fetchall()
+            f"""SELECT t.*, 0 AS is_warm FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+               WHERE t.key_id = ? AND {before} AND NOT {_WARM}
+               ORDER BY s.recorded_at, t.session_id, t.game_session, t.lap_number""", (key_id, *args)).fetchall()
         return [self._own_trace(r) for r in rows]
 
     @staticmethod
@@ -318,8 +327,9 @@ class Database:
 
     def prior_rivals(self, key_id: str, before_session_id: int) -> list[LapTrace]:
         """The fastest lap of another car seen in earlier sessions for this key, per fuel band."""
-        rows = self.conn.execute("SELECT * FROM rival_laps WHERE key_id = ? AND session_id < ? "
-                                 "ORDER BY lap_time, session_id", (key_id, before_session_id))
+        before, args = self._before(before_session_id, "r.session_id")
+        rows = self.conn.execute(f"SELECT r.* FROM rival_laps r LEFT JOIN sessions s ON s.id = r.session_id WHERE r.key_id = ? AND {before} "
+                                 "ORDER BY r.lap_time, r.session_id", (key_id, *args))
         best: dict[int, LapTrace] = {}
         for row in rows:
             if row["fuel_band"] not in best:
@@ -343,7 +353,7 @@ class Database:
                               (raw, session_id, key_id))
 
     def setups_used(self, key_id: str) -> list[sqlite3.Row]:
-        return self.conn.execute("SELECT * FROM session_setups WHERE key_id = ? ORDER BY session_id", (key_id,)).fetchall()
+        return self.conn.execute("SELECT u.* FROM session_setups u LEFT JOIN sessions s ON s.id = u.session_id WHERE u.key_id = ? ORDER BY s.recorded_at, u.session_id", (key_id,)).fetchall()
 
     # -- the engineer's diary -------------------------------------------------------
     def add_trial(self, key_id: str, session_id: int, **values) -> None:
@@ -355,8 +365,10 @@ class Database:
         return dict(self.conn.execute("SELECT * FROM trials WHERE id = ?", (trial_id,)).fetchone())
 
     def trials(self, key_id: str) -> list[dict]:
-        """Newest first."""
-        return [dict(r) for r in self.conn.execute("SELECT * FROM trials WHERE key_id = ? ORDER BY id DESC", (key_id,))]
+        """Newest first. ``session_at``: when the session it started from was driven."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT t.*, COALESCE(s.recorded_at, '') AS session_at FROM trials t LEFT JOIN sessions s ON s.id = t.session_id "
+            "WHERE t.key_id = ? ORDER BY t.id DESC", (key_id,))]
 
     def open_trial(self, key_id: str) -> dict | None:
         return next((r for r in self.trials(key_id) if r["status"] == "open"), None)
@@ -405,10 +417,11 @@ class Database:
 
     def previous_advice(self, key_id: str, before_session_id: int) -> list[dict]:
         """Advice of the latest earlier session that has any for this key."""
+        before, args = self._before(before_session_id)
         row = self.conn.execute(
-            "SELECT MAX(session_id) FROM advice_history WHERE key_id = ? AND session_id < ?",
-            (key_id, before_session_id)).fetchone()
-        if row[0] is None:
+            f"SELECT s.id FROM advice_history a JOIN sessions s ON s.id = a.session_id WHERE a.key_id = ? AND {before} "
+            "ORDER BY s.recorded_at DESC, s.id DESC LIMIT 1", (key_id, *args)).fetchone()
+        if row is None:
             return []
         rows = self.conn.execute(
             "SELECT * FROM advice_history WHERE key_id = ? AND session_id = ? ORDER BY corner",

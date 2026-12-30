@@ -404,13 +404,14 @@ def _warm_left(last, laps, warm: int) -> int:
 def trial_status(db, ka, cfg: dict, before: dict) -> TrialStatus | None:
     """The trial under way for this car, track and conditions, and what the last lap is worth to it."""
     from coach_lmu.core import lap_filter, track
+    from coach_lmu.engineer import after_trial
     row = db.open_trial(ka.key.as_id())
     if row is None:
         return None
     if row["id"] not in before:                            # the database does not change while driving
         sessions = db.traces_by_session(row["key_id"])
         usual = track.typical([t for sid, _, ls in sessions if sid == row["session_id"] for t in ls])
-        later = [t for sid, _, ls in sessions if sid > row["session_id"] for t in ls]
+        later = [t for sid, when, ls in sessions if after_trial(when, sid, row) for t in ls]
         before[row["id"]] = usual, len(track.alike(later, usual, cfg["setup"]))
     usual, laps = before[row["id"]]
     good = [lap.trace for lap in ka.valid_laps]
