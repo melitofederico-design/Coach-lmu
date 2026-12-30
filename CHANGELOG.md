@@ -2,6 +2,13 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.10.0
+- «Assetto» ora parte dai tuoi giri: misura dove l'auto sottosterza o ti scappa, in quali curve e in quale fase.
+- Se il problema c'è in quasi tutte le curve ti propone una modifica. Se c'è solo in una, ti dice di non toccare l'assetto e di guardare la guida.
+- Non propone modifiche che peggiorerebbero un altro problema visto nei tuoi giri.
+- Dopo la modifica controlla anche se il problema è diminuito, oltre al tempo sul giro.
+- Tolto il confronto tra due assetti: c'è già nel gioco.
+
 ## 0.9.0
 - «Assetto» legge i tuoi assetti salvati in LMU, senza mai modificarli: propone solo regolazioni che la tua auto ha e che si possono ancora muovere, con il valore di adesso.
 - Riconosce da sola cosa hai cambiato tra una sessione e l'altra e ti dice se ti ha reso più veloce. Ricordati di salvare l'assetto nel gioco.

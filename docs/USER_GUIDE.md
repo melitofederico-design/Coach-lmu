@@ -106,11 +106,15 @@ In *Impostazioni → Traffico*:
 L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modifiche le fai tu nel gioco.
 
 1. In **Assetto** controlla il file indicato come usato nell'ultima sessione. LMU non dice quale è caricato: se non è quello, scegli quello giusto.
-2. Scegli cosa fa l'auto e in quale punto della curva. L'app propone **una** modifica che la tua auto permette, con il valore di adesso.
-3. Falla nel gioco e **salva l'assetto**: se non lo salvi, l'app non vede la modifica.
-4. Ferma e riavvia il coach, poi guida almeno 3 giri validi con benzina simile a prima. In «Cosa hai cambiato» trovi le differenze e se ti hanno reso più veloce.
+2. **Cosa vedo nei tuoi giri** elenca i problemi misurati, con le curve. Premi «Lavora su questo», oppure scegli in **Cosa senti tu?** quello che senti guidando.
+3. L'app confronta quello che senti con i tuoi giri:
+   - **confermato**, in quasi tutte le curve: propone una modifica;
+   - **solo in una o due curve**, o non lo vede: ti consiglia di non toccare l'assetto;
+   - **non misurabile** (bagnato, pochi giri, bloccaggi, cordoli): si fida di te e te lo dice.
+4. Fai la modifica nel gioco e **salva l'assetto**: se non lo salvi, l'app non la vede.
+5. Ferma e riavvia il coach, poi guida almeno 3 giri validi con benzina simile a prima. In **Ha funzionato?** trovi il tempo e se il problema è diminuito.
 
-Con **Confronta due assetti** vedi solo le regolazioni diverse tra due file della stessa auto.
+Come misura: confronta quanto giri lo sterzo con quanto servirebbe all'auto per fare quella curva. Al limite ogni auto chiede un po' di sterzo in più, quindi il numero serve a confrontare curve e assetti, non a dire se l'auto è fatta male.
 
 La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.
 

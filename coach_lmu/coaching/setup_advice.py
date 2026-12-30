@@ -102,6 +102,11 @@ def needs_phase(behaviour: str) -> bool:
     return behaviour in ("under", "over")
 
 
+def _big(setup: CarSetup, field: str, step: int) -> bool:
+    """Attaching or detaching an anti-roll bar is one step in the menu and a large one on track."""
+    return field in (ARB_F, ARB_R) and 0 in (setup.values[field].index, setup.values[field].index + step)
+
+
 def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
             labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = ()) -> Change | None:
     """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
@@ -110,14 +115,16 @@ def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[st
 
     ``labels``: what the game calls each position, as far as the driver's own files for this car show it.
     """
-    for field, step in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]:
-        if (field, step) in discarded or not setup.can_move(field, step):
-            continue
+    moves = [m for m in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]
+             if m not in discarded and setup.can_move(*m)]
+    for field, step in sorted(moves, key=lambda m: _big(setup, *m)):           # large steps last
         turn, where = _EFFECT.get((field, step), (0, ()))
         against = [f for f in seen if f.phase in where and f.behaviour == {1: "over", -1: "under"}.get(turn)]
         if any(f.general for f in against):
             continue
         how, why = _MOVES[field, step]
+        if _big(setup, field, step):
+            why += " Attaccare o staccare la barra è un cambio grande: provalo prima in prova libera."
         v = setup.values[field]
         target = (labels or {}).get((field, v.index + step)) if v.index == v.right else None
         now = f"da {v.label} a {target}" if target else f"ora {v.label}"

@@ -103,6 +103,15 @@ def test_a_change_that_feeds_another_general_problem_is_left_out():
     assert set(A._EFFECT) <= set(A._MOVES)
 
 
+def test_attaching_a_bar_comes_last_and_says_so():
+    s, tried, order = parse(svm()), set(), []                     # the rear bar of this car is detached
+    while (c := A.suggest(s, "under", "mid", tried)) is not None:
+        order.append(c)
+        tried.add(c.id)
+    assert order[-1].field == "SUSPENSION.RearAntiSway" and "cambio grande" in order[-1].why
+    assert all("cambio grande" not in c.why for c in order[:-1])
+
+
 def test_the_effect_of_a_change_on_the_problem_itself():
     e = {p: (a, b) for p, a, b in effect([lap(s, mid=0.6) for s in range(4)], [lap(s, mid=0.3) for s in range(4, 8)], CORNERS, CFG)}
     assert e["mid"] == (pytest.approx(0.6, abs=0.08), pytest.approx(0.3, abs=0.08))
