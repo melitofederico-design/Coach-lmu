@@ -1,0 +1,219 @@
+"""Endurance plan: stints, stops, drivers, and whether lift and coast is worth it. Pure (ADR-0026)."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import asdict, dataclass, field, replace
+
+
+@dataclass(frozen=True)
+class Race:
+    """What the driver fills in. The defaults are examples, not data of the game."""
+    hours: float = 6.0
+    lap_s: float = 120.0
+    fuel_l: float = 3.0                # per lap
+    energy_pct: float = 0.0            # per lap; 0: the car does not use virtual energy
+    tank_l: float = 100.0
+    stop_s: float = 60.0               # lost by stopping, without the time to refuel
+    refuel_s: float = 40.0             # to go from empty to full
+    reserve_laps: float = 1.0          # left on board at every stop
+    wet_pct: float = 10.0              # slower lap in the rain
+    lico_save_pct: float = 10.0
+    lico_cost_s: float = 0.5
+    drivers: str = "Pilota 1\nPilota 2\nPilota 3"
+    double: bool = False               # two stints in a row for each driver
+    start: str = ""                    # "14:00"
+
+    @staticmethod
+    def load(data: dict) -> "Race":
+        base = Race()
+        ok = {k: type(getattr(base, k))(v) for k, v in data.items() if hasattr(base, k)}
+        return replace(base, **ok)
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+    @property
+    def share(self) -> float:
+        """The part of a full load that a lap takes: fuel or energy, whichever ends first."""
+        return max(self.fuel_l / self.tank_l, self.energy_pct / 100)
+
+    @property
+    def energy_limits(self) -> bool:
+        return self.energy_pct / 100 > self.fuel_l / self.tank_l
+
+    @property
+    def stint_laps(self) -> int:
+        return max(0, math.floor(1 / self.share - self.reserve_laps + 1e-9)) if self.share > 0 else 0
+
+
+@dataclass(frozen=True)
+class Driver:
+    name: str
+    hours: tuple[tuple[float, float], ...] = ()              # free in these hours of the race; empty: always
+
+    def free(self, a: float, b: float) -> bool:
+        return not self.hours or any(x <= a / 3600 + 1e-6 and b / 3600 <= y + 1e-6 for x, y in self.hours)
+
+
+@dataclass(frozen=True)
+class Stint:
+    laps: int
+    first: int                         # lap number, from 1
+    begin: float                       # race seconds
+    end: float
+    driver: str | None                 # None: nobody is free
+    add: float                         # share taken on at the stop before it
+    window: tuple[int, int] | None     # laps between which the stop after it can be made without adding one
+
+
+@dataclass(frozen=True)
+class Plan:
+    laps: int
+    stints: list[Stint]
+    time_s: float
+
+    @property
+    def stops(self) -> int:
+        return len(self.stints) - 1
+
+    def driven(self) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for s in self.stints:
+            if s.driver:
+                out[s.driver] = out.get(s.driver, 0.0) + s.end - s.begin
+        return out
+
+
+_HOURS = re.compile(r"(\d+(?:[.,]\d+)?)\s*-\s*(\d+(?:[.,]\d+)?)")
+
+
+def parse_drivers(text: str) -> list[Driver]:
+    """One per line: "Anna", or "Anna 0-3, 5-6" when free only in those hours of the race."""
+    out = []
+    for line in text.splitlines():
+        spans = _HOURS.findall(line)
+        name = _HOURS.split(line)[0].strip(" ,:;(") if spans else line.strip()
+        if name:
+            num = lambda s: float(s.replace(",", "."))
+            out.append(Driver(name, tuple((num(a), num(b)) for a, b in spans if num(b) > num(a))))
+    return out
+
+
+def _lengths(laps: int, stops: int, most: int) -> list[int]:
+    """Full stints first: whatever happens later, the short one leaves room."""
+    out = []
+    for after in range(stops, -1, -1):
+        out.append(min(most, max(1, laps - after)))          # a stint of no laps is not a stint
+        laps -= out[-1]
+    return out
+
+
+def _fills(lengths: list[int], share: float, reserve: float) -> list[float]:
+    """What is taken on at every stop: only what the next stint needs."""
+    left, out = 1.0, []
+    for done, coming in zip(lengths, lengths[1:]):
+        left -= done * share
+        add = max(0.0, min(1.0, (coming + reserve) * share) - left)
+        left += add
+        out.append(add)
+    return out
+
+
+def _stop_time(r: Race, laps: int, stops: int, most: int, share: float) -> float:
+    return stops * r.stop_s + r.refuel_s * sum(_fills(_lengths(laps, stops, most), share, r.reserve_laps))
+
+
+def _distance(r: Race, stops: int, most: int, share: float, extra_s: float = 0.0) -> int:
+    """Laps done with that many stops, whether or not the load is enough. The lap under way at the end is finished."""
+    total, laps = r.hours * 3600 - extra_s, 0
+    new = math.floor(total / r.lap_s) + 1
+    for _ in range(20):                                      # the stops take time, so there are fewer laps, so ...
+        if new == laps:
+            break
+        laps = new
+        lost = _stop_time(r, min(laps, (stops + 1) * most), stops, most, share)
+        new = max(1, math.floor((total - lost) / r.lap_s) + 1)
+    return min(laps, new)
+
+
+def _assign(spans: list[tuple[float, float]], drivers: list[Driver], double: bool) -> list[str | None]:
+    out: list[str | None] = []
+    done = {d.name: 0.0 for d in drivers}
+    for i, (a, b) in enumerate(spans):
+        free = [d for d in drivers if d.free(a, b)]
+        last = out[-1] if out else None
+        again = double and last and (len(out) < 2 or out[-2] != last)
+        if again and any(d.name == last for d in free):
+            pick = last
+        else:
+            rested = [d for d in free if d.name != last] or free
+            pick = min(rested, key=lambda d: done[d.name]).name if rested else None
+        if pick:
+            done[pick] += b - a
+        out.append(pick)
+    return out
+
+
+def plan(r: Race, stops: int | None = None) -> Plan | None:
+    """The fewest stops that finish the race. None: the load does not last a lap plus the reserve."""
+    most = r.stint_laps
+    if most < 1 or r.lap_s <= 0 or r.hours <= 0:
+        return None
+    for n in range(0, 500):
+        laps = max(n + 1, _distance(r, n, most, r.share))
+        if laps <= (n + 1) * most:
+            break
+    else:
+        return None
+    lengths = _lengths(laps, n, most)
+    fills = _fills(lengths, r.share, r.reserve_laps)
+    spans, t = [], 0.0
+    for i, k in enumerate(lengths):
+        if i:
+            t += r.stop_s + r.refuel_s * fills[i - 1]
+        spans.append((t, t + k * r.lap_s))
+        t = spans[-1][1]
+    who = _assign(spans, parse_drivers(r.drivers), r.double)
+    stints, first = [], 1
+    for i, (k, (a, b)) in enumerate(zip(lengths, spans)):
+        window = (max(1, laps - (n - i) * most), (i + 1) * most) if i < n else None
+        stints.append(Stint(k, first, a, b, who[i], fills[i - 1] if i else 0.0, window))
+        first += k
+    return Plan(laps, stints, t)
+
+
+@dataclass(frozen=True)
+class LicoAdvice:
+    kind: str                          # "yes" | "costs" | "too_far" | "no_stops"
+    stops: int = 0                     # without it
+    need: float = 0.0                  # average saving needed over the race, as a share
+    laps_with: int = 0                 # laps with lift and coast at the driver's own saving
+    laps: int = 0
+    gain_s: float = 0.0                # over the whole race
+    break_even_s: float = 0.0          # worth it while a lap with it costs less than this
+    fuel_l: float = 0.0                # target per lap
+    energy_pct: float = 0.0
+
+
+def lico(r: Race, base: Plan, margin_s: float) -> LicoAdvice:
+    """Saving is worth something only when it takes away a stop."""
+    n = base.stops
+    if n == 0:
+        return LicoAdvice("no_stops")
+    laps = _distance(r, n - 1, r.stint_laps, r.share)        # one stop less leaves time for more laps
+    stint = math.ceil(laps / n)
+    target = 1 / (stint + r.reserve_laps)
+    need = max(0.0, 1 - target / r.share)
+    save = r.lico_save_pct / 100
+    with_it = math.ceil(laps * need / save - 1e-9) if save > 0 else laps + 1
+    saved = _stop_time(r, base.laps, n, r.stint_laps, r.share) - _stop_time(r, laps, n - 1, stint, target)
+    gain = saved - with_it * r.lico_cost_s
+    kind = "too_far" if with_it > laps else "yes" if gain >= margin_s else "costs"
+    return LicoAdvice(kind, n, need, with_it, laps, gain, saved / with_it if with_it else 0.0, r.fuel_l * (1 - need), r.energy_pct * (1 - need))
+
+
+def in_the_wet(r: Race) -> Race:
+    """Slower laps, the same consumption per lap: on the safe side, in the wet a lap takes less."""
+    return replace(r, lap_s=r.lap_s * (1 + r.wet_pct / 100))

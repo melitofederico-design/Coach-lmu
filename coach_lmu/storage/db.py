@@ -280,6 +280,12 @@ class Database:
                               "lap_number": r["lap_number"], "fuel": r["fuel"],
                               "track": json.loads(r["track"]) if r["track"] else None, "warm": bool(r["is_warm"])})
 
+    def sessions_without_traces(self) -> list[sqlite3.Row]:
+        """Sessions with timed laps, none of them usable for trends and references."""
+        return self.conn.execute(
+            """SELECT * FROM sessions s WHERE EXISTS (SELECT 1 FROM laps l WHERE l.session_id = s.id AND l.lap_time > 0)
+               AND NOT EXISTS (SELECT 1 FROM lap_traces t WHERE t.session_id = s.id)""").fetchall()
+
     def progress_keys(self) -> list[str]:
         """Keys with saved valid laps, the one driven last first."""
         return [r[0] for r in self.conn.execute(

@@ -129,8 +129,10 @@ def test_progress_adds_the_outing_before(tmp_path):
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
 from coach_lmu import recovery  # noqa: E402
-from coach_lmu.cli import main  # noqa: E402
+from coach_lmu.cli import _analyze_session, main  # noqa: E402
 from coach_lmu.storage import paths  # noqa: E402
+from coach_lmu.storage.db import Database  # noqa: E402
+from coach_lmu.storage.recording import RecordingWriter  # noqa: E402
 from test_gui import _settings_file, _wait, _window, app  # noqa: E402,F401
 
 
@@ -168,16 +170,42 @@ def test_the_window_drives_itself(app):
     assert w.run is None and w.live_state.text().endswith("Coach spento")
 
 
+def test_old_sessions_without_laps_for_the_trends_are_offered(app):
+    paths.ensure_dirs()
+    path = paths.recordings_dir() / "session-old.clmu"
+    src = SyntheticSource(SyntheticScenario(laps=("out", "flying", "flying", "in")))
+    w = RecordingWriter(path, {"app": "test"}, 1.0)
+    for e in src.events:
+        w.write(e)
+    w.close()
+    assert _analyze_session(str(path)) is not None
+    db = Database(paths.database_path())
+    with db.conn:
+        db.conn.execute("DELETE FROM lap_traces")            # as saved by the first versions
+    assert db.progress_keys() == []
+    win = _window()
+    win.show()
+    win.find_lost()
+    assert _wait(app, lambda: not win.busy) and [x.path.name for x in win._lost] == ["session-old.clmu"]
+    win.go(2)                                                # the trends are open: they fill by themselves
+    assert _wait(app, lambda: not win.busy) and win.progress.key_box.count() == 0
+    win.add_lost()
+    assert _wait(app, lambda: not win.busy and win.progress.key_box.count() == 1)
+    assert recovery.find() == [] and len(db.sessions()) == 1
+    db.close()
+
+
 def test_lost_recordings_are_offered_and_added(app):
     for seed, name in ((1, "known"), (2, "lost"), (3, "unwanted")):
         path = paths.recordings_dir() / f"session-{name}.clmu"
         assert main(["record", "--source", "synthetic", "--laps", "2", "--seed", str(seed), "--out", str(path)]) == 0
         if name != "known":
-            from coach_lmu.storage.db import Database
             db = Database(paths.database_path())
             with db.conn:
                 db.conn.execute("DELETE FROM sessions WHERE recording_path=?", (str(path.resolve()),))
             db.close()
+        else:
+            assert _analyze_session(str(path)) is not None
     (paths.recordings_dir() / "session-empty.clmu").write_bytes(b"")
     unwanted = paths.recordings_dir() / "session-unwanted.clmu"
     recovery.ignore([unwanted.name])

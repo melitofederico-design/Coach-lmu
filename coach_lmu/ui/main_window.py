@@ -25,18 +25,20 @@ from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.overlay import Overlay, OverlaySettings
 from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPage, SettingsPage, scrolled
 from coach_lmu.ui.setup_page import SetupPage
+from coach_lmu.ui.strategy_page import StrategyPage
 from coach_lmu.ui.theme import draw_icon
 from coach_lmu.ui.widgets import label
 
 SourceFactory = Callable[[], TelemetrySource | None]
-HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS, ENGINEER = range(7)
-NAV = ((HOME, "In pista"), (ENGINEER, "Ingegnere"), (ANALYSIS, "Analisi"), (PROGRESS, "Progressi"), (SETUP, "Assetto"),
+HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS, ENGINEER, STRATEGY = range(8)
+NAV = ((HOME, "In pista"), (ENGINEER, "Ingegnere"), (STRATEGY, "Strategia"), (ANALYSIS, "Analisi"), (PROGRESS, "Progressi"), (SETUP, "Assetto"),
        (SESSIONS, "Sessioni"), (SETTINGS, "Impostazioni"))
 
 
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
     setup_ready = Signal(object)                    # SetupView | None
+    strategy_ready = Signal(object)                 # StrategyView | None
     engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
     presence = Signal(object)                       # autopilot.Presence, once a second
@@ -77,6 +79,7 @@ class MainWindow(QMainWindow):
         self.progress_ready.connect(self._on_progress, queued)
         self.setup_ready.connect(self._on_setup, queued)
         self.engineer_ready.connect(self._on_engineer, queued)
+        self.strategy_ready.connect(self._on_strategy, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
         self.update_checked.connect(self._on_update_checked, queued)
         self.presence.connect(self._on_presence, queued)
@@ -98,10 +101,11 @@ class MainWindow(QMainWindow):
         self.progress = ProgressPage()
         self.trials = SetupPage()
         self.engineer = EngineerPage()
+        self.strategy = StrategyPage(load_config())
         self.sessions = SessionsPage()
         self.setup = SettingsPage(settings)
         for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup),
-                     scrolled(self.engineer)):
+                     scrolled(self.engineer), scrolled(self.strategy)):
             self.pages.addWidget(page)
         col = QVBoxLayout()
         col.setSpacing(0)
@@ -124,6 +128,7 @@ class MainWindow(QMainWindow):
         self.analysis.corner_renamed.connect(self._rename_corner)
         self.progress.key_requested.connect(self.load_progress)
         self.engineer.key_requested.connect(self.load_engineer)
+        self.strategy.key_requested.connect(self.load_strategy)
         self.engineer.trial_requested.connect(self._start_trial)
         self.engineer.trial_stopped.connect(self._stop_trial)
         self.trials.key_requested.connect(self.load_setup)
@@ -194,6 +199,8 @@ class MainWindow(QMainWindow):
             self.load_setup(self.trials.view.key_id)
         elif page == ENGINEER:
             self.load_engineer()
+        elif page == STRATEGY:
+            self.load_strategy(self.strategy.view.key_id)
 
     # -- state -----------------------------------------------------------------
     @property
@@ -333,6 +340,14 @@ class MainWindow(QMainWindow):
         self._buttons()
         if show and self.run is None:                        # never steal the page from a running coach
             self.go(ENGINEER if after_live and self._stopped_alone else ANALYSIS)
+        else:
+            self._refresh_page()
+
+    def _refresh_page(self) -> None:
+        """A session was saved: the open page shows it without leaving and coming back."""
+        page = self.pages.currentIndex()
+        if page in (PROGRESS, SETUP, ENGINEER, STRATEGY):
+            self.go(page)
 
     def _open_home_corner(self, number: int) -> None:
         if self.home_result is None:
@@ -477,15 +492,25 @@ class MainWindow(QMainWindow):
         self.home.show_lost([])
 
         def work() -> int:
+            from coach_lmu import recovery
             from coach_lmu.cli import _analyze_session
-            return sum(_analyze_session(str(x.path)) is not None for x in lost)
+            done = 0
+            for x in lost:                                   # one that fails does not stop the others
+                try:
+                    done += _analyze_session(str(x.path)) is not None
+                except Exception:
+                    import traceback
+                    _log_error(traceback.format_exc())
+            recovery.ignore([x.path.name for x in lost])     # tried once: not offered at every start
+            return done
 
         self._job(work, self.lost_added.emit, "Aggiungo le registrazioni…", "recovery")
 
     def _on_lost_added(self, n) -> None:
         self._job_done()
         self.sessions.refresh()
-        self.status.setText("Non sono riuscito ad aggiungerle. I dettagli sono in crash.log." if n is None else
+        self._refresh_page()
+        self.status.setText("Non sono riuscito ad aggiungerle. I dettagli sono in crash.log." if not n else
                             "Aggiunta 1 sessione: la trovi in «Sessioni»." if n == 1
                             else f"Aggiunte {n} sessioni: le trovi in «Sessioni».")
 
@@ -593,7 +618,7 @@ class MainWindow(QMainWindow):
         if keys is not None:
             self.progress.set_keys(keys)
         if pr is not None:
-            self.progress.show_progress(pr)
+            self.progress.show_progress(pr, self.run is not None)
         self.status.setText("Pronto.")
 
     # -- setup trials --------------------------------------------------------------
@@ -671,6 +696,26 @@ class MainWindow(QMainWindow):
         if view is not None:
             self.engineer.show_view(view)
         self.status.setText("Pronto." if view is not None else "L'ingegnere non riesce a leggere i giri. I dettagli sono in crash.log.")
+
+    # -- the endurance plan -----------------------------------------------------------
+    def load_strategy(self, key_id: str = "") -> None:
+        def work():
+            from coach_lmu import strategy
+            from coach_lmu.storage.db import Database
+            db = Database(paths.database_path())
+            try:
+                return strategy.load(db, self.load_config(), key_id)
+            finally:
+                db.close()
+
+        self._job(work, self.strategy_ready.emit, "Misuro i tuoi consumi…", "strategy")
+
+    def _on_strategy(self, view) -> None:
+        self._job_done()
+        if view is not None:
+            self.strategy.show_view(view)
+        self.status.setText("Pronto." if view is not None else "Non riesco a leggere i consumi: i valori restano quelli scritti. "
+                                                                "I dettagli sono in crash.log.")
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:

@@ -164,6 +164,20 @@ voice_repeat_laps = 3            # the same corner advice is spoken at most ever
 live_queue_size = 256         # samples buffered between acquisition and HUD (lossy when full)
 first_analysis_after_s = 2.0  # look for a reference from earlier sessions this long after the start
 
+[lico]
+throttle_on = 0.5                # the push after the previous corner
+throttle_off = 0.1               # off both pedals = coasting
+brake_off = 0.05
+corner_extra_m = 25.0            # metres more than usual, in a corner ...
+min_corners = 2                  # ... in this many corners ...
+lap_extra_m = 100.0              # ... and over the lap: the driver is saving on purpose
+min_laps = 3                     # with it and without it, in the same outing
+last_laps = 10                   # laps for the usual time and consumption
+last_sessions = 4
+
+[strategy]
+min_gain_s = 5.0                 # less over a whole race is not worth the effort
+
 [race]
 average_laps = 5                 # fuel and energy per lap: mean of the last N laps without a refill or a pit stop
 min_laps = 2                     # no estimate before this many

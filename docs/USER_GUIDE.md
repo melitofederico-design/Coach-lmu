@@ -52,6 +52,26 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 
 **Registrazioni non salvate.** Se all'avvio l'app trova una registrazione con giri che non è tra le tue sessioni, ti chiede se aggiungerla. I file non vengono mai cancellati.
 
+## Se in «Progressi» manca un'uscita
+- **La sessione che stai guidando** entra quando la termini, da solo ai box o con il pulsante.
+- **Un'uscita vecchia:** all'avvio, in «In pista», l'app elenca quelle che mancano. Premi **Aggiungi**.
+- **Solo i giri validi contano**, e ogni combinazione di auto, pista, condizioni e gomme ha il suo elenco.
+
+## Strategia per le endurance
+La pagina **Strategia** prepara la gara: giri, soste, turni dei piloti e se conviene il **lico** (lift and coast: alzare il gas prima della staccata per consumare meno).
+1. Scegli auto e pista. Tempo sul giro, benzina ed energia virtuale vengono dai tuoi giri validi; se non ce ne sono, vedi valori d'esempio da correggere.
+2. Scrivi durata, piloti e, se serve, le ore in cui sono liberi: «Anna 0-3, 5-6».
+3. **Cronometra una sosta** in prova libera e correggi i due tempi di sosta: quelli iniziali sono solo esempi, e decidono se il lico conviene.
+4. Con **«Copia per la chat della squadra»** mandi il piano ai compagni.
+
+**Quando conviene il lico.** Quando ti toglie una sosta e il tempo perso è meno di quello risparmiato ai box. Se il numero di soste resta uguale, no: spingi. La pagina ti dice quanto devi consumare a giro, in quanti giri farlo e sotto quale costo conviene.
+
+**Misura il tuo lico.** Nella stessa uscita, dopo il riscaldamento, fai 4 giri normali e poi 4 giri alzando il gas circa 50 m prima delle staccate più lunghe. L'app li riconosce, misura risparmio e tempo perso e ti dice in quali curve costa meno. L'ingegnere non li considera errori.
+
+**Finestra della sosta.** Sono i giri in cui puoi fermarti senza aggiungere una sosta: con la safety car, fermati se ci sei dentro.
+
+**Cosa non calcola:** degrado delle gomme, peso della benzina, traffico e distacco dal leader. In gara il piano non si aggiorna ancora da solo.
+
 ## Chi vuoi seguire
 Nella pagina «In pista»:
 - **Il più veloce con la tua auto:** mentre il coach è acceso, l'app impara anche dai giri delle altre auto **del tuo stesso modello**, online comprese. Il più veloce, a parità di pista, condizioni e mescola, diventa il riferimento per delta, mappa, grafici e consigli. Viene ricordato per le sessioni successive. Se nessuno è più veloce di te, il riferimento sei tu.

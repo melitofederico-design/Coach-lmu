@@ -230,7 +230,7 @@ class HomePage(QWidget):
 
     def show_lost(self, lost: list) -> None:
         rows = [f"{x.when:%d/%m %H:%M} · {x.track} · {x.laps} {'giro' if x.laps == 1 else 'giri'}" for x in lost]
-        self.lost_note.setText("Ho trovato registrazioni con giri che non sono tra le tue sessioni:\n" + "\n".join(rows))
+        self.lost_note.setText("Ho trovato uscite con giri che mancano dalle tue sessioni o dai progressi:\n" + "\n".join(rows))
         self.lost_note.setMinimumHeight(self.lost_note.fontMetrics().lineSpacing() * (len(rows) + 1) + 4)
         self.lost_card.setVisible(bool(lost))
 
@@ -584,6 +584,9 @@ class ProgressPage(QWidget):
         lay.addWidget(self.key_box)
         self.summary = label("", wrap=True)
         lay.addWidget(self.summary)
+        self.driving = label("La sessione che stai guidando entra qui quando la termini.", "accent", wrap=True)
+        self.driving.hide()
+        lay.addWidget(self.driving)
         self.chart_card, cl = card()
         head = QHBoxLayout()
         head.setSpacing(16)
@@ -618,7 +621,8 @@ class ProgressPage(QWidget):
         self.summary.setText("Calcolo…" if keys else "Qui vedrai come migliori da una sessione all'altra: serve almeno "
                                                       "un giro valido.")
 
-    def show_progress(self, pr: Progress) -> None:
+    def show_progress(self, pr: Progress, driving: bool = False) -> None:
+        self.driving.setVisible(driving)
         pts = pr.points
         self.chart_card.setVisible(len(pts) > 1)
         self.corner_card.setVisible(bool(pr.corners))
@@ -627,7 +631,7 @@ class ProgressPage(QWidget):
                                  "come cambiano tempi e curve.")
             return
         a, b = pts[0], pts[-1]
-        text = (f"Dalla sessione #{a.session_id} ({local_time(a.date)}) alla #{b.session_id}: giro migliore "
+        text = (f"Dalla sessione #{a.session_id} ({local_time(a.date)}) alla #{b.session_id} ({local_time(b.date)}): giro migliore "
                 f"{signed(b.best - a.best, 3)} s, giro tipico {signed(b.typical - a.typical, 3)} s.")
         if a.spread is not None and b.spread is not None:
             text += f" Variazione tra i giri: da ±{a.spread:.2f} a ±{b.spread:.2f} s.".replace(".", ",").replace(" s,", " s.")

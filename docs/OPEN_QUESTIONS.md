@@ -33,3 +33,6 @@ Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **re
 
 ## Q16 — Regolazioni senza una fonte certa (aperta)
 Per LMU non abbiamo trovato fonti sull'effetto di convergenza posteriore, ammortizzatori lenti e ala; sul precarico del differenziale le fonti si contraddicono. L'ingegnere non le propone (ADR-0022). Si chiude con una fonte ufficiale o con prove in pista registrate nel diario.
+
+## Q17 — Soste ai box (aperta)
+Quanto dura una sosta in LMU, come cresce il tempo di rifornimento con benzina ed energia, e se il cambio gomme avviene insieme al rifornimento? Fino ad allora la pagina «Strategia» usa valori scritti dall'utente, indicati come esempi. Si chiude con una sosta completa registrata.

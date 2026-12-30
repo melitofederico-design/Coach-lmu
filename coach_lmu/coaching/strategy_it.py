@@ -1,0 +1,122 @@
+"""Italian texts of the endurance plan."""
+
+from __future__ import annotations
+
+from coach_lmu.core.lico import Measured
+from coach_lmu.core.strategy import LicoAdvice, Plan, Race
+
+
+def num(v: float, digits: int = 1) -> str:
+    return f"{v:.{digits}f}".replace(".", ",")
+
+
+def laptime(s: float) -> str:
+    return f"{int(s // 60)}:{s % 60:04.1f}".replace(".", ",")
+
+
+def _stops(n: int) -> str:
+    return "nessuna sosta" if n == 0 else "1 sosta" if n == 1 else f"{n} soste"
+
+
+def clock(seconds: float, start: str = "") -> str:
+    """Race time, or the time of the day when the start is known."""
+    m = round(seconds / 60)
+    try:
+        h0, m0 = (int(x) for x in start.strip().split(":"))
+        m += h0 * 60 + m0
+        return f"{m // 60 % 24:02d}:{m % 60:02d}"
+    except ValueError:
+        return f"{m // 60}h{m % 60:02d}"
+
+
+def headline(r: Race, p: Plan) -> str:
+    return f"{p.laps} giri, {_stops(p.stops)}, stint fino a {r.stint_laps} giri ({num(r.stint_laps * r.lap_s / 60, 0)} minuti)"
+
+
+def limit_text(r: Race) -> str:
+    if r.energy_pct <= 0:
+        return "A decidere la durata dello stint è la benzina."
+    fuel, energy = r.tank_l / r.fuel_l, 100 / r.energy_pct
+    a, b = ("l'energia virtuale", "la benzina") if r.energy_limits else ("la benzina", "l'energia virtuale")
+    return f"Finisce prima {a}: dura {num(min(fuel, energy))} giri, {b} {num(max(fuel, energy))}."
+
+
+def lico_text(r: Race, a: LicoAdvice, measured: bool) -> tuple[str, str]:
+    """(verdict, why)"""
+    guess = "" if measured else " Risparmio e costo del lico sono valori d'esempio: misurali in pista prima di decidere."
+    if a.kind == "no_stops":
+        return "Lico inutile", "Arrivi in fondo senza soste: risparmiare non ti dà niente."
+    goal = f"{num(a.fuel_l, 2)} l" + (f" e {num(a.energy_pct, 2)}% di energia" if r.energy_pct > 0 else "") + " a giro"
+    less = f"Per togliere una sosta (da {a.stops} a {a.stops - 1}) devi consumare in media il {num(a.need * 100)}% in meno: {goal}."
+    if a.kind == "too_far":
+        return "Lico: no", (f"{less} Con il lico arrivi al {num(r.lico_save_pct)}%: non basta, quindi le soste restano "
+                            f"{a.stops} e perderesti solo tempo. Spingi." + guess)
+    how = f"Basta farlo in {a.laps_with} giri su {a.laps}." if a.laps_with < a.laps else "Devi farlo in tutti i giri."
+    if a.kind == "yes":
+        return "Lico: sì", (f"{less} {how} Guadagni circa {num(a.gain_s, 0)} s in tutta la gara. Conviene finché un giro "
+                            f"con il lico ti costa meno di {num(a.break_even_s, 2)} s." + guess)
+    return "Lico: no", (f"{less} {how} Ma a {num(r.lico_cost_s, 2)} s a giro non recuperi il tempo della sosta. "
+                        f"Converrebbe solo sotto {num(a.break_even_s, 2)} s a giro." + guess)
+
+
+ALSO = ("In gara il lico serve anche se ti mancano pochi giri per arrivare in fondo, o se sei in scia e non riesci a passare. "
+        "Mai mentre ti difendi o attacchi.")
+
+
+def measure_text(m: Measured | None) -> str:
+    if m is None:
+        return ("Non ho ancora giri con consumo e tempo misurati per questa combinazione: i numeri qui sopra sono esempi. "
+                "Correggili, oppure fai almeno 3 giri validi con il coach acceso.")
+    text = f"Tempo e consumi misurati su {m.laps} dei tuoi giri validi: {laptime(m.lap_s)}, {num(m.fuel_l, 2)} l"
+    return text + (f" e {num(m.energy * 100, 2)}% di energia" if m.energy > 0 else "") + " a giro."
+
+
+def lico_measured(m: Measured | None) -> str:
+    if m is None or m.lico is None:
+        return ("Per misurarlo: nella stessa uscita, dopo il riscaldamento, fai 4 giri normali e poi 4 giri alzando il gas circa 50 m "
+                "prima delle staccate più lunghe, senza toccare il freno prima del solito. Li riconosco da solo.")
+    c = m.lico
+    text = f"Misurato su {c.laps} giri con lico e {c.normal} normali: risparmi il {num(c.save * 100)}% e perdi {num(c.cost_s, 2)} s a giro."
+    if c.cost_s <= 0:
+        text += " Il tempo perso non si distingue dalla normale variazione tra i giri: rifai la prova con più giri."
+    if c.corners:
+        text += " Dove costa meno: " + ", ".join(f"{x.name} ({num(x.lost_s, 2)} s per {x.metres:.0f} m)" for x in c.corners[:3]) + "."
+    return text
+
+
+def wet_text(dry: Plan, wet: Plan | None, r: Race) -> str:
+    if wet is None:
+        return ""
+    return (f"Se piove per tutta la gara (giri più lenti del {num(r.wet_pct, 0)}%): {wet.laps} giri, {_stops(wet.stops)}. "
+            f"Ogni stint dura fino a {num(r.stint_laps * r.lap_s * (1 + r.wet_pct / 100) / 60, 0)} minuti.")
+
+
+SAFETY_CAR = ("Safety car: se sei dentro la finestra della sosta, fermati subito. Prima della finestra resta fuori, "
+              "perché aggiungeresti una sosta.")
+
+
+def window_text(w: tuple[int, int] | None) -> str:
+    return "arrivo" if w is None else f"giro {w[0]}" if w[0] >= w[1] else f"giri {w[0]}-{w[1]}"
+
+
+def rows(r: Race, p: Plan) -> list[tuple[str, ...]]:
+    out = []
+    for i, s in enumerate(p.stints):
+        out.append((str(i + 1), s.driver or "nessuno libero", f"{clock(s.begin, r.start)} - {clock(s.end, r.start)}",
+                    f"{s.laps} ({s.first}-{s.first + s.laps - 1})", "pieno" if i == 0 else f"+{s.add * 100:.0f}%", window_text(s.window)))
+    return out
+
+
+COLUMNS = ("Stint", "Pilota", "Orario", "Giri", "Carico", "Finestra sosta")
+
+
+def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measured: bool) -> str:
+    """The whole plan as text, for the team chat."""
+    verdict, why = lico_text(r, a, measured)
+    lines = [f"PIANO GARA · {name}" if name else "PIANO GARA", f"{num(r.hours)} ore · {headline(r, p)}", limit_text(r), ""]
+    for row in rows(r, p):
+        lines.append(f"{row[0]}. {row[1]} · {row[2]} · giri {row[3]} · carico {row[4]} · "
+                     + ("arrivo" if row[5] == "arrivo" else f"sosta: {row[5]}"))
+    lines += ["", "Tempo di guida: " + ", ".join(f"{n} {clock(t)}" for n, t in p.driven().items()), "", f"{verdict}. {why}",
+              wet_text(p, wet, r), SAFETY_CAR]
+    return "\n".join(lines)

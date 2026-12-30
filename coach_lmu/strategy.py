@@ -1,0 +1,69 @@
+"""Reads what the strategy page needs: consumption from the recordings, the plan typed in by the driver."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from coach_lmu.core.analysis import _common, track_id
+from coach_lmu.core.lico import Measured, measure, use_by_lap
+from coach_lmu.core.reference import RefKey
+from coach_lmu.core.strategy import Race
+from coach_lmu.storage import paths
+from coach_lmu.storage.recording import RecordingError, read_all
+
+
+@dataclass
+class StrategyView:
+    keys: list[str]
+    key_id: str = ""
+    measured: Measured | None = None
+
+
+def load(db, cfg: dict, key_id: str = "") -> StrategyView:
+    """Not for the GUI thread: it reads whole recordings."""
+    keys = db.progress_keys()
+    if not keys:
+        return StrategyView([])
+    key_id = key_id if key_id in keys else keys[0]
+    sessions = []
+    for sid, _, laps in reversed(db.traces_by_session(key_id)[-cfg["lico"]["last_sessions"]:]):
+        try:
+            uses, most = use_by_lap(read_all(Path(db.session(sid)["recording_path"]))[1])
+        except (OSError, RecordingError):
+            continue                                         # moved or deleted
+        if uses:
+            sessions.insert(0, (laps, uses, most))
+    if not sessions:
+        return StrategyView(keys, key_id)
+    flat = iter(_common([t for laps, _, _ in sessions for t in laps]))
+    sessions = [([next(flat) for _ in laps], uses, most) for laps, uses, most in sessions]
+    corners = db.corner_map(track_id(RefKey.from_id(key_id))) or []
+    return StrategyView(keys, key_id, measure(sessions, corners, cfg["lico"]))
+
+
+def with_measured(r: Race, m: Measured) -> Race:
+    from dataclasses import replace
+    r = replace(r, lap_s=round(m.lap_s, 1), fuel_l=round(m.fuel_l, 2), energy_pct=round(m.energy * 100, 2), tank_l=round(m.full_l, 1))
+    if m.lico is not None and m.lico.save > 0 and m.lico.cost_s > 0:
+        r = replace(r, lico_save_pct=round(m.lico.save * 100, 1), lico_cost_s=round(m.lico.cost_s, 2))
+    return r
+
+
+def _file() -> Path:
+    return paths.data_dir() / "strategy.json"
+
+
+def saved() -> tuple[Race, str]:
+    """The plan as it was left, and the car and track whose numbers the driver changed by hand."""
+    try:
+        data = json.loads(_file().read_text(encoding="utf-8"))
+        return Race.load(data["race"]), str(data.get("by_hand", ""))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return Race(), ""
+
+
+def save(r: Race, by_hand: str) -> None:
+    _file().parent.mkdir(parents=True, exist_ok=True)
+    _file().write_text(json.dumps({"race": r.as_dict(), "by_hand": by_hand}, indent=1, ensure_ascii=False), encoding="utf-8")

@@ -1,4 +1,5 @@
-"""Recordings with laps that never became a session: found at start, added only if the driver says so."""
+"""Laps missing from the archive: recordings that never became a session, and sessions saved before the laps
+were kept for the trends. Found at start, added only if the driver says so."""
 
 from __future__ import annotations
 
@@ -42,7 +43,8 @@ def find(skip: Path | None = None) -> list[Lost]:
     """``skip``: the recording under way."""
     db = Database(paths.database_path())
     try:
-        known = {Path(s["recording_path"]).name for s in db.sessions()}
+        old = {Path(s["recording_path"]).name for s in db.sessions_without_traces()}
+        known = {Path(s["recording_path"]).name for s in db.sessions()} - old
     finally:
         db.close()
     known |= _seen() | ({skip.name} if skip else set())

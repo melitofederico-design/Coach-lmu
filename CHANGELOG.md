@@ -2,6 +2,13 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.19.0
+- Nuova pagina «Strategia» per le endurance: giri, soste, turni dei piloti con le loro disponibilità, finestre per fermarsi e piano per la pioggia. Si copia nella chat della squadra.
+- Lico (lift and coast): ti dice se conviene, quanto consumare a giro e in quanti giri farlo. Misura risparmio e tempo perso dai tuoi giri, curva per curva.
+- Benzina ed energia virtuale vengono dalle tue registrazioni: l'app usa quella che finisce prima.
+- L'ingegnere non considera errori i giri fatti con il lico.
+- «Progressi» si aggiorna appena una sessione è salvata, e all'avvio l'app propone di aggiungere anche le vecchie sessioni che non ci comparivano.
+
 ## 0.18.0
 - Coach automatico: parte quando esci dai box, salva quando torni e ti apre «Ingegnere» con il consiglio. Basta lasciare aperto Coach LMU. Si spegne in «In pista».
 - Nell'HUD e nell'app leggi a che punto sei: «Riscaldamento: giro 2 di 4», «Giri validi: 3 di 5», e perché un giro non conta.

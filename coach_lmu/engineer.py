@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from coach_lmu.coaching import engineer_it as T
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.core import balance as B
-from coach_lmu.core import track
+from coach_lmu.core import lico, track
 from coach_lmu.core.analysis import _common, track_id
 from coach_lmu.core.carsetup import NAMES, CarSetup, differences
 from coach_lmu.core.corners import detect_corners, match_corners
@@ -130,6 +130,10 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
         ref = next(t for _, _, ls in sessions for t in ls if t.label == ref.label)
     corners = match_corners(detect_corners(ref, cfg["corners"]), db.corner_map(track_id(RefKey.from_id(key_id))) or [],
                             cfg["corners"]["renumber_match_tolerance_m"], ref)
+    saving = {id(t) for t in lico.split([t for _, _, ls in sessions for t in ls], corners, cfg["lico"])[1]}
+
+    def pushing(laps: list) -> list:                         # lifting early to save fuel is not a mistake
+        return [t for t in laps if id(t) not in saving] or laps
     view = EngineerView(keys, key_id, sid, when, rival)
     setup = load_view(db, cfg, key_id, with_tyres=False)
     setups = {r["session_id"]: CarSetup.from_json(r["data"]) for r in db.setups_used(key_id)}
@@ -137,8 +141,8 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
 
     row = db.open_trial(key_id)
     if row is not None:
-        after = [t for s, _, ls in sessions if s > row["session_id"] for t in ls]
-        before = _outing(sessions, row["session_id"], setups, db.trials(key_id), cfg)
+        after = pushing([t for s, _, ls in sessions if s > row["session_id"] for t in ls])
+        before = pushing(_outing(sessions, row["session_id"], setups, db.trials(key_id), cfg))
         if row["kind"] == SETUP:
             res = _judge_setup(row, sessions, setups, corners, cfg, before, db.trials(key_id))
         else:
@@ -150,7 +154,7 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
             view.trial, view.outcome = row, res
     view.diary = db.trials(key_id)
     refuted = {(r["corner"], r["kind"]) for r in view.diary if r["status"] == "refuted" and r["kind"] != SETUP}
-    view.report = debrief(_outing(sessions, sid, setups, view.diary, cfg), ref, corners, cfg, refuted)
+    view.report = debrief(pushing(_outing(sessions, sid, setups, view.diary, cfg)), ref, corners, cfg, refuted)
 
     view.measured = setup.measured
     view.finding = next((f for f in setup.seen if f.general and f.worse), None)

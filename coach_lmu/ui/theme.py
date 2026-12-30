@@ -71,6 +71,7 @@ QPushButton#corner { background: transparent; border: none; border-left: 3px sol
 QPushButton#corner:hover { background: #1a1f29; }
 QPushButton#corner:checked { background: #1a1f29; border-left: 3px solid #ff8a1f; }
 QComboBox { background: #1a1f29; border: 1px solid #303747; border-radius: 9px; padding: 7px 12px; }
+QDoubleSpinBox, QLineEdit { background: #1a1f29; border: 1px solid #303747; border-radius: 9px; padding: 6px 10px; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox QAbstractItemView { background: #1a1f29; border: 1px solid #303747; selection-background-color: #4a321b; }
 QTableWidget { background: transparent; border: none; gridline-color: transparent; outline: none; }
