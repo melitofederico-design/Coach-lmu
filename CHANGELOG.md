@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.14.0
+- «Perché perdi tempo»: in «Analisi» ogni curva dice dove nasce la perdita. Per esempio: «Perdi 0,16 s in ingresso: freni 5 m prima del riferimento».
+- Riconosce quando il tempo perso in uscita nasce in ingresso, quando nasce nella curva prima e quando non dipende dalla guida (scia, benzina).
+- Un giro con un errore grosso non falsa più la spiegazione: viene contato a parte.
+- Il consiglio riguarda solo la fase dove perdi davvero tempo.
+
 ## 0.13.0
 - «Scarica questo assetto (.svm)»: riavere il file dell'assetto del tuo giro migliore, identico a quello usato, anche se poi l'hai modificato o cancellato.
 - A fine sessione l'app conserva una copia completa del file dell'assetto, sul tuo PC.

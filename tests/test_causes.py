@@ -108,10 +108,17 @@ def test_one_big_mistake_is_told_apart_from_the_usual_driving(ka):
     cause = _causes(ka, [ref, ref, ref, spin])[i]
     assert cause.kind is C.MISTAKES and cause.mistakes == 1
     assert "un errore in 1 giro su 4" in cause_text(cause)
-    slow = _driven(ref, _slower_from(ref, int(ka.corners[i].seg_start), int(ka.corners[i].seg_end), 0.9))
+    slow = _driven(ref, _slower_from(ref, int(ka.corners[i].seg_start) + 20, int(ka.corners[i].apex_d) - 5, 0.9))
     spun = replace(slow, t=slow.t + 8.0 * (ref.d > ka.corners[i].apex_d))
     cause = _causes(ka, [slow, slow, slow, spun])[i]
     assert cause.kind is not C.MISTAKES and cause.mistakes == 1 and "non è contato" in cause_text(cause)
+
+
+def test_too_slow_at_the_apex_never_gets_brake_earlier(ka):
+    s = ka.corner_summaries[3]
+    assert s.cause.kind is C.OVER_SLOW
+    late = [replace(s.ref, brake_point=s.ref.brake_point + 9, vmin_kmh=s.ref.vmin_kmh - 6)]
+    assert corner_advice(replace(s, brake_point_std=1.0), late, CFG["coaching"], 5.0).kind is K.VMIN
 
 
 def test_few_laps_or_no_loss_give_no_cause(ka):

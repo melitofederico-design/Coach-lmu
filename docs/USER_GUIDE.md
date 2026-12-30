@@ -136,6 +136,16 @@ In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»*
 - Sotto, **velocità, gas e freno, sterzo e delta** sovrapposti al riferimento (azzurro). Passa il mouse: il punto si sposta anche sulla mappa. «Tutto il giro» mostra il giro intero.
 - **Confronta con**: un altro tuo giro, la media dei giri validi o il giro ideale (che ha solo velocità e tempo).
 
+### Perché perdi tempo
+Sotto i valori della curva trovi dove nasce la perdita, per esempio «Perdi 0,16 s in ingresso: freni 5 m prima del riferimento». Il consiglio riguarda quella fase.
+
+- **«Nasce in ingresso»:** perdi in uscita, ma perché sei arrivato troppo forte e hai riaperto il gas tardi.
+- **«Arrivi già più piano»:** la perdita nasce all'uscita della curva precedente. Lavora su quella.
+- **«Già a gas pieno»:** può essere scia, benzina o assetto, non la guida.
+- **«Un giro con un errore non è contato»:** la media accanto al nome della curva comprende tutti i giri validi, la spiegazione no. Per questo i due numeri possono essere diversi.
+
+Se non c'è una causa netta, l'app non ne inventa una. Servono almeno 3 giri validi oltre al riferimento.
+
 ### Traiettoria
 Con **«Traiettoria»** vedi la curva dall'alto: la tua linea in arancione, il riferimento in blu. **F** è dove si frena, **A** l'apice (il punto più lento), **G** dove si riapre il gas. Sotto trovi le differenze in metri.
 - Lo scostamento tra le due linee è ingrandito 3 volte, altrimenti non si vedrebbe.

@@ -94,19 +94,20 @@ def corner_advice(s: CornerSummary, recent: list[CornerMetrics], cfg: dict, max_
         if ref.brake_point is not None and bp is not None:
             amount = min(max(bp - ref.brake_point, cfg["brake_min_diff_m"]), max_shift_m)
             return make(K.BRAKE_EARLIER, amount, bp - amount, bp, "brake_point", bp, -1)
-    if losing and entry:
+    if losing and entry and (cause is None or cause.kind not in (CauseKind.OVER_SLOW, CauseKind.EARLY_LIFT)):
         bp = metric_value("brake_point", recent)
         if ref.brake_point is not None and bp is not None:
             diff = ref.brake_point - bp
             if diff >= cfg["brake_min_diff_m"]:
                 amount = min(diff, max_shift_m)
                 return make(K.BRAKE_LATER, amount, bp + amount, bp, "brake_point", bp, +1)
-            if diff <= -cfg["brake_min_diff_m"]:
+            if diff <= -cfg["brake_min_diff_m"] and cause is None:
                 amount = min(-diff, max_shift_m)
                 return make(K.BRAKE_EARLIER, amount, bp - amount, bp, "brake_point", bp, -1)
         peak = metric_value("brake_peak", recent)
         if ref.brake_peak is not None and peak is not None and ref.brake_peak - peak >= cfg["pressure_min_diff"]:
             return make(K.BRAKE_PRESSURE, ref.brake_peak - peak, ref.brake_peak, peak, "brake_peak", peak, +1)
+    if losing and entry:
         vmin = metric_value("vmin_kmh", recent)
         if ref.vmin_kmh is not None and vmin is not None and ref.vmin_kmh - vmin >= cfg["vmin_min_diff_kmh"]:
             amount = min(ref.vmin_kmh - vmin, cfg["max_vmin_step_kmh"])

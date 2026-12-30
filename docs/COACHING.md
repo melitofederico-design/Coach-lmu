@@ -59,3 +59,6 @@ Verde se la staccata non è più di `flash_green_brake_m` prima del riferimento 
 
 ## Seguire un pilota più veloce (ADR-0013)
 Il testo dice il passo da fare e la distanza dall'altro: «Stacca 5 m più tardi: il più veloce stacca 12 m dopo di te.» Beep, conto alla rovescia e velocità obiettivo usano il passo, non il valore dell'altro. Il passo successivo arriva quando la mediana degli ultimi 3 giri riusciti in quella curva si è spostata.
+
+## Causa del tempo perso (ADR-0021)
+Quando la causa è chiara, il consiglio riguarda solo la fase dove nasce la perdita (`core/causes.py`, soglie in `[causes]`): niente «stacca più tardi» se perdi con il gas. Se nasce nella curva prima, da errori isolati o a gas pieno, non c'è una correzione per quella curva. La costanza della staccata viene comunque prima.
