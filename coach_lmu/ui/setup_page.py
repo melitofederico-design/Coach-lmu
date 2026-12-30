@@ -57,6 +57,11 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
     if model is not None and corners and len(sessions[-1][2]) >= bal["min_laps"]:
         v.measured = True
         v.seen = B.findings(B.measure(sessions[-1][2], corners, model, bal), bal)
+        since = v.best.since if v.best else None
+        # with another steering lock the same steering means another angle
+        if v.best and not v.best.is_last and not (since and any(d.field == "CONTROLS.SteerLock" for d in since.changes)):
+            then = next(laps for sid, _, laps in sessions if sid == v.best.session_id)
+            v.seen = B.compare(v.seen, sessions[-1][2], then, corners, bal)
     try:
         v.tyres = tyres(read_all(Path(db.session(last)["recording_path"]))[1], cfg["setup"])
     except (OSError, RecordingError):
@@ -122,8 +127,8 @@ class SetupPage(QWidget):
         sl.addWidget(label("COSA VEDO NEI TUOI GIRI · ULTIMA SESSIONE", "kicker"))
         self.seen_rows = QVBoxLayout()
         sl.addLayout(self.seen_rows)
-        sl.addWidget(label("Ogni auto al limite chiede un po' di sterzo in più: conta dove è peggio e se dopo una modifica "
-                           "migliora.", "muted", wrap=True))
+        sl.addWidget(label("Il confronto è con la tua stessa auto quando curvi piano. Al limite ogni auto chiede più sterzo, quindi "
+                           "la percentuale da sola non dice che sbagli.", "muted", wrap=True))
         lay.addWidget(self.seen_card)
 
         self.ask_card, al = card()
@@ -288,11 +293,11 @@ class SetupPage(QWidget):
             row = QHBoxLayout()
             text = QVBoxLayout()
             text.addWidget(label(A.finding_title(f), "h2" if f.general else "", wrap=True))
-            text.addWidget(label(A.finding_text(f) + ("" if f.general else " Solo lì: prima guarda la guida."),
-                                 "" if f.general else "muted", wrap=True))
+            text.addWidget(label(f"{A.finding_text(f, self.view.small_effect)} {A.finding_meaning(f)}", "" if f.general else "muted",
+                                 wrap=True))
             row.addLayout(text, 1)
             if f.general:
-                b = QPushButton("Lavora su questo")
+                b = QPushButton("Lavora su questo" if f.worse else "Lo sento anch'io")
                 b.clicked.connect(lambda _=False, f=f: self._work_on(f))
                 row.addWidget(b)
             self.seen_rows.addLayout(row)

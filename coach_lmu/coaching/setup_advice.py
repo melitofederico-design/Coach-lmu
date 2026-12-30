@@ -111,7 +111,8 @@ def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[st
             labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = ()) -> Change | None:
     """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
 
-    ``seen``: the problems measured in the laps. A change that feeds an opposite, general one is left out.
+    ``seen``: the problems measured in the laps. A change that feeds an opposite, general one is left out
+    when it is a sliding rear or got worse; otherwise the change comes with a warning.
 
     ``labels``: what the game calls each position, as far as the driver's own files for this car show it.
     """
@@ -120,7 +121,8 @@ def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[st
     for field, step in sorted(moves, key=lambda m: _big(setup, *m)):           # large steps last
         turn, where = _EFFECT.get((field, step), (0, ()))
         against = [f for f in seen if f.phase in where and f.behaviour == {1: "over", -1: "under"}.get(turn)]
-        if any(f.general for f in against):
+        # extra steering that did not get worse is normal at the limit: it warns, it does not forbid
+        if any(f.general and (f.behaviour == "over" or f.worse) for f in against):
             continue
         how, why = _MOVES[field, step]
         if _big(setup, field, step):
@@ -145,14 +147,31 @@ def _corners(names: tuple[str, ...]) -> str:
 
 
 def finding_title(f: Finding) -> str:
-    return f"{'Sottosterzo' if f.behaviour == 'under' else 'Il posteriore scappa'} {_PHASE[f.phase]}"
+    name = "Sottosterzo" if f.behaviour == "under" else "Il posteriore scappa"
+    if f.behaviour == "under" and not f.worse:
+        name = "Possibile sottosterzo"                   # extra steering is normal at the limit
+    return f"{name} {_PHASE[f.phase]}"
 
 
-def finding_text(f: Finding) -> str:
+def finding_text(f: Finding, small: float = 0.15) -> str:
     where = f"{len(f.corners)} curve su {f.of}" if len(f.corners) > 1 else f"una curva su {f.of}"
-    much = (f"giri lo sterzo circa il {100 * f.amount:.0f}% più del necessario" if f.behaviour == "under"
-            else f"controsterzi in {100 * f.amount:.0f} giri su 100")
-    return f"In {where} ({_corners(f.corners)}): {much}."
+    share = 100 * (f.amount if f.now is None else f.now)
+    much = (f"al limite usi circa il {share:.0f}% di sterzo in più rispetto a quando curvi piano" if f.behaviour == "under"
+            else f"controsterzi in {share:.0f} giri su 100")
+    out = f"In {where} ({_corners(f.corners)}): {much}."
+    if f.before is not None:
+        how = "è peggiorato" if f.worse else "è migliorato" if f.before - f.now >= small else "quasi uguale"
+        out += (f" Nella sessione del tuo giro migliore era il {100 * f.before:.0f}%: {how}." if f.behaviour == "under"
+                else f" Nella sessione del tuo giro migliore erano {100 * f.before:.0f} su 100: {how}.")
+    return out
+
+
+def finding_meaning(f: Finding) -> str:
+    if not f.general:
+        return "Solo lì: prima guarda la guida."
+    if f.worse:
+        return "Può essere l'assetto."
+    return "Da solo non indica un problema: conta se lo senti anche tu."
 
 
 def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding]) -> tuple[str, bool]:
@@ -168,7 +187,7 @@ def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding]) -
     if not f.general:
         return (finding_text(f) + " Non succede nelle altre, quindi è più probabile che dipenda da traiettoria, cordolo "
                 "o velocità d'ingresso lì. Non cambierei l'assetto per questo: guarda quella curva in Analisi."), False
-    return "Confermato dai tuoi giri. " + finding_text(f), True
+    return "Lo vedo anche nei tuoi giri. " + finding_text(f), True
 
 
 def effect_text(effect: list[tuple[str, float, float]], small: float) -> str:

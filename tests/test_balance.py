@@ -85,7 +85,7 @@ def test_laps_that_do_not_follow_the_formula_are_not_measured():
 def test_the_laps_decide_whether_to_touch_the_setup():
     car, local = seen(mid=0.6), seen(mid=0.6, only=[2])
     text, ok = A.judgement("under", "mid", True, car)
-    assert ok and "Confermato" in text and "5 curve su 5" in text
+    assert ok and "Lo vedo anche" in text and "5 curve su 5" in text
     assert A.judgement("under", "mid", True, local)[1] is False
     assert A.judgement("over", "exit", True, car)[1] is False
     assert A.judgement("over", "exit", False, [])[1] is True             # not measurable: trust the driver
@@ -118,3 +118,25 @@ def test_the_effect_of_a_change_on_the_problem_itself():
     assert abs(e["entry"][0] - e["entry"][1]) < 0.05
     assert "A centro curva: meno sottosterzo" in A.effect_text([("mid", 0.6, 0.3)], 0.1)
     assert effect([lap(0)], [lap(1)], CORNERS, CFG) == []
+
+
+def test_against_the_session_of_the_best_lap():
+    last, mild, same = ([lap(s + k, mid=m) for s in range(5)] for k, m in ((0, 0.7), (10, 0.4), (20, 0.68)))
+    found = B.findings(B.measure(last, CORNERS, B.fit(last, CFG), CFG), CFG)
+    f = B.compare(found, last, mild, CORNERS, CFG)[0]
+    assert f.worse and (f.now, f.before) == (pytest.approx(0.7, abs=0.08), pytest.approx(0.4, abs=0.08))
+    assert "è peggiorato" in A.finding_text(f) and "Può essere l'assetto" in A.finding_meaning(f)
+    f = B.compare(found, last, same, CORNERS, CFG)[0]
+    assert not f.worse and "quasi uguale" in A.finding_text(f) and "conta se lo senti" in A.finding_meaning(f)
+    assert A.finding_title(f).startswith("Possibile")
+    assert B.compare(found, last, mild[:1], CORNERS, CFG) == found        # too few laps to compare
+
+
+def test_normal_extra_steering_does_not_forbid_the_cure_for_a_sliding_rear():
+    s = parse(svm())
+    names = ("Curva 1", "Curva 2", "Curva 3")
+    calm = B.Finding("under", "exit", names, 5, 0.5, True)
+    worse = B.Finding("under", "exit", names, 5, 0.5, True, 0.5, 0.2, True)
+    assert "sottosterzo" in A.suggest(s, "over", "exit", set(), None, [calm]).caution
+    offered = A.suggest(s, "over", "exit", set(), None, [worse])
+    assert offered is None or not offered.caution

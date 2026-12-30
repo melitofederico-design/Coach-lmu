@@ -152,6 +152,7 @@ min_laps = 3
 fast_corner_kmh = 160.0
 general_share = 0.5              # corners in which it must show to be the car ...
 general_min_corners = 3          # ... and never fewer than these
+slide_worse = 0.3                # share of laps with a slide: more by this than in the best lap's session is worse
 small_effect = 0.15              # a smaller change of extra steering is noise (up to 0.11 seen with no change)
 
 [traffic]

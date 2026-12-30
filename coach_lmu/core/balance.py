@@ -8,7 +8,7 @@ the numbers serve to compare corners, phases and setups of one car, not to judge
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -107,7 +107,10 @@ class Finding:
     corners: tuple[str, ...]      # where it shows, worst first
     of: int                       # corners of this kind with enough laps
     amount: float                 # under: median extra steering there; over: share of laps with a slide
-    general: bool                 # in most corners: the car. Otherwise those corners: the line, the kerb, the driver
+    general: bool                 # in most corners. Otherwise those corners: the line, the kerb, the driver
+    now: float | None = None      # the amount against the session of the best lap, both with one formula ...
+    before: float | None = None   # ... and on the corners both have
+    worse: bool = False
 
 
 
@@ -144,3 +147,29 @@ def findings(balance: list[CornerBalance], cfg: dict) -> list[Finding]:
                                    len(hits) >= max(cfg["general_min_corners"], cfg["general_share"] * len(rows))))
     # general problems first, then the ones seen in more corners
     return sorted(out, key=lambda f: (not f.general, -len(f.corners) / f.of, -f.amount))
+
+
+def _amounts(balance: list[CornerBalance], f: Finding, cfg: dict) -> dict[str, float]:
+    out = {}
+    for c in balance:
+        parts = [c.phases[p] for p in (PHASES if f.phase == "fast" else (f.phase,)) if len(c.phases[p].extra) >= cfg["min_laps"]]
+        if c.name in f.corners and parts:
+            out[c.name] = max(float(np.median(p.extra)) if f.behaviour == "under" else float(np.mean(p.slides)) for p in parts)
+    return out
+
+
+def compare(found: list[Finding], laps: list[LapTrace], best: list[LapTrace], corners: list[CornerDef],
+            cfg: dict) -> list[Finding]:
+    """The findings next to the session of the best lap. The extra steering alone proves little: every car has some."""
+    if min(len(laps), len(best)) < cfg["min_laps"] or (model := fit([*laps, *best], cfg)) is None:
+        return found
+    now, before = (measure(x, corners, model, cfg) for x in (laps, best))
+    out = []
+    for f in found:
+        a, b = _amounts(now, f, cfg), _amounts(before, f, cfg)
+        both = a.keys() & b.keys()
+        if both and len(both) >= len(f.corners) / 2:
+            x, y = (float(np.mean([d[c] for c in sorted(both)])) for d in (a, b))
+            f = replace(f, now=x, before=y, worse=x - y >= cfg["small_effect" if f.behaviour == "under" else "slide_worse"])
+        out.append(f)
+    return sorted(out, key=lambda f: not f.worse)

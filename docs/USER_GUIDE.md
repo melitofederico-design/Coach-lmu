@@ -106,9 +106,9 @@ In *Impostazioni → Traffico*:
 L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modifiche le fai tu nel gioco.
 
 1. In **Assetto** controlla il file indicato come usato nell'ultima sessione. LMU non dice quale è caricato: se non è quello, scegli quello giusto.
-2. **Cosa vedo nei tuoi giri** elenca i problemi misurati, con le curve. Premi «Lavora su questo», oppure scegli in **Cosa senti tu?** quello che senti guidando.
+2. **Cosa vedo nei tuoi giri** elenca i problemi misurati, con le curve. Se un problema è peggiorato premi «Lavora su questo»; se è uguale a prima, premi «Lo sento anch'io» solo se lo senti davvero. Oppure scegli in **Cosa senti tu?** quello che senti guidando.
 3. L'app confronta quello che senti con i tuoi giri:
-   - **confermato**, in quasi tutte le curve: propone una modifica;
+   - lo vede **in quasi tutte le curve**: propone una modifica;
    - **solo in una o due curve**, o non lo vede: ti consiglia di non toccare l'assetto;
    - **non misurabile** (bagnato, pochi giri, bloccaggi, cordoli): si fida di te e te lo dice.
 4. Fai la modifica nel gioco e **salva l'assetto**: se non lo salvi, l'app non la vede.
@@ -119,7 +119,7 @@ L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modi
 - Se quella sessione è stata registrata senza assetto, scegli tu il file. «Salvato dopo quel giro» avvisa che i valori possono essere diversi da quelli di allora.
 - L'app non scrive nel gioco: per tornare a quell'assetto riporta i valori a mano.
 
-Come misura: confronta quanto giri lo sterzo con quanto servirebbe all'auto per fare quella curva. Al limite ogni auto chiede un po' di sterzo in più, quindi il numero serve a confrontare curve e assetti, non a dire se l'auto è fatta male.
+Come misura: impara quanto sterzo serve alla tua auto quando curvi piano, poi guarda quanto ne usi in più al limite. Un po' di sterzo in più è normale per ogni auto, e può dipendere anche da come guidi: da solo non dice che l'assetto è sbagliato. Per questo lo confronta con la sessione del tuo giro migliore, sulle stesse curve. Sotto i 15 punti di differenza è rumore.
 
 La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.
 

@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.11.1
+- «Cosa vedo nei tuoi giri» ora confronta lo sterzo in più con la sessione del tuo giro migliore, invece di dire «più del necessario».
+- Parla di possibile problema d'assetto solo se è peggiorato in quasi tutte le curve; altrimenti chiede se lo senti anche tu.
+- Un po' di sterzo in più, normale al limite, non blocca più i consigli contro il sovrasterzo: ora è solo un avviso.
+
 ## 0.11.0
 - «Assetto» conserva l'assetto con cui hai fatto il tuo giro migliore, per ogni auto, pista, condizioni e gomme. Resta salvato anche se poi modifichi o cancelli il file.
 - Lo confronta con quello dell'ultima sessione: regolazioni cambiate, giro tipico e sottosterzo.

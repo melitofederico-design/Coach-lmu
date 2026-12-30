@@ -1,3 +1,3 @@
 """Coach LMU: telemetry-based driving coach for Le Mans Ultimate."""
 
-__version__ = "0.11.0"
+__version__ = "0.11.1"

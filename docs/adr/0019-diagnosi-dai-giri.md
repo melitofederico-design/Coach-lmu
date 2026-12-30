@@ -18,3 +18,6 @@ R² 0,83 (Oreca, Watkins Glen, 20 giri), 0,78 e 0,84 (Mustang, Indianapolis, 11 
 
 ## Limiti
 Al limite quasi ogni auto sottosterza un po': la soglia del 35% è una convenzione, non un valore ideale. In tutte le sessioni misurate risulta sottosterzo a centro curva. Un sovrasterzo leggero, senza controsterzo, non si vede. Bloccaggi e cordoli non si misurano. La direzione della modifica resta una regola generale: la conferma viene dalla prova.
+
+## Correzione (0.11.1)
+«Più del necessario» era fuorviante: lo sterzo in più a centro curva compare in tutte le sessioni misurate, quindi da solo non distingue un assetto sbagliato. Ora si confronta con la sessione del giro migliore (formula comune, stesse curve) e si parla di assetto solo se è peggiorato o se lo sente il pilota. Per lo stesso motivo un sottosterzo generale ma non peggiorato non esclude più le modifiche contro il sovrasterzo: genera un avviso.
