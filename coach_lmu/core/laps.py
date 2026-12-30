@@ -8,12 +8,12 @@ the scoring ``lap_dist`` anchors (~5 Hz) of the same lap.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable
 
 import numpy as np
 
-from coach_lmu.sources.base import Event, FuelSample, ScoringSample, SessionInfo, TelemetrySample, TrackState
+from coach_lmu.sources.base import Compound, Event, FuelSample, ScoringSample, SessionInfo, TelemetrySample, TrackState
 
 CHANNELS = ("t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
             "x", "y", "z", "yaw_rate")
@@ -248,6 +248,11 @@ class LapSplitter:
             self._fuel = ev.fuel
             if cur is not None and cur.fuel is None:
                 cur.fuel = ev.fuel
+        elif isinstance(ev, Compound):
+            if self._info is not None:                       # a lap belongs to the tyres it ends on
+                self._info = replace(self._info, front_compound=ev.front, rear_compound=ev.rear)
+                if cur is not None:
+                    cur.info = self._info
         elif isinstance(ev, TrackState):
             self._track = ev
             if cur is not None and cur.track is None:

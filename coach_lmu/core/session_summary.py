@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from array import array
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable
 
 import numpy as np
 
 from coach_lmu.core.laps import SessionNumbers
-from coach_lmu.sources.base import Event, ScoringSample, SessionInfo, SourceStatus, TelemetrySample
+from coach_lmu.sources.base import Compound, Event, ScoringSample, SessionInfo, SourceStatus, TelemetrySample
 
 
 @dataclass
@@ -65,6 +65,9 @@ def summarize(events: Iterable[Event]) -> SessionSummary:
             if seg_start is not None:
                 duration += seg_last - seg_start
             seg_start = None
+        elif isinstance(ev, Compound):
+            if out.sessions and not any(lap.session == session_no for lap in out.laps):   # before the first lap: the real start
+                out.sessions[-1] = replace(out.sessions[-1], front_compound=ev.front, rear_compound=ev.rear)
         elif isinstance(ev, SourceStatus):
             out.statuses.append(ev.state.value)
         elif isinstance(ev, TelemetrySample):

@@ -12,7 +12,7 @@ from typing import Callable
 
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
-    CarState, Event, FuelSample, RaceCar, RaceFrame, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    CarState, Compound, Event, FuelSample, RaceCar, RaceFrame, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
     TrackState,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
@@ -184,6 +184,7 @@ class LmuNativeSource(TelemetrySource):
         self._last_rival_et = -1e9
         self._last_fuel: float | None = None
         self._last_track: TrackState | None = None
+        self._last_compound = ("", "")
         self.car_state_hz = car_state_hz
         self.race = race
         self._last_state_et = -1e9
@@ -287,7 +288,9 @@ class LmuNativeSource(TelemetrySource):
             self._last_scoring_et = None
             self._rivals, self._last_rival_et, self._last_fuel = [], -1e9, None
             self._last_state_et, self._last_track = -1e9, None
-            out.append(session_from(snap, host_ns))
+            info = session_from(snap, host_ns)
+            self._last_compound = info.front_compound, info.rear_compound
+            out.append(info)
         new_sample = False
         if t is not None and snap.player_has_vehicle and t.mElapsedTime != self._last_et:
             self._last_et = t.mElapsedTime
@@ -296,6 +299,11 @@ class LmuNativeSource(TelemetrySource):
             if self.car_state_hz > 0 and t.mElapsedTime - self._last_state_et >= 1.0 / self.car_state_hz - 1e-3:
                 self._last_state_et = t.mElapsedTime
                 out.append(car_state_from(t))
+        if new_sample:
+            fitted = L.cstr(t.mFrontTireCompoundName), L.cstr(t.mRearTireCompoundName)
+            if fitted[0] and fitted != self._last_compound:
+                self._last_compound = fitted
+                out.append(Compound(*fitted))
         new_scoring = v is not None and si.mCurrentET != self._last_scoring_et
         if new_scoring:
             self._last_scoring_et = si.mCurrentET

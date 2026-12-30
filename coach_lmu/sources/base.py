@@ -174,6 +174,17 @@ class FuelSample:
 
 
 @dataclass(slots=True)
+class Compound:
+    """The player's tyres, whenever the game names other ones than before. Recorded.
+
+    At the start of a session LMU can still name the default tyre, and a stop can change it.
+    """
+
+    front: str
+    rear: str
+
+
+@dataclass(slots=True)
 class TrackState:
     """Track and weather, at the session start and whenever they change. Recorded."""
 
@@ -220,7 +231,7 @@ class RivalLap:
     fuel: float | None = None    # share of the tank at the start of the lap; None: not published
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, TrackState, CarState, RaceFrame]
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, Compound, TrackState, CarState, RaceFrame]
 
 
 def as_dict(event: Event) -> dict:
