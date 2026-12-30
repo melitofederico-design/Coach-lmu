@@ -137,6 +137,22 @@ max_fuel_difference = 0.10       # share of the tank: beyond it the two runs are
 tyre_temp_range_c = [0.0, 200.0] # means outside these are not shown: the field is not what we think
 tyre_pressure_range_kpa = [80.0, 350.0]
 
+[balance]
+fit_min_speed = 15.0             # m/s
+fit_lateral = [1.0, 9.0]         # m/s2: where steering still follows the formula
+fit_min_points = 2000            # 1 m samples
+fit_min_r2 = 0.7                 # below this nothing is measured
+cornering_share = 0.5            # part of the corner with at least this share of its peak lateral acceleration
+min_need = 0.03                  # steering (0..1): below it the share is noise
+under_extra = 0.35               # steering beyond the need, as a share of it, that counts as understeer
+slide_share = 0.3                # steering below this share of the need: the rear is being caught ...
+slide_min_s = 0.15               # ... for at least this long
+repeat_share = 0.6               # laps in which it must show
+min_laps = 3
+fast_corner_kmh = 160.0
+general_share = 0.5              # corners in which it must show to be the car ...
+general_min_corners = 3          # ... and never fewer than these
+
 [traffic]
 faster_class = 0.98              # a class is faster when its best lap is below this share of the best of yours
 approach_s = 3.0                 # a faster class is announced this close behind
