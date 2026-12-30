@@ -75,3 +75,13 @@ def test_a_lap_numbered_anew_is_not_counted_twice():
     assert _analyze_session(str(path))[0] == sid
     assert db.conn.execute("SELECT COUNT(*) FROM lap_traces").fetchone()[0] == n
     db.close()
+
+
+# --------------------------------------------------------------------------- 9. consumption after a restart
+
+
+def test_consumption_of_every_lap_after_a_restart():
+    from coach_lmu.core.lico import use_by_lap
+    from test_strategy import with_fuel
+    uses, _ = use_by_lap([*with_fuel(drive(4), lambda lap: 2.4), *with_fuel(drive(4, seed=5), lambda lap: 3.0)])
+    assert uses[(1, 2)].fuel_l == pytest.approx(2.4, abs=0.05) and uses[(101, 2)].fuel_l == pytest.approx(3.0, abs=0.05)

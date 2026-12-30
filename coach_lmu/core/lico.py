@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from coach_lmu.core.corners import CornerDef
-from coach_lmu.core.laps import RESTART, LapTrace
+from coach_lmu.core.laps import LapTrace, SessionNumbers
 from coach_lmu.sources.base import CAR_FIELDS, CarState, SessionInfo, TelemetrySample
 
 _FUEL, _ENERGY = CAR_FIELDS.index("fuel"), CAR_FIELDS.index("virtual_energy")
@@ -53,10 +53,11 @@ class Measured:
 def use_by_lap(events) -> tuple[dict[tuple[int, int], LapUse], float]:
     """What every lap burnt, by (game session, lap number) as in ``split_laps``; and the most fuel on board."""
     out: dict[tuple[int, int], LapUse] = {}
+    number = SessionNumbers()
     session, lap, start, now, most, refill = 0, None, None, None, 0.0, False
     for e in events:
         if isinstance(e, SessionInfo):
-            session, lap, start, now = e.session, None, None, None
+            session, lap, start, now = number.start(e.session), None, None, None
         elif isinstance(e, CarState):
             new = float(e.car[_FUEL]), float(e.car[_ENERGY])
             refill = refill or (now is not None and (new[0] > now[0] + 0.05 or new[1] > now[1] + 0.0005))
@@ -66,7 +67,8 @@ def use_by_lap(events) -> tuple[dict[tuple[int, int], LapUse], float]:
             if lap is not None and start and now and not refill:
                 out[(session, lap)] = LapUse(start[0] - now[0], max(0.0, start[1] - now[1]))
             if lap is not None and e.lap_number < lap:
-                session += RESTART
+                session = number.restart()
+            number.driven()
             lap, start, refill = e.lap_number, now, False
     return out, most
 
