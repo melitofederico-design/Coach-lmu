@@ -56,10 +56,21 @@ def test_known_errors_on_entry(ka):
     assert co.advice[4].kind is K.VMIN
 
 
+def test_a_slow_exit_is_blamed_on_the_corner_before(ka):
+    ref, c = ka.reference, ka.corners[2]
+    v = ref.speed.copy()
+    v[int(ka.corners[1].apex_d):] *= 0.97                      # never recovered, throttle and brake as the reference
+    assert split(_driven(ref, v), ka.corner_summaries[2].ref, ref, ka.corner_summaries[2].ref, c, 0.05)["previous"] > 0
+    lifted = ref.throttle.copy()
+    lifted[int(c.seg_start) - 10:int(c.apex_d)] = 0.0
+    parts = split(_driven(ref, v, lifted), ka.corner_summaries[2].ref, ref, ka.corner_summaries[2].ref, c, 0.05)
+    assert parts["previous"] == 0 and parts["entry"] > 0        # slower by choice
+
+
 def test_the_shares_add_up_to_the_time_lost(ka):
     for lap in ka.valid_laps:
         for i, s in enumerate(ka.corner_summaries):
-            parts = split(lap.trace, ka.reference, s.ref, s.corner)
+            parts = split(lap.trace, lap.metrics[i], ka.reference, s.ref, s.corner, 0.05)
             assert sum(parts.values()) == pytest.approx(lap.metrics[i].delta_ref, abs=0.02)
 
 

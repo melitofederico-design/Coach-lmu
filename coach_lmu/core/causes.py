@@ -25,6 +25,7 @@ class CauseKind(enum.Enum):
     MISTAKES = "mistakes"            # a few laps with a big mistake, the others are close to the reference
     PREVIOUS = "previous"            # already slower when leaving the corner before
     EARLY_BRAKE = "early_brake"
+    EARLY_LIFT = "early_lift"        # off the throttle before the reference, at the end of the straight
     SOFT_BRAKE = "soft_brake"
     OVER_SLOW = "over_slow"          # same braking point, too slow at the apex
     ENTRY_OTHER = "entry_other"
@@ -44,13 +45,14 @@ class Cause:
     apex_dv_kmh: float = 0.0         # speed at the reference apex, minus the reference
     laps: int = 0                    # laps looked at
     mistakes: int = 0                # laps left out for a big mistake
+    rest_s: float = 0.0              # MISTAKES: mean seconds lost in the other laps
 
     @property
     def origin(self) -> str:
         k = CauseKind
         if self.kind in (k.MISTAKES, k.PREVIOUS):
             return self.kind.value
-        return "entry" if self.kind in (k.EARLY_BRAKE, k.SOFT_BRAKE, k.OVER_SLOW, k.ENTRY_OTHER) else "exit"
+        return "entry" if self.kind in (k.EARLY_BRAKE, k.EARLY_LIFT, k.SOFT_BRAKE, k.OVER_SLOW, k.ENTRY_OTHER) else "exit"
 
 
 def _at(ref: LapTrace, d: float) -> int:
@@ -74,13 +76,17 @@ def _inherited(lap: LapTrace, ref: LapTrace, a: int, b: int) -> float:
     return float(np.clip(model, min(0.0, lost), max(0.0, lost)))
 
 
-def split(lap: LapTrace, ref: LapTrace, rm: CornerMetrics, c: CornerDef) -> dict[str, float] | None:
+def split(lap: LapTrace, m: CornerMetrics, ref: LapTrace, rm: CornerMetrics, c: CornerDef,
+          throttle_min_diff: float) -> dict[str, float] | None:
     """Seconds lost by one lap in one corner, by origin."""
     if rm.apex is None or np.isnan(lap.speed).any() or np.isnan(lap.t).any():
         return None
     i0, i3 = _at(ref, c.seg_start), _at(ref, c.seg_end)
     i2 = min(max(_at(ref, rm.apex), i0), i3)
-    from_before = _inherited(lap, ref, i0, i2)
+    # already braking or off the throttle where the window starts: slower by choice, not because of the corner before
+    early = ((m.brake_point is not None and m.brake_point <= c.seg_start)
+             or ref.throttle[i0] - lap.throttle[i0] >= throttle_min_diff)
+    from_before = 0.0 if early else _inherited(lap, ref, i0, i2)
     from_apex = _inherited(lap, ref, i2, i3)
     entry, leaving = _loss(lap, ref, i0, i2), _loss(lap, ref, i2, i3)
     if i2 == i0:                                         # the slowest point is where the window starts
@@ -116,6 +122,9 @@ def _why(origin: str, lost: float, laps: list[LapTrace], ms: list[CornerMetrics]
     if origin == "entry":
         if brake is not None and brake <= -cfg["brake_min_diff_m"]:
             return k.EARLY_BRAKE, -brake, "m"
+        i0 = _at(ref, c.seg_start)
+        if np.median([ref.throttle[i0] - t.throttle[i0] for t in laps]) >= cfg["throttle_min_diff"]:
+            return k.EARLY_LIFT, 0.0, ""
         peak = _later(ms, rm, "brake_peak")
         if peak is not None and peak <= -cfg["pressure_min_diff"]:
             return k.SOFT_BRAKE, -100 * peak, "%"
@@ -144,7 +153,7 @@ def find(laps: list[LapTrace], metrics: list[list[CornerMetrics]], ref: LapTrace
     for i, c in enumerate(corners):
         rm = ref_metrics[i]
         out.append(None)
-        rows = [(t, m[i], s) for t, m in zip(laps, metrics) if (s := split(t, ref, rm, c)) is not None]
+        rows = [(t, m[i], s) for t, m in zip(laps, metrics) if (s := split(t, m[i], ref, rm, c, cfg["throttle_min_diff"])) is not None]
         if len(rows) < cfg["min_laps"]:
             continue
         total = np.array([sum(s.values()) for *_, s in rows])
@@ -152,9 +161,10 @@ def find(laps: list[LapTrace], metrics: list[list[CornerMetrics]], ref: LapTrace
         n_wrong = int(wrong.sum())
         clean = [r for r, w in zip(rows, wrong) if not w]
         mean_all, mean_clean = float(total.mean()), float(total[~wrong].mean())
-        if n_wrong and mean_clean < max(cfg["min_loss_s"], (1 - cfg["main_share"]) * mean_all):
-            out[i] = Cause(CauseKind.MISTAKES, mean_all - mean_clean, n_wrong, "laps", 0.0, len(rows), n_wrong)
-            continue
+        if n_wrong and mean_all >= cfg["min_loss_s"] and mean_clean < (1 - cfg["main_share"]) * mean_all:
+            # kept only if the other laps do not have a clear cause of their own
+            out[i] = Cause(CauseKind.MISTAKES, mean_all - mean_clean, n_wrong, "laps", 0.0, len(rows), n_wrong,
+                           max(0.0, mean_clean))
         if len(clean) < cfg["min_laps"]:
             continue
         origins = {o: float(np.mean([s[o] for *_, s in clean])) for o in ORIGINS}

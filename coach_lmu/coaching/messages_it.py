@@ -60,15 +60,18 @@ def cause_text(c: Cause) -> str:
     """Why the time is lost in a corner: where it is born, how much, what differs from the reference lap."""
     if c.kind is C.MISTAKES:
         n = f"un errore in 1 giro su {c.laps}" if c.mistakes == 1 else f"errori in {c.mistakes} giri su {c.laps}"
-        return f"Il tempo lo perdi per {n}: negli altri sei vicino al riferimento."
+        rest = "sei vicino al riferimento" if c.rest_s < 0.02 else f"perdi {c.rest_s:.2f} s".replace(".", ",")
+        return f"Il tempo lo perdi soprattutto per {n}: negli altri {rest}."
     lost, a = f"{c.loss_s:.2f} s".replace(".", ","), f"{c.amount:.0f}"
     slower = c.apex_dv_kmh <= -1.0
     at_apex = f"{abs(c.apex_dv_kmh):.0f} km/h in {'meno' if slower else 'più'}"
     if c.kind is C.PREVIOUS:
-        text = f"Perdi {lost} già prima di frenare: esci più piano dalla curva precedente. Lavora su quella."
+        text = f"Perdi {lost} perché arrivi già più piano di {a} km/h: nasce all'uscita della curva precedente."
     elif c.kind is C.EARLY_BRAKE:
         text = f"Perdi {lost} in ingresso: freni {a} m prima del riferimento"
         text += f" e arrivi a centro curva con {at_apex}." if slower else "."
+    elif c.kind is C.EARLY_LIFT:
+        text = f"Perdi {lost} in ingresso: alzi il piede dal gas prima del riferimento."
     elif c.kind is C.SOFT_BRAKE:
         text = f"Perdi {lost} in ingresso: freni con {a} punti di pressione in meno del riferimento."
     elif c.kind is C.OVER_SLOW:
@@ -88,7 +91,7 @@ def cause_text(c: Cause) -> str:
     else:
         text = f"Perdi {lost} in uscita, ma il gas è simile al riferimento: guarda la traiettoria."
     if c.mistakes:
-        text += f" ({'Un giro con un errore non è contato' if c.mistakes == 1 else f'{c.mistakes} giri con un errore non sono contati'}.)"
+        text += " (Un giro con un errore non è contato.)" if c.mistakes == 1 else f" ({c.mistakes} giri con un errore non sono contati.)"
     return text
 
 
