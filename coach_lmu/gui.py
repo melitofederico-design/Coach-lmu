@@ -37,6 +37,16 @@ def source_factory(kind: str, speed: float, config_loader):
     return make
 
 
+def only_one(folder):
+    """The lock that this copy of the app holds until it closes; None when another copy has it."""
+    from PySide6.QtCore import QLockFile
+    lock = QLockFile(str(folder / "app.lock"))
+    lock.setStaleLockTime(0)                             # an app that is open for days is not a dead one
+    if not lock.tryLock(0) and lock.error() == QLockFile.LockError.LockFailedError:
+        return None
+    return lock                                          # any other problem with the file must not stop the app
+
+
 def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
@@ -52,8 +62,14 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     app.setApplicationName("Coach LMU")
     app.setQuitOnLastWindowClosed(False)            # closing the window ends and saves a running session first
     apply_theme(app)
+    lock = None
     if not selftest:
         _install_crash_handler()
+        lock = only_one(paths.data_dir())
+        if lock is None:                                 # two copies would record and beep twice
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(None, "Coach LMU", "Coach LMU è già aperto: cerca la sua finestra nella barra delle applicazioni.")
+            return 0
     config_loader = lambda: load_config(paths.user_config_path())
     settings_path = paths.data_dir() / "overlay.json"
     settings = load_overlay_settings(config_loader(), settings_path)
@@ -84,6 +100,8 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
         QTimer.singleShot(500, app.quit)
     rc = app.exec()
     win.hide()
+    if lock is not None:
+        lock.unlock()
     return rc
 
 

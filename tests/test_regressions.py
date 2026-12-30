@@ -305,3 +305,30 @@ def test_two_threads_can_upgrade_together(tmp_path):
         for t in threads:
             t.join()
     assert errors == []
+
+
+# --------------------------------------------------------------------------- 7. two copies of the app
+
+
+def test_only_one_copy_of_the_app(app, tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from coach_lmu import gui
+    code = ("import sys, time\nfrom pathlib import Path\nfrom coach_lmu.gui import only_one\n"
+            f"lock = only_one(Path({str(tmp_path)!r}))\nprint(lock is not None, flush=True)\ntime.sleep(60)")
+    other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline().strip() == "True"
+        assert gui.only_one(tmp_path) is None
+        said = []
+        monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a: said.append(a[2]))
+        monkeypatch.setenv("COACH_LMU_DATA_DIR", str(tmp_path))
+        hook = sys.excepthook
+        assert gui.run_gui("synthetic") == 0 and "già aperto" in said[0]
+        sys.excepthook = hook
+    finally:
+        other.kill()                                         # as after a crash: the lock is left behind
+        other.wait()
+    lock = gui.only_one(tmp_path)
+    assert lock is not None
+    lock.unlock()
