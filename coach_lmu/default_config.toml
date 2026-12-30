@@ -128,6 +128,14 @@ pace_laps = 3                    # a car's pace: median of its last N laps
 warn_laps = [3, 1]               # spoken when the fuel or the energy lasts this many laps
 low_margin_laps = 0.5            # "just enough" when less than this is left at the finish
 
+[setup]
+min_laps = 3                     # valid laps before and after a change
+noise_factor = 2.0               # a difference counts beyond this many standard errors ...
+min_change_s = 0.05              # ... and never below this
+max_fuel_difference = 0.10       # share of the tank: beyond it the two runs are not comparable
+tyre_temp_range_c = [0.0, 200.0] # means outside these are not shown: the field is not what we think
+tyre_pressure_range_kpa = [80.0, 350.0]
+
 [traffic]
 faster_class = 0.98              # a class is faster when its best lap is below this share of the best of yours
 approach_s = 3.0                 # a faster class is announced this close behind

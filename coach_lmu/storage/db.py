@@ -117,6 +117,18 @@ MIGRATIONS: list[str] = [
     """,
     # v7: fuel (share of the tank) at the start of the driver's own laps
     "ALTER TABLE lap_traces ADD COLUMN fuel REAL;",
+    # v8: setup changes tried by the driver; after_session = the last session before the change
+    """
+    CREATE TABLE setup_changes (
+        id INTEGER PRIMARY KEY,
+        key_id TEXT NOT NULL,
+        after_session INTEGER NOT NULL,
+        behaviour TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        change_id TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    """,
 ]
 
 
@@ -250,6 +262,21 @@ class Database:
     def trace_keys(self, before_session_id: int) -> list[str]:
         return [r[0] for r in self.conn.execute(
             "SELECT DISTINCT key_id FROM lap_traces WHERE session_id < ? ORDER BY key_id", (before_session_id,))]
+
+    # -- setup changes -----------------------------------------------------------
+    def add_setup_change(self, key_id: str, behaviour: str, phase: str, change_id: str) -> None:
+        with self.conn:
+            self.conn.execute("""INSERT INTO setup_changes (key_id, after_session, behaviour, phase, change_id)
+                                 VALUES (?, (SELECT COALESCE(MAX(id), 0) FROM sessions), ?, ?, ?)""",
+                              (key_id, behaviour, phase, change_id))
+
+    def remove_setup_change(self, key_id: str, change_no: int) -> None:
+        """The latest trial, with the step back that may follow it."""
+        with self.conn:
+            self.conn.execute("DELETE FROM setup_changes WHERE key_id = ? AND id >= ?", (key_id, change_no))
+
+    def setup_changes(self, key_id: str) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM setup_changes WHERE key_id = ? ORDER BY id", (key_id,)).fetchall()
 
     # -- corner maps (stable numbering, user names) ---------------------------
     def corner_map(self, track_id: str) -> list[CornerDef]:

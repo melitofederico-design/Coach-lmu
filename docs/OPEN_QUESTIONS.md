@@ -26,4 +26,4 @@ Windows o Monitoraggio risorse → Rete) mentre la voce parla. Vedi ADR-0010.
 Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **remote**? E `mCountLapFlag` è affidabile per loro? I dump hanno un solo istante per auto e non bastano. Si chiude con `rivals.log` dopo una sessione online con altre auto dello stesso modello. Fino ad allora i giri che non superano i controlli vengono scartati e il riferimento resta il pilota.
 
 ## Q14 — Dati per l'assetto (aperta)
-`mOptimalTemp`, le temperature degli strati, `mRearBrakeBias`, `mFront/RearAntiSway` e `mLateralPatchVel` hanno valori plausibili e unità come da header? Si chiude con una registrazione reale fatta con la 0.6.0 o successiva. Fino ad allora nessun consiglio di assetto si basa su questi campi.
+`mOptimalTemp`, le temperature degli strati, `mRearBrakeBias`, `mFront/RearAntiSway` e `mLateralPatchVel` hanno valori plausibili e unità come da header? Si chiude con una registrazione reale fatta con la 0.6.0 o successiva. Fino ad allora nessun consiglio di assetto si basa su questi campi. Dalla 0.8.0 le gomme sono mostrate, ma i consigli partono dal sintomo dichiarato dal pilota (ADR-0017).

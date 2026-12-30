@@ -22,15 +22,17 @@ from coach_lmu.storage import paths
 from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.overlay import Overlay, OverlaySettings
 from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPage, SettingsPage, scrolled
+from coach_lmu.ui.setup_page import SetupPage
 from coach_lmu.ui.theme import draw_icon
 from coach_lmu.ui.widgets import label
 
 SourceFactory = Callable[[], TelemetrySource | None]
-HOME, ANALYSIS, PROGRESS, SESSIONS, SETTINGS = range(5)
+HOME, ANALYSIS, PROGRESS, SETUP, SESSIONS, SETTINGS = range(6)
 
 
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
+    setup_ready = Signal(object)                    # SetupView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
     report_ready = Signal(object)                   # Path | None
     update_checked = Signal(object, bool)           # Update | None | str error, asked by the user
@@ -61,6 +63,7 @@ class MainWindow(QMainWindow):
         self.analysis_ready.connect(self._on_analysis, queued)
         self.report_ready.connect(self._on_report, queued)
         self.progress_ready.connect(self._on_progress, queued)
+        self.setup_ready.connect(self._on_setup, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
         self.update_checked.connect(self._on_update_checked, queued)
         self.update_progress.connect(self._on_update_progress, queued)
@@ -77,9 +80,10 @@ class MainWindow(QMainWindow):
         self.home = HomePage(settings)
         self.analysis = AnalysisPage()
         self.progress = ProgressPage()
+        self.trials = SetupPage()
         self.sessions = SessionsPage()
         self.setup = SettingsPage(settings)
-        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), self.sessions, scrolled(self.setup)):
+        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), scrolled(self.trials), self.sessions, scrolled(self.setup)):
             self.pages.addWidget(page)
         col = QVBoxLayout()
         col.setSpacing(0)
@@ -99,6 +103,11 @@ class MainWindow(QMainWindow):
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
         self.progress.key_requested.connect(self.load_progress)
+        self.trials.key_requested.connect(self.load_setup)
+        self.trials.trial_started.connect(
+            lambda key, b, ph, c: self.load_setup(key, lambda db: db.add_setup_change(key, b, ph, c)))
+        self.trials.trial_removed.connect(
+            lambda key, no: self.load_setup(key, lambda db: db.remove_setup_change(key, no)))
         self.sessions.open_requested.connect(self.open_session)
         self.sessions.selection_changed.connect(self._buttons)
         self.setup.changed.connect(self._settings_changed)
@@ -133,7 +142,7 @@ class MainWindow(QMainWindow):
         lay.addSpacing(16)
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        for i, text in enumerate(("In pista", "Analisi", "Progressi", "Sessioni", "Impostazioni")):
+        for i, text in enumerate(("In pista", "Analisi", "Progressi", "Assetto", "Sessioni", "Impostazioni")):
             b = QPushButton(text)
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -159,6 +168,8 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(page)
         if page == PROGRESS:
             self.load_progress()
+        elif page == SETUP:
+            self.load_setup(self.trials.view.key_id)
 
     # -- state -----------------------------------------------------------------
     @property
@@ -485,6 +496,28 @@ class MainWindow(QMainWindow):
         if pr is not None:
             self.progress.show_progress(pr)
         self.status.setText("Pronto.")
+
+    # -- setup trials --------------------------------------------------------------
+    def load_setup(self, key_id: str = "", write: Callable[[object], None] | None = None) -> None:
+        def work():
+            from coach_lmu.storage.db import Database
+            from coach_lmu.ui.setup_page import load_view
+            db = Database(paths.database_path())
+            try:
+                if write is not None:
+                    write(db)
+                return load_view(db, self.load_config(), key_id)
+            finally:
+                db.close()
+
+        self._job(work, self.setup_ready.emit, "Leggo le prove di assetto…", "setup")
+
+    def _on_setup(self, view) -> None:
+        self._job_done()
+        if view is not None:
+            self.trials.show_view(view)
+        self.status.setText("Pronto." if view is not None else "Non sono riuscito a leggere le prove di assetto. "
+                                                                "I dettagli sono in crash.log.")
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:

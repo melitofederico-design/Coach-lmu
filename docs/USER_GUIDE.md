@@ -102,6 +102,14 @@ In *Impostazioni → Traffico*:
 - **Classi più veloci in arrivo:** per esempio «Hypercar dietro, 3 secondi». Mai mentre freni.
 - **Anche auto affiancate (sperimentale):** «auto a destra», «auto a sinistra», «libero». La precisione delle posizioni online non è ancora misurata: **non usarla al posto degli specchietti.**
 
+## Assetto
+1. In **Assetto** scegli cosa fa l'auto (per esempio «Sovrasterza») e in quale punto della curva.
+2. L'app propone **una** modifica. Falla nel gioco e premi **«Ho fatto questa modifica»**. Se la tua auto non ha quella regolazione, premi «Proponi un'altra».
+3. Guida almeno 3 giri validi, con benzina simile a prima. L'app confronta il giro tipico: «Tienila», «Torna al valore di prima» o nessuna differenza chiara.
+4. Se torni indietro premi **«Sono tornato a prima»**, così la prova successiva parte dall'assetto giusto.
+
+Le proposte sono regole generali, non calcoli sulla tua auto. L'app non cambia mai l'assetto da sola. Pista che si gomma, gomme usate e la tua confidenza con la pista incidono sul confronto: più giri fai, più è affidabile.
+
 ## Guida in VR: modalità solo audio
 In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»**. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).
 

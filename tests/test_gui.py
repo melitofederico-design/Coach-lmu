@@ -381,3 +381,32 @@ def test_line_view_and_progress_pages(app):
     assert len(win.progress.chart.points) == 2 and win.progress.table.rowCount() == 6
     assert "Dalla sessione #1" in win.progress.summary.text()
     win.hide()
+
+
+def test_setup_trial_from_symptom_to_verdict(app):
+    from coach_lmu.ui.main_window import SETUP
+    _record(1, laps="4")
+    win = _window()
+    win.show()
+    win.load_latest()
+    assert _wait(app, lambda: not win.busy and win.result is not None)
+    win.go(SETUP)
+    page = win.trials
+    assert _wait(app, lambda: not win.busy and bool(page.view.keys))
+    page.behaviour.buttons["over"].click()
+    page.phase.buttons["exit"].click()
+    assert page.offer.id == "tc_up"
+    page.skip_btn.click()
+    assert page.offer.id == "arb_rear_soft"
+    page.try_btn.click()
+    assert _wait(app, lambda: not win.busy and len(page.view.trials) == 1)
+    assert page.view.trials[0].verdict.kind == "waiting" and not page.try_btn.isEnabled()      # one change at a time
+    _record(2, laps="4")
+    win.load_latest()
+    assert _wait(app, lambda: not win.busy and win.result[0] == 2)
+    win.go(SETUP)
+    assert _wait(app, lambda: not win.busy and page.view.trials[0].verdict.kind != "waiting")
+    assert page.view.trials[0].verdict.laps == 4 and page.try_btn.isEnabled()
+    page.trial_removed.emit(page.view.key_id, page.view.trials[0].no)
+    assert _wait(app, lambda: not win.busy and not page.view.trials)
+    win.hide()

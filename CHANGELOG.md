@@ -2,6 +2,10 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.8.0
+- Nuova pagina «Assetto»: scegli cosa fa l'auto, l'app propone una modifica alla volta e poi confronta i tuoi giri prima e dopo per dirti se tenerla.
+- Temperature, pressioni e usura delle gomme dell'ultima sessione, dai giri registrati con la 0.6.0 o successiva.
+
 ## 0.7.0
 - Nuovo riquadro dell'HUD «Gara»: per quanti giri bastano carburante ed energia, quanto avanza o manca all'arrivo, distacco e passo di chi hai davanti e dietro in classe. Si accende in Impostazioni → HUD in gioco.
 - La voce ti avvisa quando il carburante o l'energia bastano per 3 giri e per 1 giro, se non arrivi alla fine.
