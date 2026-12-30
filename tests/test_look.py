@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,7 +12,7 @@ import pytest
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtCore import QRectF  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtGui import QColor, QFontDatabase, QFontMetrics  # noqa: E402
 
 from coach_lmu.ui import theme  # noqa: E402
 from coach_lmu.ui.charts import fit_wide  # noqa: E402
@@ -21,9 +23,22 @@ SMALLEST = (1280, 680)               # a 1920 x 1080 screen at 150%, less the ti
 
 @pytest.fixture
 def themed(app):  # noqa: F811
+    # without a screen Qt does not see the fonts of Windows: load the ones the app uses there
+    for name in ("bahnschrift.ttf", "segoeui.ttf", "seguisb.ttf"):
+        path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / name
+        if path.exists():
+            QFontDatabase.addApplicationFont(str(path))
     theme.apply_theme(app)
     yield app
     app.setStyleSheet("")
+
+
+def _keep(w, name: str) -> None:
+    """Pictures of the pages, for who wants to look at them (the Windows build does)."""
+    out = os.environ.get("COACH_LMU_SHOTS")
+    if out:
+        Path(out).mkdir(parents=True, exist_ok=True)
+        w.grab().save(str(Path(out) / f"{name}.png"))
 
 
 def _loaded(app, laps="7"):  # noqa: F811
@@ -61,7 +76,16 @@ def test_no_text_is_cut_in_the_smallest_window(themed, data):
         assert _wait(themed, lambda: not w.busy)
         for _ in range(5):
             themed.processEvents()
-        assert _cut(w.pages.currentWidget()) == [], page
+        _keep(w, f"{page}-{'data' if data else 'empty'}")
+        assert _cut(w.pages.currentWidget()) == [], (page, theme.FAMILY)
+
+
+def test_there_are_real_letters_to_measure(themed):
+    """With no font at all every letter is a square, and the tests on the widths mean nothing."""
+    fm = QFontMetrics(theme.px_font(40))
+    assert fm.horizontalAdvance("i") < fm.horizontalAdvance("M")
+    if os.name == "nt":
+        assert theme.FAMILY in QFontDatabase.families(), QFontDatabase.families()
 
 
 def test_home_callouts_cover_neither_the_road_nor_each_other(themed):
@@ -99,8 +123,6 @@ def test_the_track_is_turned_but_never_mirrored():
 
 def test_no_text_is_cut_where_there_is_more_to_say(themed, tmp_path, monkeypatch):
     """Two sessions with their setup files, and a race with a lift and coast plan."""
-    import os
-
     from test_setup import svm
     folder = tmp_path / "Settings" / "Synthetic Ring"
     folder.mkdir(parents=True)
@@ -125,7 +147,8 @@ def test_no_text_is_cut_where_there_is_more_to_say(themed, tmp_path, monkeypatch
         assert _wait(themed, lambda: not w.busy)
         for _ in range(5):
             themed.processEvents()
-        assert _cut(w.pages.currentWidget()) == [], page
+        _keep(w, f"{page}-more")
+        assert _cut(w.pages.currentWidget()) == [], (page, theme.FAMILY)
     assert w.trials.left.isVisibleTo(w.trials) and w.progress.chart_card.isVisibleTo(w.progress)
     s.boxes["hours"].setValue(24)                                    # many stints: still drawn, nothing raises
     assert len(s.chart.plans[0][1].stints) > 20 and not s.chart.grab().isNull()

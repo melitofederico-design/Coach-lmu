@@ -33,7 +33,17 @@ jobs:
         run: python packaging/fetch_voice.py
 
       - name: Tests (Windows)
+        env:
+          COACH_LMU_SHOTS: ${{ github.workspace }}/shots
         run: python -m pytest
+
+      - name: Pictures of the pages with the fonts of Windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: shots
+          retention-days: 7
 
       - name: Build CoachLMU.exe and CoachLMU-cli.exe
         run: |
