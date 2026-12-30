@@ -196,6 +196,17 @@ _WARM = """COALESCE(t.warm, t.lap_number < 4 + (SELECT MIN(l.lap_number) FROM la
            WHERE l.session_id = t.session_id AND l.game_session = t.game_session), 0)"""
 
 
+def _statements(script: str) -> list[str]:
+    """``executescript`` would commit after every one of them."""
+    out, text = [], ""
+    for line in script.splitlines(keepends=True):
+        text += line
+        if sqlite3.complete_statement(text):
+            out.append(text)
+            text = ""
+    return out + ([text] if text.strip() else [])
+
+
 class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = path
@@ -211,11 +222,20 @@ class Database:
         return self.conn.execute("PRAGMA user_version").fetchone()[0]
 
     def migrate(self) -> None:
-        version = self.schema_version
-        for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
-            with self.conn:
-                self.conn.executescript(script)
+        """Every step with its version number, or not at all: also if the PC goes off or two threads open it at once."""
+        if self.schema_version >= len(MIGRATIONS):
+            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            version = self.schema_version                    # read again: another one may have just done it
+            for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
+                for statement in _statements(script):
+                    self.conn.execute(statement)
                 self.conn.execute(f"PRAGMA user_version = {i}")
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.rollback()
+            raise
 
     def add_session(self, recording_path: Path, summary: SessionSummary, truncated: bool = False,
                     recorded_at: str | None = None) -> int:

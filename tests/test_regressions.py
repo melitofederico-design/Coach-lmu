@@ -248,3 +248,60 @@ def test_a_failed_start_is_explained_and_not_repeated_every_second(app, monkeypa
     assert len(tries) == 2                                   # one more try at the next outing
     rule = AutoRule(CFG["auto"])
     assert rule.update(Presence(0.0, **on_track), False) == START
+
+
+# --------------------------------------------------------------------------- 10. interrupted upgrade of the archive
+
+
+def _archive(path, version):
+    from coach_lmu.storage.db import MIGRATIONS
+    c = sqlite3.connect(path)
+    for script in MIGRATIONS[:version]:
+        c.executescript(script)
+    c.execute(f"PRAGMA user_version = {version}")
+    c.commit()
+    return c
+
+
+def _schema(path):
+    c = sqlite3.connect(path)
+    out = sorted((r[0], " ".join((r[1] or "").split())) for r in c.execute("SELECT name, sql FROM sqlite_master"))
+    c.close()
+    return out
+
+
+def test_an_interrupted_upgrade_starts_over(tmp_path, monkeypatch):
+    from coach_lmu.storage import db as D
+    _archive(tmp_path / "whole.db", len(D.MIGRATIONS)).close()
+    real = D._statements
+    for v in range(1, len(D.MIGRATIONS)):
+        path = tmp_path / f"{v}.db"
+        _archive(path, v).close()
+        before = _schema(path)
+        monkeypatch.setattr(D, "_statements", lambda s: [*real(s), "BROKEN"])          # stops after the changes
+        with pytest.raises(sqlite3.OperationalError):
+            Database(path)
+        assert _schema(path) == before
+        monkeypatch.setattr(D, "_statements", real)
+        db = Database(path)
+        assert db.schema_version == len(D.MIGRATIONS) and _schema(path) == _schema(tmp_path / "whole.db")
+        db.close()
+
+
+def test_two_threads_can_upgrade_together(tmp_path):
+    errors = []
+
+    def open_it(path):
+        try:
+            Database(path).close()
+        except Exception as exc:
+            errors.append(exc)
+    for i in range(10):
+        path = tmp_path / f"{i}.db"
+        _archive(path, 9).close()
+        threads = [threading.Thread(target=open_it, args=(path,)) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert errors == []
