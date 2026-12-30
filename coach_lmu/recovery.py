@@ -27,16 +27,18 @@ def _seen_file() -> Path:
 
 
 def _seen() -> set[str]:
+    """Up to 0.21.0 the file was a plain list, and recordings that could not be added ended up in it too: what it holds is
+    looked at once more, and offered again if there are laps to recover."""
     try:
-        return set(json.loads(_seen_file().read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError):
+        return set(json.loads(_seen_file().read_text(encoding="utf-8"))["seen"])
+    except (OSError, ValueError, TypeError, KeyError):
         return set()
 
 
 def ignore(names: list[str]) -> None:
     """Do not offer them again. The files stay where they are."""
     if names:
-        _seen_file().write_text(json.dumps(sorted(_seen() | set(names)), indent=1), encoding="utf-8")
+        _seen_file().write_text(json.dumps({"seen": sorted(_seen() | set(names))}, indent=1), encoding="utf-8")
 
 
 def find(skip: Path | None = None) -> list[Lost]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from coach_lmu.core.lico import Measured
+from coach_lmu.core.pitstop import Stops
 from coach_lmu.core.strategy import LicoAdvice, Plan, Race
 
 
@@ -84,6 +85,34 @@ def measure_text(m: Measured | None) -> str:
                 "Correggili, oppure fai almeno 3 giri validi con il coach acceso.")
     text = f"Tempo e consumi misurati su {m.laps} dei tuoi giri validi: {laptime(m.lap_s)}, {num(m.fuel_l, 2)} l"
     return text + (f" e {num(m.energy * 100, 2)}% di energia" if m.energy > 0 else "") + " a giro."
+
+
+def stop_text(r: Race, s: Stops | None) -> str:
+    """Where the two stop times come from, and what is still missing."""
+    how = "Per misurarla: in prova libera entra ai box dalla pista, rifornisci e riparti subito, senza tornare in garage."
+    if s is None:
+        return f"I tempi di sosta sono esempi. {how}"
+    parts = []
+    if s.complete:
+        n = "1 tua sosta" if s.complete == 1 else f"{s.complete} tue soste"
+        parts.append(f"Sosta misurata su {n}: perdi {num(s.lost_s, 0)} s, più il rifornimento.")
+    elif s.lost_s > 0:
+        n = "1 passaggio" if s.through == 1 else f"{s.through} passaggi"
+        parts.append(f"Attraversare la corsia box ti costa {num(s.lost_s, 0)} s (misurato su {n}). Fermarsi costa qualche secondo in più, ancora da misurare.")
+    full = s.refuel_s(r.tank_l, r.fuel_l / r.tank_l, r.energy_pct / 100)
+    if full > 0:
+        n = "1 rifornimento" if s.fills == 1 else f"{s.fills} rifornimenti"
+        parts.append(f"Da vuoto a pieno: {num(full, 0)} s (misurato su {n}).")
+    if not s.complete:
+        parts.append(how)
+    return " ".join(parts)
+
+
+def stop_warning(r: Race, least_s: float) -> str:
+    if r.stop_s >= least_s:
+        return ""
+    return (f"Hai scritto {num(r.stop_s, 0)} s persi per ogni sosta: è troppo poco, in corsia box si va piano. Così il piano può "
+            "avere soste o giri sbagliati. Correggilo in «Modifica i dati della gara».")
 
 
 def lico_measured(m: Measured | None) -> str:

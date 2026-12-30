@@ -177,6 +177,12 @@ last_laps = 10                   # laps for the usual time and consumption
 last_sessions = 4
 
 [strategy]
+stop_before_m = 300.0            # a stop is timed from here before the pit lane ...
+stop_after_m = 500.0             # ... to here after it, against the usual lap
+stop_max_s = 180.0               # more than this lost, filling aside: not a race stop
+stop_min_s = 15.0                # less than this typed for a stop: warn
+min_fill_l = 5.0                 # smaller fills say nothing about the speed
+min_fill_energy = 0.05
 min_gain_s = 5.0                 # less over a whole race is not worth the effort
 
 [race]

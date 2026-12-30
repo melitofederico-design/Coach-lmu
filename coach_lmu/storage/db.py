@@ -175,6 +175,8 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE lap_traces ADD COLUMN warm INTEGER;",
     # v14: the RULES a session was last analysed with; NULL before 0.21.0
     "ALTER TABLE sessions ADD COLUMN rules INTEGER;",
+    # v15: passages through the pit lane (JSON, core/pitstop.py); NULL: the recording was not read for them yet
+    "ALTER TABLE sessions ADD COLUMN stops TEXT;",
 ]
 
 RULES = 1                # raise it when other laps count as valid: the saved sessions are analysed again (refresh.py)
@@ -298,6 +300,10 @@ class Database:
                 if (r["key_id"], r["game_session"], r["lap_number"]) not in laps:
                     self.conn.execute("DELETE FROM lap_traces WHERE id = ?", (r["id"],))
             self.conn.execute("UPDATE sessions SET rules = ? WHERE id = ?", (RULES, session_id))
+
+    def save_stops(self, session_id: int, stops: list[dict]) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE sessions SET stops = ? WHERE id = ?", (json.dumps(stops), session_id))
 
     def outdated_sessions(self) -> list[sqlite3.Row]:
         """The first session analysed with older rules and all those after it, which were compared with it."""

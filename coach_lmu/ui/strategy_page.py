@@ -27,7 +27,7 @@ FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
           ("wet_pct", "Quanto è più lento il giro sul bagnato", 0, 60, 0, " %"),
           ("lico_save_pct", "Lico: quanto risparmi a giro", 0, 40, 1, " %"),
           ("lico_cost_s", "Lico: quanto perdi a giro", 0, 10, 2, " s"))
-MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "lico_save_pct", "lico_cost_s"}
+MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "stop_s", "refuel_s", "lico_save_pct", "lico_cost_s"}
 
 
 #: One colour per driver, only to follow a name along the race: the name is always written.
@@ -179,7 +179,8 @@ class StrategyPage(QWidget):
         self.headline = label("", "big", wrap=True)
         self.verdict = label("", "h2")
         self.why = label("", wrap=True)
-        for w in (self.headline, self.verdict, self.why):
+        self.warning = label("", "warn", wrap=True)
+        for w in (self.headline, self.warning, self.verdict, self.why):
             lay.addWidget(w)
         lay.addSpacing(6)
         self.chart = StintChart()
@@ -207,7 +208,8 @@ class StrategyPage(QWidget):
             cl.addWidget(w)
         cl.addStretch(1)
         cl = column("Per la squadra")
-        cl.addWidget(label("I tempi di sosta sono esempi: cronometra una sosta in prova libera e correggili.", "warn", wrap=True))
+        self.stop_note = label("", "muted", wrap=True)
+        cl.addWidget(self.stop_note)
         cl.addStretch(1)
         self.copy_btn = QPushButton("Copia il piano")
         self.copy_btn.setObjectName("primary")
@@ -322,13 +324,13 @@ class StrategyPage(QWidget):
         self.key_box.blockSignals(False)
         self.key_box.setVisible(bool(view.keys))
         if view.measured is not None and self.by_hand != view.key_id:
-            self.race = strategy.with_measured(self.race, view.measured)
+            self.race = strategy.with_measured(self.race, view.measured, view.stops)
         self._fill()
 
     def _reset(self) -> None:
         from coach_lmu import strategy
         self.by_hand = ""
-        self.race = strategy.with_measured(self.race, self.view.measured)
+        self.race = strategy.with_measured(self.race, self.view.measured, self.view.stops)
         self._keep.start()
         self._fill()
 
@@ -365,6 +367,10 @@ class StrategyPage(QWidget):
         self.source.setText(T.measure_text(m) + (" Hai cambiato qualche valore a mano." if m and self.by_hand == self.view.key_id else ""))
         self.reset_btn.setVisible(m is not None and self.by_hand == self.view.key_id)
         self.lico_note.setText(T.lico_measured(m))
+        self.stop_note.setText(T.stop_text(r, self.view.stops))
+        warning = T.stop_warning(r, self.cfg["strategy"]["stop_min_s"])
+        self.warning.setText(warning)
+        self.warning.setVisible(bool(warning))
         self.plan = p = plan(r)
         for w in (self.stint_card, self.verdict, self.why, self.chart, self.below):
             w.setVisible(p is not None)
