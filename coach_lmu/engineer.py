@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from coach_lmu.coaching import engineer_it as T
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.core import balance as B
+from coach_lmu.core import track
 from coach_lmu.core.analysis import _common, track_id
 from coach_lmu.core.carsetup import NAMES, CarSetup, differences
 from coach_lmu.core.corners import detect_corners, match_corners
@@ -42,7 +43,8 @@ def _reference(sessions, rivals, cfg):
     laps = [t for _, _, ls in sessions for t in ls]
     fuels = sorted(t.meta["fuel"] for t in sessions[-1][2] if t.meta.get("fuel") is not None)
     own, most = fuels[len(fuels) // 2] if fuels else None, cfg["rivals"]["max_lighter_fuel"]
-    best = min([t for t in laps if not is_lighter(t, own, most)] or laps, key=lambda t: t.lap_time)
+    alike = track.alike(laps, track.typical(sessions[-1][2]), cfg["setup"]) or laps      # a drier track is not a target
+    best = min([t for t in alike if not is_lighter(t, own, most)] or alike, key=lambda t: t.lap_time)
     other = choose_rival(rivals, best.lap_time, own, most).trace if rivals else None
     return (other, True) if other is not None else (best, False)
 

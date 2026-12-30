@@ -110,6 +110,7 @@ high_laps = 10                   # reliability "high": at least these laps ...
 high_repeat = 0.9                # ... losing time in this share of them
 max_topics = 3
 max_brake_step_m = 5.0
+min_brake_step_m = 3.0           # nobody can aim at less
 max_throttle_step_m = 5.0
 max_slower_step_kmh = 3.0
 max_pressure_step = 0.10

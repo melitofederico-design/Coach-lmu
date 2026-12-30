@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.15.0
+- Nuova pagina «Ingegnere»: dopo ogni sessione un giudizio in due frasi e al massimo 3 cose su cui lavorare, in ordine di tempo perso. Ognuna dice cosa succede, quanto conta, cosa fare, cosa sentirai e come lo verifichiamo.
+- Una prova alla volta: premi «Provo questa», guidi, e alla sessione dopo l'ingegnere ti dice se aveva ragione. Se si è sbagliato lo ammette e ti fa tornare indietro.
+- «Prossima uscita»: obiettivo, giri, benzina e cosa non toccare. «Diario»: ogni prova con previsione, risultato e decisione.
+- Con meno di 5 giri validi, pista cambiata o dati che non spiegano la perdita non ti fa cambiare niente, e ti dice perché.
+
 ## 0.14.0
 - «Perché perdi tempo»: in «Analisi» ogni curva dice dove nasce la perdita. Per esempio: «Perdi 0,16 s in ingresso: freni 5 m prima del riferimento».
 - Riconosce quando il tempo perso in uscita nasce in ingresso, quando nasce nella curva prima e quando non dipende dalla guida (scia, benzina).

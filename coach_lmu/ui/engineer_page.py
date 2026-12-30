@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QPainter
-from PySide6.QtWidgets import QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from coach_lmu.coaching import engineer_it as T
 from coach_lmu.coaching.setup_advice import track_text
@@ -70,22 +70,26 @@ class EngineerPage(QWidget):
         lay.addWidget(self.tabs)
         self.empty = label("Guida qualche giro valido con il coach acceso: poi qui trovi cosa ne pensa l'ingegnere.", wrap=True)
         lay.addWidget(self.empty)
-        self.stack = QStackedWidget()
+        self.stack = QWidget()
+        sl = QVBoxLayout(self.stack)
+        sl.setContentsMargins(0, 0, 0, 0)
+        self.tab_pages: dict[str, QWidget] = {}
         self.debrief_box, self.plan_box = QVBoxLayout(), QVBoxLayout()
-        for box in (self.debrief_box, self.plan_box):
-            page = QWidget()
+        for name, box in (("debrief", self.debrief_box), ("plan", self.plan_box)):
+            page = self.tab_pages[name] = QWidget()
             page.setLayout(box)
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(14)
-            self.stack.addWidget(page)
+            sl.addWidget(page)
         dc, dl = card()
+        self.tab_pages["diary"] = dc
         self.diary_note = label("", "muted", wrap=True)
         dl.addWidget(self.diary_note)
         self.diary = table(["Prova", "Perché", "Previsione", "Risultato", "Decisione"], (0, 1, 2, 3, 4))
         self.diary.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.diary.setWordWrap(True)
         dl.addWidget(self.diary)
-        self.stack.addWidget(dc)
+        sl.addWidget(dc)
         lay.addWidget(self.stack)
         lay.addStretch(1)
         self.start_btn: QPushButton | None = None
@@ -93,12 +97,8 @@ class EngineerPage(QWidget):
         self.show_view(self.view)
 
     def _tab(self, name: str) -> None:
-        self.stack.setCurrentIndex(("debrief", "plan", "diary").index(name))
-        for i in range(self.stack.count()):              # only the page shown decides the height
-            p = self.stack.widget(i).sizePolicy()
-            mode = p.Policy.Preferred if i == self.stack.currentIndex() else p.Policy.Ignored
-            self.stack.widget(i).setSizePolicy(mode, mode)
-        self.stack.adjustSize()
+        for key, page in self.tab_pages.items():         # only the page shown decides the height
+            page.setVisible(key == name)
 
     def show_view(self, v: EngineerView) -> None:
         self.view = v
@@ -119,7 +119,7 @@ class EngineerPage(QWidget):
             self._fill_debrief(v)
             self._fill_plan(v)
             self._fill_diary(v)
-            self._tab(self.tabs.value())
+        self._tab(self.tabs.value())
 
     # -- debrief ---------------------------------------------------------------
     def _fill_debrief(self, v: EngineerView) -> None:
@@ -255,7 +255,6 @@ class EngineerPage(QWidget):
         if v.trial is None and v.report.topics:
             l.addWidget(label("Per farmi controllare il risultato, premi «Provo questa» nel debrief prima di guidare.", "muted", wrap=True))
         self.plan_box.addWidget(c)
-        self.plan_box.addStretch(1)
 
     def _fill_diary(self, v: EngineerView) -> None:
         from coach_lmu.ui.pages import item

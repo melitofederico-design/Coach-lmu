@@ -316,7 +316,7 @@ class MainWindow(QMainWindow):
             if ids and sid == ids[0]:
                 self.home_result = res
                 self.home.show_session(ka, coachings[ka.key.as_id()])
-        self.status.setText(f"Sessione #{sid} analizzata.")
+        self.status.setText(f"Sessione #{sid} analizzata. In «Ingegnere» trovi su cosa lavorare.")
         self._buttons()
         if show and self.run is None:                        # never steal the page from a running coach
             self.go(ANALYSIS)

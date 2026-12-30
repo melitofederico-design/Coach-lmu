@@ -22,7 +22,7 @@ def _laps(n: int) -> str:
 
 
 def _of(rival: bool) -> str:
-    return "del pilota più veloce" if rival else "del tuo giro migliore"
+    return "del pilota più veloce" if rival else "che nel tuo giro migliore"
 
 
 def _much(t: Topic) -> str:
@@ -33,7 +33,8 @@ def _much(t: Topic) -> str:
         until = f" fino a {t.next_name}" if t.next_name else " in uscita"
         return f"In ingresso guadagni {sec(t.entry_s)}, poi perdi {sec(t.exit_s)}{until}. Restano {sec(t.loss_s)} persi a giro. {many}"
     if t.next_name:
-        return (f"Di solito {sec(t.loss_s)} a giro, compresa {t.next_name}, dove arrivi più lento di {_n(t.next_dv_kmh)} km/h. {many}")
+        slow = f", dove arrivi più lento di {_n(t.next_dv_kmh)} km/h" if t.next_dv_kmh >= 2 else ""
+        return f"Di solito {sec(t.loss_s)} a giro, compresa {t.next_name}{slow}. {many}"
     return f"Di solito {sec(t.loss_s)} a giro. {many}"
 
 
@@ -42,7 +43,8 @@ def topic_text(t: Topic, rival: bool = False) -> tuple[str, list[str]]:
     of, a, left = _of(rival), _n(t.step), _n(max(0.0, t.gap - t.step))
     much, run = _much(t), f"{RUN} giri validi. "
     beep = "" if rival or t.gap - t.step < 1 else " Il beep suona più avanti: avvicinati a passi."
-    slower = f"Deve calare la differenza di velocità quando arrivi a {t.next_name}, oggi {_n(t.next_dv_kmh)} km/h." if t.next_name else ""
+    until = f"il tempo fino a {t.next_name} deve calare." if t.next_name else "il tempo in questa curva deve calare."
+    as_best = f": portati a {left} m." if t.gap - t.step >= 1 else ": fai come lì."
     if t.kind == CONSISTENCY:
         side = f", di solito {_n(t.gap)} m prima {of}" if t.gap >= 2 else ""
         return f"{t.name}: frena sempre nello stesso punto", [
@@ -57,33 +59,33 @@ def topic_text(t: Topic, rival: bool = False) -> tuple[str, list[str]]:
             f"{run}Non deve esserci nessun errore qui."]
     text = {
         "early_brake": ("frena più tardi", f"Freni prima {of} e arrivi alla curva già lento.",
-                        f"Frena {a} m più tardi. Oggi freni {_n(t.gap)} m prima {of}: portati a {left} m.",
+                        f"Frena {a} m più tardi. Oggi freni {_n(t.gap)} m prima {of}{as_best}",
                         f"Entri più veloce. Se vai largo o devi aspettare con il gas, torna indietro di 2 m.{beep}",
-                        "La frenata deve spostarsi e il tempo in questa curva deve calare."),
+                        "La frenata deve spostarsi e " + until),
         "early_lift": ("tieni il gas più a lungo", f"Alzi il piede dal gas prima {of}.",
-                       f"Alza il piede {a} m più tardi. Oggi lo fai {_n(t.gap)} m prima {of}: portati a {left} m.",
+                       f"Alza il piede {a} m più tardi. Oggi lo fai {_n(t.gap)} m prima {of}{as_best}",
                        "L'auto arriva più veloce: fallo solo se la senti stabile.",
-                       "Devi alzare più tardi e il tempo in questa curva deve calare."),
+                       "Devi alzare più tardi e " + until),
         "soft_brake": ("frena più forte", f"Premi il freno meno {of}.",
                        f"Arriva al {100 * t.target:.0f}% di pressione. Oggi arrivi al {100 * t.current:.0f}%.",
                        "La frenata si accorcia. Se le ruote si bloccano, torna indietro di metà.",
-                       "La pressione deve salire e il tempo in questa curva deve calare."),
+                       "La pressione deve salire e " + until),
         "over_slow": ("rallenta meno", "Rallenti più del necessario prima del centro della curva.",
                       f"Porta {a} km/h in più a centro curva: da {_n(t.current)} a {_n(t.target)}. Molla il freno in modo più dolce.",
                       "L'auto scorre di più verso l'esterno. Se devi aspettare con il gas, è troppo.",
-                      "La velocità minima deve salire e il tempo in questa curva deve calare."),
+                      "La velocità minima deve salire e " + until),
         "too_fast_in": ("entra un po' più piano", f"Entri più forte {of}, ma poi acceleri più tardi.",
                         f"Porta {a} km/h in meno a centro curva: da {_n(t.current)} a {_n(t.target)}.",
                         "Ti sembrerà di andare più piano. L'auto sarà pronta prima ad accelerare.",
-                        slower or "La velocità minima deve scendere e il tempo totale deve calare."),
+                        "La velocità minima deve scendere e " + until),
         "late_throttle": ("gas prima", f"Riapri il gas più tardi {of}.",
-                          f"Riapri il gas {a} m prima, in modo progressivo. Oggi lo fai {_n(t.gap)} m dopo {of}.",
+                          f"Riapri il gas {a} m prima, in modo progressivo. Oggi lo fai {_n(t.gap)} m più tardi {of}.",
                           "L'auto spinge prima verso l'esterno. Se devi togliere gas in uscita, hai anticipato troppo.",
-                          slower or "Il gas deve arrivare prima e il tempo in questa curva deve calare."),
+                          "Il gas deve arrivare prima e " + until),
         "slow_throttle": ("arriva prima a gas pieno", f"Riapri il gas in tempo, ma ci metti di più {of} ad aprirlo tutto.",
-                          f"Arriva a gas pieno {a} m prima. Oggi ci arrivi {_n(t.gap)} m dopo {of}. Apri lo sterzo mentre acceleri.",
+                          f"Arriva a gas pieno {a} m prima. Oggi ci arrivi {_n(t.gap)} m più tardi {of}. Apri lo sterzo mentre acceleri.",
                           "Le ruote dietro lavorano di più. Se il posteriore si muove, torna indietro.",
-                          slower or "Il gas pieno deve arrivare prima e il tempo in questa curva deve calare."),
+                          "Il gas pieno deve arrivare prima e " + until),
     }[t.kind]
     return f"{t.name}: {text[0]}", [text[1], much, text[2], text[3], run + text[4]]
 
@@ -135,7 +137,9 @@ def unclear_text(d: Debrief) -> str:
     why = {"straight": "lo perdi a gas pieno: può essere scia o benzina, non la guida",
            "before": "ci arrivi già più lento, ma nella curva prima non vedo un errore: può essere scia o benzina",
            "unknown": "i dati non spiegano perché: guarda la traiettoria in «Analisi»"}
-    return "\n".join(f"{u.name}, {sec(u.loss_s)} a giro: {why[u.reason]}." for u in d.unclear[:3])
+    return "\n".join(f"{u.name}, {sec(u.loss_s)} a giro: "
+                     + (f"è il prezzo di {u.gain_name}, dove guadagni {sec(u.gain_s)}. In tutto cambia poco" if u.reason == "trade" else why[u.reason])
+                     + "." for u in d.unclear[:3])
 
 
 def bad_laps_text(d: Debrief) -> str:

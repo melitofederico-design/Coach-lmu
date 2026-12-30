@@ -58,7 +58,9 @@ class Unclear:
 
     name: str
     loss_s: float
-    reason: str                        # "straight" | "before" | "unknown"
+    reason: str                        # "straight" | "before" | "trade" | "unknown"
+    gain_s: float = 0.0                # for "trade": gained in the corner before, and paid here
+    gain_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -124,8 +126,8 @@ def _plan(kind: C, laps, ms, ref, rm, c, cfg) -> tuple[str, int, float, float, f
     """(metric, direction, step, current, distance from the reference)."""
     e, k = cfg["engineer"], cfg["coaching"]
     metric, direction, most, least = {
-        C.EARLY_BRAKE: ("brake_point", +1, e["max_brake_step_m"], k["brake_min_diff_m"]),
-        C.EARLY_LIFT: ("lift_point", +1, e["max_brake_step_m"], k["brake_min_diff_m"]),
+        C.EARLY_BRAKE: ("brake_point", +1, e["max_brake_step_m"], e["min_brake_step_m"]),
+        C.EARLY_LIFT: ("lift_point", +1, e["max_brake_step_m"], e["min_brake_step_m"]),
         C.SOFT_BRAKE: ("brake_peak", +1, e["max_pressure_step"], k["pressure_min_diff"]),
         C.OVER_SLOW: ("vmin_kmh", +1, k["max_vmin_step_kmh"], k["vmin_min_diff_kmh"]),
         C.TOO_FAST_IN: ("vmin_kmh", -1, e["max_slower_step_kmh"], k["vmin_min_diff_kmh"]),
@@ -207,7 +209,12 @@ def topics(laps: list[LapTrace], ref: LapTrace, corners: list[CornerDef], cfg: d
                 continue
         if not losing:
             if float(np.median(total[i][ok])) >= e["min_loss_s"]:
-                unclear.append(Unclear(c.name, float(np.median(total[i][ok])), "before"))
+                seconds = float(np.median(total[i][ok]))
+                gained = float(np.median((total[i - 1] - lost["previous"][i - 1])[ok])) if i else 0.0
+                if gained < 0:
+                    unclear.append(Unclear(c.name, seconds, "trade", -gained, corners[i - 1].name))
+                else:
+                    unclear.append(Unclear(c.name, seconds, "before"))
             continue
         exit_side = leaving > entry
         apex = int(np.clip(np.searchsorted(ref.d, rm.apex), 0, len(ref.d) - 1))
@@ -219,6 +226,9 @@ def topics(laps: list[LapTrace], ref: LapTrace, corners: list[CornerDef], cfg: d
         if kind is C.TOO_FAST_IN and apex_dv < k["vmin_min_diff_kmh"]:
             kind = C.LATE_THROTTLE
         plan = None if kind in (C.STRAIGHT, C.ENTRY_OTHER, C.EXIT_OTHER) else _plan(kind, ts, ms, ref, rm, c, cfg)
+        if plan is None and kind is C.EARLY_BRAKE:       # too few metres to aim at: the speed says more
+            kind = C.OVER_SLOW
+            plan = _plan(kind, ts, ms, ref, rm, c, cfg)
         if plan is None:                                 # inputs like the reference, or two numbers that disagree
             unclear.append(Unclear(c.name, loss, "straight" if kind is C.STRAIGHT else "unknown"))
             continue

@@ -30,3 +30,6 @@ Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **re
 
 ## Q15 — Livello di grip (aperta)
 `mTrackGripLevel` vale 0 verde, 1 basso, 2 medio, 3 alto, 4 saturo secondo due lettori open source (pyLMUSharedMemory, lmu-pitwall). Sul PC dell'utente si sono visti 0 e 3. Da verificare: che corrisponda a quello mostrato nel gioco e che cambi durante la sessione. Un valore oltre 4 è trattato come sconosciuto.
+
+## Q16 — Regolazioni senza una fonte certa (aperta)
+Per LMU non abbiamo trovato fonti sull'effetto di convergenza posteriore, ammortizzatori lenti e ala; sul precarico del differenziale le fonti si contraddicono. L'ingegnere non le propone (ADR-0022). Si chiude con una fonte ufficiale o con prove in pista registrate nel diario.

@@ -127,6 +127,28 @@ def test_reliability_always_has_a_reason(slow):
         assert t.reliability == "medium" and "solo 7 giri" in T.reliability_text(t)
 
 
+def test_what_is_promised_is_what_is_measured(slow):
+    ka, laps = slow
+    t = replace(debrief(laps, ka.reference, ka.corners, CFG).topics[0], next_name="Curva 5", next_s=0.1, next_dv_kmh=4.0)
+    for kind in ("early_brake", "early_lift", "soft_brake", "over_slow", "too_fast_in", "late_throttle", "slow_throttle"):
+        lines = T.topic_text(replace(t, kind=kind, gap=t.step))[1]
+        assert "il tempo fino a Curva 5 deve calare" in lines[4] and " 0 m" not in lines[2]
+
+
+def test_time_paid_after_a_faster_corner_is_a_trade_not_slipstream():
+    from coach_lmu.core.engineer import Unclear
+    ka, laps = drive()
+    d = replace(debrief(laps, ka.reference, ka.corners, CFG), unclear=[Unclear("Curva 4", 0.13, "trade", 0.10, "Curva 3")])
+    assert "prezzo di Curva 3, dove guadagni 0,10 s" in T.unclear_text(d) and "scia" not in T.unclear_text(d)
+
+
+def test_the_reference_comes_from_a_similar_track(slow):
+    ka, laps = slow
+    fast = [replace(t, lap_time=t.lap_time - 3) for t in with_meta(laps, track=on(wet=0.0))]
+    ref, rival = E._reference([(1, "", fast), (2, "", with_meta(laps, track=on(wet=0.3)))], [], CFG)
+    assert not rival and ref.meta["track"]["wet"] == 0.3
+
+
 # -- was it right? -------------------------------------------------------------------
 
 

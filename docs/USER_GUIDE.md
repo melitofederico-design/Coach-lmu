@@ -102,6 +102,21 @@ In *Impostazioni → Traffico*:
 - **Classi più veloci in arrivo:** per esempio «Hypercar dietro, 3 secondi». Mai mentre freni.
 - **Anche auto affiancate (sperimentale):** «auto a destra», «auto a sinistra», «libero». La precisione delle posizioni online non è ancora misurata: **non usarla al posto degli specchietti.**
 
+## L'ingegnere
+Dopo ogni sessione apri **Ingegnere**: in cima trovi il giudizio in due frasi, sotto al massimo 3 cose su cui lavorare, da quella che costa di più. Ognuna ha cinque righe: cosa succede, quanto conta, cosa fare, cosa sentirai e come lo verifichiamo. «Mostra i dati» apre il tempo perso giro per giro.
+
+**Una prova alla volta**
+1. Premi **«Provo questa»** su quella attiva, prima di guidare.
+2. In **«Prossima uscita»** trovi quanti giri fare, con quanta benzina e cosa non toccare.
+3. Guida almeno 5 giri validi con il coach acceso, poi riapri **Ingegnere**.
+4. Ti dice se la previsione era giusta. Se il cambiamento non si vede ancora nei giri, la prova resta aperta.
+
+Nel **«Diario»** resta ogni prova con previsione, risultato e decisione. «Interrompi la prova» la chiude senza giudizio.
+
+**Quando non ti fa cambiare niente:** meno di 5 giri validi con pista simile, comandi uguali al tuo giro migliore, tempo perso a gas pieno. In questi casi ti dice il motivo.
+
+**Assetto:** l'ingegnere lo tocca solo quando non c'è più nulla da correggere nella guida e l'auto è peggiorata in quasi tutte le curve. Propone solo regolazioni con una fonte che ne conferma l'effetto.
+
 ## Assetto
 L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modifiche le fai tu nel gioco.
 
