@@ -123,3 +123,35 @@ def test_advice_to_praise_is_the_one_of_the_last_outing():
                             "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (sid, key, sid, "vmin", "vmin", 1.0, 1, "t", "s", 0.0, 1.0))
     assert [a["corner"] for a in db.previous_advice(key, 1 << 62)] == [1]
     db.close()
+
+
+# --------------------------------------------------------------------------- 2. a recording that cannot be added
+
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+from test_gui import _wait, _window, app  # noqa: E402,F401
+
+
+def test_what_could_not_be_added_stays_in_the_list(app, monkeypatch):
+    from coach_lmu import cli, recovery
+    record("good", drive(2))
+    record("bad", drive(2, seed=5))
+    real = cli._analyze_session
+
+    def analyze(ref):
+        if "bad" in ref:
+            raise sqlite3.IntegrityError("no")
+        return real(ref)
+    monkeypatch.setattr(cli, "_analyze_session", analyze)
+    w = _window()
+    w.show()
+    w.find_lost()
+    assert _wait(app, lambda: not w.busy) and len(w._lost) == 2
+    w.add_lost()
+    assert _wait(app, lambda: not w.busy)
+    assert [x.path.name for x in w._lost] == ["session-bad.clmu"] and w.home.lost_card.isVisible()
+    assert "Aggiunte 1" in w.status.text() and "IntegrityError" in (paths.data_dir() / "crash.log").read_text()
+    assert [x.path.name for x in recovery.find()] == ["session-bad.clmu"]
+    monkeypatch.setattr(cli, "_analyze_session", real)       # the next version can read it
+    w.add_lost()
+    assert _wait(app, lambda: not w.busy) and recovery.find() == [] and not w.home.lost_card.isVisible()

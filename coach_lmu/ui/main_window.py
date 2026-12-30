@@ -491,26 +491,31 @@ class MainWindow(QMainWindow):
         lost, self._lost = self._lost, []
         self.home.show_lost([])
 
-        def work() -> int:
+        def work() -> tuple[int, list]:
             from coach_lmu import recovery
             from coach_lmu.cli import _analyze_session
-            done = 0
+            failed = []
             for x in lost:                                   # one that fails does not stop the others
                 try:
-                    done += _analyze_session(str(x.path)) is not None
+                    if _analyze_session(str(x.path)) is None:
+                        failed.append(x)
                 except Exception:
                     import traceback
                     _log_error(traceback.format_exc())
-            recovery.ignore([x.path.name for x in lost])     # tried once: not offered at every start
-            return done
+                    failed.append(x)
+            recovery.ignore([x.path.name for x in lost if x not in failed])      # a failed one is offered again
+            return len(lost) - len(failed), failed
 
         self._job(work, self.lost_added.emit, "Aggiungo le registrazioni…", "recovery")
 
-    def _on_lost_added(self, n) -> None:
+    def _on_lost_added(self, res) -> None:
         self._job_done()
+        n, self._lost = res or (0, [])
+        self.home.show_lost(self._lost)
         self.sessions.refresh()
         self._refresh_page()
-        self.status.setText("Non sono riuscito ad aggiungerle. I dettagli sono in crash.log." if not n else
+        self.status.setText(f"Aggiunte {n}. Non sono riuscito ad aggiungere quelle che restano in elenco: i dettagli sono in "
+                            "crash.log." if self._lost else
                             "Aggiunta 1 sessione: la trovi in «Sessioni»." if n == 1
                             else f"Aggiunte {n} sessioni: le trovi in «Sessioni».")
 
