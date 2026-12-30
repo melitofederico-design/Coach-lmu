@@ -61,7 +61,7 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 La pagina **Strategia** prepara la gara: giri, soste, turni dei piloti e se conviene il **lico** (lift and coast: alzare il gas prima della staccata per consumare meno).
 1. Scegli auto e pista. Tempo sul giro, benzina ed energia virtuale vengono dai tuoi giri validi; se non ce ne sono, vedi valori d'esempio da correggere.
 2. Scrivi durata, piloti e, se serve, le ore in cui sono liberi: «Anna 0-3, 5-6».
-3. **Cronometra una sosta** in prova libera e correggi i due tempi di sosta: quelli iniziali sono solo esempi, e decidono se il lico conviene.
+3. **Fai una sosta completa** in prova libera con il coach acceso: entra ai box dalla pista, rifornisci e riparti, senza tornare in garage. L'app misura i due tempi di sosta e li mette nel piano. Prima sono solo esempi. Se li scrivi a mano, restano i tuoi.
 4. Con **«Copia il piano»** mandi il piano ai compagni.
 
 **Quando conviene il lico.** Quando ti toglie una sosta e il tempo perso è meno di quello risparmiato ai box. Se il numero di soste resta uguale, no: spingi. La pagina ti dice quanto devi consumare a giro, in quanti giri farlo e sotto quale costo conviene.

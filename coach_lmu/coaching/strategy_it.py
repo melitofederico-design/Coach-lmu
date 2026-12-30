@@ -98,7 +98,8 @@ def stop_text(r: Race, s: Stops | None) -> str:
         parts.append(f"Sosta misurata su {n}: perdi {num(s.lost_s, 0)} s, più il rifornimento.")
     elif s.lost_s > 0:
         n = "1 passaggio" if s.through == 1 else f"{s.through} passaggi"
-        parts.append(f"Attraversare la corsia box ti costa {num(s.lost_s, 0)} s (misurato su {n}). Fermarsi costa qualche secondo in più, ancora da misurare.")
+        parts.append(f"Passare dai box senza fermarti ti è costato {num(s.lost_s, 0)} s, compresi rallentare e ripartire (misurato su {n}). "
+                     "Il tempo da fermo, oltre al rifornimento, è ancora da misurare.")
     full = s.refuel_s(r.tank_l, r.fuel_l / r.tank_l, r.energy_pct / 100)
     if full > 0:
         n = "1 rifornimento" if s.fills == 1 else f"{s.fills} rifornimenti"

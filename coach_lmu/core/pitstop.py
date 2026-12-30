@@ -37,7 +37,7 @@ class Passage:
 @dataclass(frozen=True)
 class Stops:
     lost_s: float = 0.0                # median; 0: not measured
-    complete: int = 0                  # stops with a refill behind ``lost_s``; 0: only drive-throughs, so it is a minimum
+    complete: int = 0                  # stops with a refill behind ``lost_s``; 0: only drive-throughs, without the time standing
     through: int = 0
     fuel_l_s: float = 0.0
     energy_s: float = 0.0

@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.22.0
+- «Strategia» misura da sola quanto perdi ai box e quanto dura il rifornimento, dalle tue registrazioni, e li mette nel piano. Un valore scritto da te resta.
+- Se il tempo di sosta è troppo basso per essere vero, la pagina te lo dice. Con 0 secondi il piano poteva avere una sosta di troppo.
+- Le uscite che una versione vecchia aveva messo da parte per errore vengono proposte di nuovo in «In pista».
+
 ## 0.21.0
 - Dopo un'uscita di pista beep e delta tornano subito giusti. Prima potevano restare sbagliati di decine di metri fino al traguardo. Mentre sei fuori pista tacciono.
 - I giri che il gioco cancella per track limits non contano più: né per i punti di frenata, né per i consigli.

@@ -66,7 +66,7 @@ def load(db, cfg: dict, key_id: str = "") -> StrategyView:
 
 
 def with_stops(r: Race, s: Stops | None) -> Race:
-    """A drive-through says the least a stop can cost: it only corrects a smaller number."""
+    """A drive-through does not say what standing still costs: it only corrects a smaller number."""
     from dataclasses import replace
     if s is None:
         return r
