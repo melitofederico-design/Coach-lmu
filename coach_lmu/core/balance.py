@@ -78,7 +78,8 @@ def measure(laps: list[LapTrace], corners: list[CornerDef], model: SteerModel, c
             need, steer = need * side, lap.steering[i] * side
             v, t = lap.speed[i], lap.t[i]
             lat = np.abs(v * lap.yaw_rate[i])
-            on = lat > cfg["cornering_share"] * np.percentile(lat, 95)
+            # an esse turns the other way for a while: that part is not this corner, and not a slide
+            on = (lat > cfg["cornering_share"] * np.percentile(lat, 95)) & (need > 0)
             apex = int(np.argmin(v))
             vmin.append(float(v[apex]) * 3.6)
             braking, gas = lap.brake[i] > 0.05, lap.throttle[i] >= 0.3
@@ -107,6 +108,20 @@ class Finding:
     of: int                       # corners of this kind with enough laps
     amount: float                 # under: median extra steering there; over: share of laps with a slide
     general: bool                 # in most corners: the car. Otherwise those corners: the line, the kerb, the driver
+
+
+
+def levels(balance: list[CornerBalance], cfg: dict) -> dict[str, dict[str, float]]:
+    """Extra steering per phase and corner, to compare two setups on the same corners."""
+    out: dict[str, dict[str, float]] = {}
+    for c in balance:
+        fast = c.vmin_kmh >= cfg["fast_corner_kmh"]
+        for p, b in c.phases.items():
+            if len(b.extra) >= cfg["min_laps"]:
+                name = "fast" if fast else p
+                worst = out.setdefault(name, {})
+                worst[c.name] = max(worst.get(c.name, -1.0), float(np.median(b.extra)))
+    return out
 
 
 def findings(balance: list[CornerBalance], cfg: dict) -> list[Finding]:

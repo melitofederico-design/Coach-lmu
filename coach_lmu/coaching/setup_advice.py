@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from coach_lmu.core.balance import Finding
 from coach_lmu.core.carsetup import NAMES, CarSetup, Difference
 
 BEHAVIOURS = (("under", "Sottosterza (non gira)"), ("over", "Sovrasterza (scappa dietro)"),
@@ -50,6 +51,24 @@ _MOVES: dict[tuple[str, int], tuple[str, str]] = {
     ("REAR.FastBump", -1): ("un passo più morbida", "La sospensione posteriore assorbe meglio il colpo."),
 }
 
+# more (+1) or less (-1) rotation, and where: a change must not feed another problem seen in the laps
+_ALL = ("entry", "mid", "exit", "fast")
+_EFFECT: dict[tuple[str, int], tuple[int, tuple[str, ...]]] = {
+    (BIAS, +1): (+1, ("entry",)), (BIAS, -1): (-1, ("entry",)),
+    (ABS, -1): (+1, ("entry",)), (ABS, +1): (-1, ("entry",)),
+    (TC, -1): (+1, ("exit",)), (TC, +1): (-1, ("exit",)),
+    (CUT, -1): (+1, ("exit",)), (CUT, +1): (-1, ("exit",)),
+    (SLIP, -1): (+1, ("exit",)), (SLIP, +1): (-1, ("exit",)),
+    (ARB_F, -1): (+1, _ALL), (ARB_F, +1): (-1, _ALL),
+    (ARB_R, +1): (+1, _ALL), (ARB_R, -1): (-1, _ALL),
+    (TOE_R, +1): (-1, _ALL),
+    (WING, -1): (+1, ("fast",)), (WING, +1): (-1, ("fast",)),
+    (PRELOAD, -1): (+1, ("entry",)), (PRELOAD, +1): (-1, ("entry",)),
+    ("FRONT.Spring", -1): (+1, ("mid", "fast")), ("REAR.Spring", -1): (-1, ("mid", "exit", "fast")),
+    ("REAR.RideHeight", +1): (+1, ("entry", "fast")), ("REAR.RideHeight", -1): (-1, ("entry", "fast")),
+    ("FRONT.SlowBump", -1): (+1, ("entry",)),
+}
+
 # the easiest to undo first
 _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
     ("under", "entry"): ((BIAS, +1), (ABS, -1), (ARB_F, -1), ("FRONT.SlowBump", -1), (PRELOAD, -1)),
@@ -72,6 +91,7 @@ class Change:
     step: int
     text: str
     why: str
+    caution: str = ""             # another problem, in few corners, that this change could feed
 
     @property
     def id(self) -> tuple[str, int]:
@@ -83,20 +103,74 @@ def needs_phase(behaviour: str) -> bool:
 
 
 def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
-            labels: dict[tuple[str, int], str] | None = None) -> Change | None:
+            labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = ()) -> Change | None:
     """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
+
+    ``seen``: the problems measured in the laps. A change that feeds an opposite, general one is left out.
 
     ``labels``: what the game calls each position, as far as the driver's own files for this car show it.
     """
     for field, step in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]:
         if (field, step) in discarded or not setup.can_move(field, step):
             continue
+        turn, where = _EFFECT.get((field, step), (0, ()))
+        against = [f for f in seen if f.phase in where and f.behaviour == {1: "over", -1: "under"}.get(turn)]
+        if any(f.general for f in against):
+            continue
         how, why = _MOVES[field, step]
         v = setup.values[field]
         target = (labels or {}).get((field, v.index + step)) if v.index == v.right else None
         now = f"da {v.label} a {target}" if target else f"ora {v.label}"
-        return Change(field, step, f"{NAMES[field]}: {how} ({now})", why)
+        return Change(field, step, f"{NAMES[field]}: {how} ({now})", why,
+                      f"Attenzione: {finding_title(against[0]).lower()} ({_corners(against[0].corners[:3])}). "
+                      "Se peggiora lì, torna indietro." if against else "")
     return None
+
+
+_PHASE = {"entry": "in ingresso", "mid": "a centro curva", "exit": "in uscita", "fast": "nelle curve veloci"}
+
+
+def _corners(names: tuple[str, ...]) -> str:
+    short = [n.replace("Curva ", "") for n in names]
+    if all(n.startswith("Curva ") for n in names):
+        return ("curva " if len(names) == 1 else "curve ") + ", ".join(short)
+    return ", ".join(names)
+
+
+def finding_title(f: Finding) -> str:
+    return f"{'Sottosterzo' if f.behaviour == 'under' else 'Il posteriore scappa'} {_PHASE[f.phase]}"
+
+
+def finding_text(f: Finding) -> str:
+    where = f"{len(f.corners)} curve su {f.of}" if len(f.corners) > 1 else f"una curva su {f.of}"
+    much = (f"giri lo sterzo circa il {100 * f.amount:.0f}% più del necessario" if f.behaviour == "under"
+            else f"controsterzi in {100 * f.amount:.0f} giri su 100")
+    return f"In {where} ({_corners(f.corners)}): {much}."
+
+
+def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding]) -> tuple[str, bool]:
+    """(what the laps say about this symptom, whether a setup change makes sense)."""
+    if not needs_phase(behaviour):
+        return "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
+    if not measured:
+        return ("Nei giri dell'ultima sessione non riesco a misurarlo (pochi giri, o pista bagnata): "
+                "mi fido di quello che senti."), True
+    f = next((f for f in seen if (f.behaviour, f.phase) == (behaviour, phase)), None)
+    if f is None:
+        return "Nei tuoi giri non lo vedo ripetersi. Non cambierei l'assetto per questo.", False
+    if not f.general:
+        return (finding_text(f) + " Non succede nelle altre, quindi è più probabile che dipenda da traiettoria, cordolo "
+                "o velocità d'ingresso lì. Non cambierei l'assetto per questo: guarda quella curva in Analisi."), False
+    return "Confermato dai tuoi giri. " + finding_text(f), True
+
+
+def effect_text(effect: list[tuple[str, float, float]], small: float) -> str:
+    """How the extra steering moved with a change, phase by phase."""
+    out = []
+    for phase, a, b in effect:
+        word = "quasi uguale" if abs(b - a) < small else "meno sottosterzo" if b < a else "più sottosterzo"
+        out.append(f"{_PHASE[phase].capitalize()}: {word} (sterzo in più da {100 * a:.0f}% a {100 * b:.0f}%)")
+    return "\n".join(out)
 
 
 def changes_text(diffs: list[Difference]) -> str:

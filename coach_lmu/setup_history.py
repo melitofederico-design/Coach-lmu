@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from coach_lmu.core import balance as B
 from coach_lmu.core.carsetup import CarSetup, Difference, differences, same_car, same_track
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Verdict, verdict
@@ -43,6 +44,7 @@ def note_setup(db, session_id: int, key: RefKey, recording: Path, cfg: dict) -> 
 class Trial:
     changes: list[Difference]
     verdict: Verdict
+    effect: list[tuple[str, float, float]] = field(default_factory=list)     # phase, extra steering before, after
 
 
 @dataclass
@@ -51,7 +53,21 @@ class _Run:
     laps: list = field(default_factory=list)             # valid laps of each session, in order
 
 
-def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict) -> list[Trial]:
+def effect(before: list, after: list, corners: list, cfg: dict) -> list[tuple[str, float, float]]:
+    """The change in extra steering, on the corners both groups of laps have and with one common formula."""
+    if min(len(before), len(after)) < cfg["min_laps"] or (model := B.fit([*before, *after], cfg)) is None:
+        return []
+    a, b = (B.levels(B.measure(x, corners, model, cfg), cfg) for x in (before, after))
+    out = []
+    for phase in (*B.PHASES, "fast"):
+        both = sorted(a.get(phase, {}).keys() & b.get(phase, {}).keys())
+        if len(both) >= 2:
+            out.append((phase, sum(a[phase][c] for c in both) / len(both), sum(b[phase][c] for c in both) / len(both)))
+    return out
+
+
+def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corners: list = (),
+           balance_cfg: dict | None = None) -> list[Trial]:
     """One trial per setup not driven before, against the most similar one driven earlier (the latest, if equal).
 
     So going back and trying something else is compared with the setup the driver went back to.
@@ -70,5 +86,9 @@ def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict) -> lis
         if not earlier or min(earlier)[0] == 0:
             continue
         base = runs[-min(earlier)[1]]
-        out.append(Trial(differences(base.setup, run.setup), verdict(base.laps[-1], [t for x in run.laps for t in x], cfg)))
+        changes, after = differences(base.setup, run.setup), [t for x in run.laps for t in x]
+        # with another steering lock the same steering means another angle
+        same_lock = all(d.field != "CONTROLS.SteerLock" for d in changes)
+        out.append(Trial(changes, verdict(base.laps[-1], after, cfg),
+                         effect(base.laps[-1], after, corners, balance_cfg) if balance_cfg and same_lock else []))
     return out

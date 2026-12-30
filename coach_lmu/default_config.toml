@@ -152,6 +152,7 @@ min_laps = 3
 fast_corner_kmh = 160.0
 general_share = 0.5              # corners in which it must show to be the car ...
 general_min_corners = 3          # ... and never fewer than these
+small_effect = 0.10              # a change of extra steering below this is noise
 
 [traffic]
 faster_class = 0.98              # a class is faster when its best lap is below this share of the best of yours
