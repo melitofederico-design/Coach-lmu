@@ -146,6 +146,7 @@ countdown_start_m = 250.0        # the braking countdown appears this far before
 count_step_s = 0.6               # on-screen 3-2-1: seconds per number, ending with the beep
 count_go_s = 0.7                 # how long "FRENA" stays on after the beep
 projection_window_m = 25.0       # live lap distance: search the reference line this far around the estimate
+position_doubt_m = 20.0          # live distance this far from the game's one twice in a row: take the game's
 projection_max_lateral_m = 25.0  # farther than this from the reference line: use dead reckoning only
 flash_green_brake_m = 3.0        # post-corner flash colour: green within these ...
 flash_green_vmin_kmh = 2.0

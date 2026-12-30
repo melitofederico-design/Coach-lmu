@@ -108,7 +108,7 @@ class HudState:
     brake: float = 0.0
     ref_throttle: float | None = None   # the reference pedals at this point of the lap
     ref_brake: float | None = None
-    invalid: bool = False                # the game has cancelled this lap
+    invalid: bool = False                # the car went wide: the game is judging the lap, or has cancelled it
 
 
 @dataclass(frozen=True)
@@ -184,6 +184,10 @@ class _CornerLive:
     done: bool = False
 
 
+def ref_corners(ref: LiveReference | None) -> list[LiveCorner]:
+    return ref.corners if ref is not None else []
+
+
 class LiveTracker:
     def __init__(self, hud_cfg: dict, metrics_cfg: dict, reference: LiveReference | None = None) -> None:
         self.hud = hud_cfg
@@ -201,6 +205,10 @@ class LiveTracker:
         self._go_until = -1.0                  # game time until which "FRENA" stays on
         self._corners: list[_CornerLive] = []
         self._scoring: ScoringSample | None = None
+        self._flag_wide = False                # the game is judging, or has cancelled, this lap: the car went wide
+        self._far = 0                          # scoring rows in a row that contradict the live distance
+        self._max_d = 0.0                      # farthest point of this lap
+        self.sure = False                      # near the reference line and in agreement with the game
         self.set_reference(reference)
 
     # -- inputs --------------------------------------------------------------
@@ -219,10 +227,12 @@ class LiveTracker:
         self.lap = -1
         self.prev_t = None
         self._scoring = None
+        self._flag_wide, self._far, self.sure = False, 0, False
         self.flash = None
         self._go_until = -1.0
 
     def on_scoring(self, s: ScoringSample) -> None:
+        self._flag_wide = s.count_lap_flag != 2 and not s.in_pits
         if s.track_length > 0 and self.ref is None:
             self.track_length = s.track_length
         self._scoring = s
@@ -269,20 +279,27 @@ class LiveTracker:
         v = s.speed
         if new_lap or self.prev_t is None:
             d = 0.0
+            self._far = 0
         else:
             d = self.d + v * max(0.0, s.elapsed_time - self.prev_t)
-        sc = self._scoring
+        sc, floor = self._scoring, self.d - 0.5
         if sc is not None and abs(sc.current_et - s.elapsed_time) < 0.5:
             anchored = sc.lap_dist + v * (s.elapsed_time - sc.current_et)
-            if abs(anchored - d) < 50.0 and not new_lap:
-                d = anchored
+            gap = abs(anchored - d)
+            if not new_lap and (self.track_length <= 0 or gap < self.track_length / 2):     # beyond: a row across the line
+                # after an off the car can be far from where its speed says, also behind: the game knows
+                self._far = self._far + 1 if gap >= self.hud["position_doubt_m"] else 0
+                if self._far != 1:                                                         # one row alone can be stale
+                    d, self._far = anchored, 0
+                    floor = min(floor, d)
             self._scoring = None
         if self.ref is not None:
             p = self._project(s.pos_x, s.pos_z, d)
+            self.sure = p is not None and self._far == 0
             if p is not None:
                 d = p
         if not new_lap:
-            d = max(d, self.d - 0.5)            # never run backwards
+            d = max(d, floor)                   # backwards only when the game says so
         return d
 
     # -- per sample ----------------------------------------------------------
@@ -294,8 +311,17 @@ class LiveTracker:
                 events.append(LapDone(self.lap, s.elapsed_time))
             self.lap = s.lap_number
             self._reset_corners()
-        self.prev_d = 0.0 if new_lap else self.d
+        before = self.d
         self.d = self._distance(s, new_lap)
+        jumped = not new_lap and abs(self.d - before) > self.hud["position_doubt_m"]
+        self.prev_d = 0.0 if new_lap else self.d if jumped else before       # nothing was driven through in a jump
+        if new_lap or self.d > self._max_d:
+            self._max_d = self.d
+        elif self.d < self._max_d - self.hud["position_doubt_m"]:             # it went back: those corners come again
+            self._max_d = self.d
+            for c, st in zip(ref_corners(self.ref), self._corners):
+                if c.brake_point is not None and c.brake_point > self.d:
+                    st.beeped = False
         v = s.speed
         if new_lap:
             self.lap_t0 = s.elapsed_time - self.d / max(v, 1.0)
@@ -305,7 +331,7 @@ class LiveTracker:
         next_name = to_brake = countdown = vmin_t = None
         gear_t = count = ref_thr = ref_brk = None
         if ref is not None:
-            if 0.0 <= self.d <= ref.length:
+            if self.sure and 0.0 <= self.d <= ref.length:
                 delta = (t - self.lap_t0) - float(np.interp(self.d, ref.d, ref.t))
             events += self._corners_update(s)
             nxt = self._next_corner()
@@ -316,7 +342,7 @@ class LiveTracker:
                 start = self.hud["countdown_start_m"]
                 if dist <= start:
                     countdown = max(0.0, dist / start)
-                count = self._count(corner, dist, v)
+                count = self._count(corner, dist, v) if self.sure else None
             if ref.throttle is not None and ref.brake is not None:
                 ref_thr = float(np.interp(self.d, ref.d, ref.throttle))
                 ref_brk = float(np.interp(self.d, ref.d, ref.brake))
@@ -330,7 +356,7 @@ class LiveTracker:
         self.prev_brake, self.prev_throttle = s.brake, s.throttle
         state = HudState(s.host_ns, t, self.lap, self.d, v * 3.6, delta, next_name, to_brake, countdown,
                          vmin_t, gear_t, self.flash, ref is not None, count, s.throttle, s.brake, ref_thr, ref_brk,
-                         s.lap_invalidated)
+                         s.lap_invalidated or self._flag_wide)
         return state, events
 
     def _count(self, corner: LiveCorner, dist: float, v: float) -> int | None:
@@ -364,7 +390,8 @@ class LiveTracker:
                 trigger = c.brake_point - reaction
                 if prev_d < trigger <= d:
                     st.beeped = True
-                    events.append(Beep(c.number, d, trigger, s.host_ns))
+                    if self.sure:                      # better none than one in the wrong place
+                        events.append(Beep(c.number, d, trigger, s.host_ns))
                 elif d > c.brake_point:
                     st.beeped = True               # joined the lap too late for this one
             if c.seg_start <= d <= c.seg_end:
