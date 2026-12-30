@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.6.0
+- Analisi → «Traiettoria»: ogni curva vista dall'alto, con la tua linea sopra quella del riferimento e i punti in cui frenate, toccate l'apice e riaprite il gas.
+- Nuova pagina «Progressi»: come cambiano giro migliore, giro tipico e tempi in curva da una sessione all'altra.
+- Un tuo giro fatto molto più da scarico di adesso non è più il riferimento: vale dai giri registrati da questa versione in poi.
+- L'app registra anche gomme, sospensioni e aiuti della tua auto: serviranno per i consigli di assetto.
+
 ## 0.5.1
 - Il pilota da seguire deve avere un carico di benzina simile al tuo o maggiore: i giri fatti da scarico, come in qualifica, non diventano il riferimento.
 - Vedi il carburante dell'altro accanto al tuo. In prova libera LMU non lo pubblica: l'app scrive «carburante non noto».

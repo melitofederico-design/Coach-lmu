@@ -12,7 +12,7 @@ from typing import Callable
 
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
-    Event, FuelSample, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    CarState, Event, FuelSample, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
 
@@ -71,6 +71,17 @@ def scoring_from(si: L.ScoringInfoV01, v: L.VehicleScoringInfoV01, host_ns: int)
     )
 
 
+def car_state_from(t: L.TelemInfoV01) -> CarState:
+    wheels: list[float] = []
+    for w in t.mWheels:
+        wheels += [*w.mTemperature, *w.mTireInnerLayerTemperature, w.mTireCarcassTemperature, w.mOptimalTemp,
+                   w.mPressure, w.mWear, w.mBrakeTemp, w.mRideHeight, w.mSuspensionDeflection, w.mTireLoad,
+                   w.mLateralPatchVel, w.mCamber]
+    car = (t.mFrontRideHeight, t.mRearRideHeight, t.mFrontDownforce, t.mRearDownforce, t.mRearBrakeBias, t.mFuel,
+           t.mVirtualEnergy, t.mABSActive, t.mTCActive, t.mABS, t.mTC, t.mFrontAntiSway, t.mRearAntiSway)
+    return CarState(t.mElapsedTime, tuple(float(v) for v in car), tuple(wheels))
+
+
 def session_from(snap: Snapshot, host_ns: int) -> SessionInfo:
     si, v, t = snap.scoring_info, snap.vehicle, snap.telem
     return SessionInfo(
@@ -113,6 +124,7 @@ class LmuNativeSource(TelemetrySource):
         clock_ns: Callable[[], int] = time.perf_counter_ns,
         rival_max_cars: int = 0,
         rival_hz: float = 50.0,
+        car_state_hz: float = 0.0,
     ) -> None:
         super().__init__()
         self.stale_timeout_s = stale_timeout_s
@@ -137,6 +149,8 @@ class LmuNativeSource(TelemetrySource):
         self._rivals: list[tuple[int, int, int]] = []
         self._last_rival_et = -1e9
         self._last_fuel: float | None = None
+        self.car_state_hz = car_state_hz
+        self._last_state_et = -1e9
 
     # -- connection ---------------------------------------------------------------
     def open(self) -> None:
@@ -236,12 +250,16 @@ class LmuNativeSource(TelemetrySource):
             self._last_et = None
             self._last_scoring_et = None
             self._rivals, self._last_rival_et, self._last_fuel = [], -1e9, None
+            self._last_state_et = -1e9
             out.append(session_from(snap, host_ns))
         new_sample = False
         if t is not None and snap.player_has_vehicle and t.mElapsedTime != self._last_et:
             self._last_et = t.mElapsedTime
             out.append(telemetry_from(t, host_ns))
             new_sample = True
+            if self.car_state_hz > 0 and t.mElapsedTime - self._last_state_et >= 1.0 / self.car_state_hz - 1e-3:
+                self._last_state_et = t.mElapsedTime
+                out.append(car_state_from(t))
         new_scoring = v is not None and si.mCurrentET != self._last_scoring_et
         if new_scoring:
             self._last_scoring_et = si.mCurrentET

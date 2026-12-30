@@ -91,3 +91,12 @@ Contenuto:
 
 ## Riferimento di un altro pilota (ADR-0013)
 Con «Il più veloce con la tua auto» il riferimento è il giro più veloce visto per la stessa chiave, se batte il migliore del pilota. Curve, delta e perdite si calcolano su quel giro; giro ideale, stime, costanza e inviluppo solo sui giri del pilota. Controlli e soglie: sezione `[rivals]` della configurazione.
+
+## Carburante nei giri propri (0.6.0)
+Stessa regola degli altri piloti (`[rivals] max_lighter_fuel`): un giro con oltre il 10% di serbatoio in meno della mediana dei giri validi della sessione non diventa riferimento e non entra nel giro ideale. Senza dato di carburante il giro resta confrontabile. Se nessun giro è confrontabile si usano tutti.
+
+## Confronto delle linee (`core/lines.py`)
+Scostamento laterale dal riferimento a pari distanza, letto al punto di staccata, all'apice e all'uscita del riferimento; il segno è «verso l'interno» della curva.
+
+## Progressi (`core/progress.py`)
+Per chiave, dai giri validi salvati: migliore, mediana, deviazione standard (da 3 giri), carburante mediano. Per curva, mediana del tempo nella finestra della curva, prima e ultima sessione. Le finestre vengono dal giro migliore in assoluto, quindi sono le stesse per tutte le sessioni.

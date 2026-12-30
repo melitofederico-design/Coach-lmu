@@ -13,10 +13,12 @@ from coach_lmu import __version__
 from coach_lmu.coaching import messages_it as M
 from coach_lmu.coaching.session_plan import Coaching
 from coach_lmu.core.analysis import KeyAnalysis
+from coach_lmu.core.progress import Progress
 from coach_lmu.storage import paths
-from coach_lmu.ui.charts import Charts, Compared, CornerRow, LapBars, TrackMap, fmt_lap, signed
+from coach_lmu.ui.charts import Charts, Compared, CornerRow, LapBars, LineView, TrackMap, TrendChart, fmt_lap, signed
 from coach_lmu.ui.live_panel import LivePanel
 from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, OverlaySettings
+from coach_lmu.ui.theme import GAIN, LOSS
 from coach_lmu.ui.widgets import ChipChoice, card, chip, clear, label, restyle
 
 
@@ -221,9 +223,11 @@ class HomePage(QWidget):
         alone = ("" if self.settings.reference == "self" else
                  f" · {fmt_lap(ka.lighter.lap_time)} di un altro pilota escluso: era più scarico di te" if ka.lighter else
                  " · con la tua auto non ho ancora visto nessuno più veloce")
+        if ka.own_lighter is not None:
+            alone = f" · il tuo {fmt_lap(ka.own_lighter.lap_time)} era più da scarico di ora" + ("" if not ka.lighter else alone)
         self.ref_note.setText("ancora nessun giro valido" if ref is None
                               else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)} · {ka.reference_source.rpartition(' · ')[2]}"
-                              + (alone if ka.lighter else "") if ka.rival
+                              + (alone if ka.lighter or ka.own_lighter else "") if ka.rival
                               else f"il tuo miglior giro valido · {ka.reference_source}{alone}")
         self.ideal_time.setText(fmt_lap(ka.ideal.time) if ka.ideal else "–")
         goal = ref.lap_time if ka.rival else ka.ideal.time if ka.ideal else None
@@ -368,12 +372,18 @@ class AnalysisPage(QWidget):
         ch.addStretch(1)
         self.cursor = label("", "muted")
         ch.addWidget(self.cursor)
-        self.zoom = ChipChoice([("corner", "Curva"), ("lap", "Tutto il giro")], "corner", lambda _k: self._view())
+        self.zoom = ChipChoice([("corner", "Curva"), ("line", "Traiettoria"), ("lap", "Tutto il giro")], "corner", lambda _k: self._view())
         ch.addWidget(self.zoom)
         cl.addLayout(ch)
         self.charts = Charts()
         self.charts.hovered.connect(self._hover)
         cl.addWidget(self.charts, 1)
+        self.lines = LineView()
+        self.lines.hide()
+        cl.addWidget(self.lines, 1)
+        self.line_note = label("", wrap=True)
+        self.line_note.hide()
+        cl.addWidget(self.line_note)
         right.addWidget(cc, 1)
         body.addLayout(right, 1)
         lay.addWidget(self.body, 1)
@@ -435,6 +445,8 @@ class AnalysisPage(QWidget):
         self.lg_cmp.setText("" if self.cmp is None else f"▬ {self.cmp.label} {fmt_lap(self.cmp.time_s)}")
         self.map.set_data(self.ka, self.cmp)
         self.charts.set_data(self.ka, self.cmp)
+        self.lines.set_data(self.ka, self.cmp)
+        self._line_text()
 
     def select_corner(self, number: int) -> None:
         if number not in self.rows:
@@ -479,6 +491,12 @@ class AnalysisPage(QWidget):
             return
         s = next(s for s in self.ka.corner_summaries if s.corner.number == self.selected)
         length = float(self.ka.reference.d[-1])
+        on_line = self.zoom.value() == "line"
+        self.charts.setVisible(not on_line)
+        self.lines.setVisible(on_line)
+        self.line_note.setVisible(on_line)
+        self.lines.set_corner(self.ka.corner_summaries.index(s))
+        self._line_text()
         if self.zoom.value() == "lap":
             self.charts.set_view(0.0, length, [(str(c.number), c.apex_d) for c in self.ka.corners])
         else:
@@ -488,6 +506,9 @@ class AnalysisPage(QWidget):
                 marks.append(("staccata rif.", s.ref.brake_point))
                 start = min(start, s.ref.brake_point - 100.0)      # some straight before the braking point
             self.charts.set_view(max(0.0, start), min(length, s.corner.seg_end), marks)
+
+    def _line_text(self) -> None:
+        self.line_note.setText(self.lines.text())
 
     def _hover(self, d) -> None:
         self.map.set_cursor(d)
@@ -499,6 +520,85 @@ class AnalysisPage(QWidget):
         name = name.strip()
         if ok and name and name != c.name:
             self.corner_renamed.emit(self.ka, c.number, name)
+
+
+# --------------------------------------------------------------------------- progress
+
+
+class ProgressPage(QWidget):
+    key_requested = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(26, 20, 26, 20)
+        lay.setSpacing(14)
+        lay.addWidget(label("Progressi", "h1"))
+        self.key_box = QComboBox()
+        self.key_box.currentIndexChanged.connect(lambda _i: self.key_requested.emit(self.key_box.currentData() or ""))
+        lay.addWidget(self.key_box)
+        self.summary = label("", wrap=True)
+        lay.addWidget(self.summary)
+        self.chart_card, cl = card()
+        head = QHBoxLayout()
+        head.setSpacing(16)
+        head.addWidget(label("▬ giro migliore", "accent"))
+        head.addWidget(label("▬ giro tipico (mediana)", "muted"))
+        head.addStretch(1)
+        cl.addLayout(head)
+        self.chart = TrendChart()
+        cl.addWidget(self.chart)
+        lay.addWidget(self.chart_card)
+        self.corner_card, dl = card()
+        self.corner_title = label("", "kicker")
+        dl.addWidget(self.corner_title)
+        self.table = table(["Curva", "Prima", "Ora", "Differenza"], (0,))
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setMinimumHeight(300)
+        dl.addWidget(self.table)
+        lay.addWidget(self.corner_card)
+        lay.addStretch(1)
+        self.set_keys([])
+
+    def set_keys(self, keys: list[str]) -> None:
+        from coach_lmu.core.reference import RefKey
+        self.key_box.blockSignals(True)
+        self.key_box.clear()
+        for k in keys:
+            self.key_box.addItem(RefKey.from_id(k).as_text(), k)
+        self.key_box.blockSignals(False)
+        self.key_box.setVisible(bool(keys))
+        self.chart_card.setVisible(False)
+        self.corner_card.setVisible(False)
+        self.summary.setText("Calcolo…" if keys else "Qui vedrai come migliori da una sessione all'altra: serve almeno "
+                                                      "un giro valido.")
+
+    def show_progress(self, pr: Progress) -> None:
+        pts = pr.points
+        self.chart_card.setVisible(len(pts) > 1)
+        self.corner_card.setVisible(bool(pr.corners))
+        if len(pts) < 2:
+            self.summary.setText("C'è una sola sessione con questa auto, pista e condizioni: dalla prossima vedrai "
+                                 "come cambiano tempi e curve.")
+            return
+        a, b = pts[0], pts[-1]
+        text = (f"Dalla sessione #{a.session_id} ({local_time(a.date)}) alla #{b.session_id}: giro migliore "
+                f"{signed(b.best - a.best, 3)} s, giro tipico {signed(b.typical - a.typical, 3)} s.")
+        if a.spread is not None and b.spread is not None:
+            text += f" Variazione tra i giri: da ±{a.spread:.2f} a ±{b.spread:.2f} s.".replace(".", ",").replace(" s,", " s.")
+        if a.fuel is not None and b.fuel is not None and abs(a.fuel - b.fuel) > 0.1:
+            text += f" Attenzione al peso: carburante {a.fuel:.0%} allora, {b.fuel:.0%} ora."
+        self.summary.setText(text)
+        self.chart.set_points(pts)
+        self.corner_title.setText(f"CURVE · TEMPO TIPICO, SESSIONE #{a.session_id} E #{b.session_id}")
+        self.table.setRowCount(len(pr.corners))
+        for r, c in enumerate(pr.corners):
+            for i, v in enumerate((c.name, f"{c.first:.2f} s".replace(".", ","), f"{c.last:.2f} s".replace(".", ","),
+                                   f"{signed(c.change)} s")):
+                it = item(v, i > 0)
+                if i == 3 and abs(c.change) >= 0.005:
+                    it.setForeground(GAIN if c.change < 0 else LOSS)
+                self.table.setItem(r, i, it)
 
 
 # --------------------------------------------------------------------------- sessions

@@ -115,6 +115,8 @@ MIGRATIONS: list[str] = [
     INSERT INTO rival_laps SELECT session_id, key_id, -1, NULL, lap_time, data FROM rival_laps_v5;
     DROP TABLE rival_laps_v5;
     """,
+    # v7: fuel (share of the tank) at the start of the driver's own laps
+    "ALTER TABLE lap_traces ADD COLUMN fuel REAL;",
 ]
 
 
@@ -195,9 +197,9 @@ class Database:
         with self.conn:
             self.conn.executemany(
                 """INSERT OR REPLACE INTO lap_traces (session_id, key_id, game_session, lap_number,
-                   lap_time, data) VALUES (?,?,?,?,?,?)""",
+                   lap_time, data, fuel) VALUES (?,?,?,?,?,?,?)""",
                 [(session_id, key_id, tr.meta["game_session"], tr.meta["lap_number"], tr.lap_time,
-                  trace_to_blob(tr)) for tr in traces],
+                  trace_to_blob(tr), tr.meta.get("fuel")) for tr in traces],
             )
 
     def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
@@ -205,10 +207,27 @@ class Database:
         rows = self.conn.execute(
             """SELECT * FROM lap_traces WHERE key_id = ? AND session_id < ?
                ORDER BY session_id, game_session, lap_number""", (key_id, before_session_id)).fetchall()
-        return [blob_to_trace(r["data"], r["lap_time"],
-                              f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
-                              {"session_id": r["session_id"], "game_session": r["game_session"],
-                               "lap_number": r["lap_number"]}) for r in rows]
+        return [self._own_trace(r) for r in rows]
+
+    @staticmethod
+    def _own_trace(r: sqlite3.Row) -> LapTrace:
+        return blob_to_trace(r["data"], r["lap_time"], f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
+                             {"session_id": r["session_id"], "game_session": r["game_session"],
+                              "lap_number": r["lap_number"], "fuel": r["fuel"]})
+
+    def progress_keys(self) -> list[str]:
+        """Keys with saved valid laps, the one driven last first."""
+        return [r[0] for r in self.conn.execute(
+            "SELECT key_id, MAX(session_id) AS last FROM lap_traces GROUP BY key_id ORDER BY last DESC, key_id")]
+
+    def traces_by_session(self, key_id: str) -> list[tuple[int, str, list[LapTrace]]]:
+        """(session id, UTC date, its valid laps) for this key, oldest first."""
+        out: dict[int, tuple[int, str, list[LapTrace]]] = {}
+        for r in self.conn.execute(
+                """SELECT t.*, s.recorded_at FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+                   WHERE t.key_id = ? ORDER BY t.session_id, t.game_session, t.lap_number""", (key_id,)):
+            out.setdefault(r["session_id"], (r["session_id"], r["recorded_at"], []))[2].append(self._own_trace(r))
+        return list(out.values())
 
     # -- laps of other cars ----------------------------------------------------
     def save_rival(self, session_id: int, key_id: str, trace: LapTrace) -> None:

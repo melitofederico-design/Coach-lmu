@@ -356,3 +356,28 @@ def test_choice_of_whom_to_follow_is_saved(app):
     win.home._reference("self")
     assert json.loads((paths.data_dir() / "overlay.json").read_text(encoding="utf-8"))["reference"] == "self"
     win.hide()
+
+
+def test_line_view_and_progress_pages(app):
+    from coach_lmu.ui.main_window import PROGRESS
+    _record(1, 2, laps="3")
+    win = _window()
+    win.show()
+    win.load_latest()
+    assert _wait(app, lambda: not win.busy and win.result is not None)
+    win.go(1)
+    win.analysis.zoom.buttons["line"].click()
+    assert win.analysis.lines.isVisible() and not win.analysis.charts.isVisible()
+    assert "In staccata" in win.analysis.line_note.text()
+    for i in range(win.analysis.cmp_box.count()):                # one lap, the mean, the ideal lap (no line)
+        win.analysis.cmp_box.setCurrentIndex(i)
+        assert not win.analysis.lines.grab().isNull()
+    assert "non ha una sola linea" in win.analysis.line_note.text()
+    # both sessions must be analyzed before they can be compared
+    win.open_session(1)
+    assert _wait(app, lambda: not win.busy)
+    win.go(PROGRESS)
+    assert _wait(app, lambda: not win.busy and win.progress.chart_card.isVisible())
+    assert len(win.progress.chart.points) == 2 and win.progress.table.rowCount() == 6
+    assert "Dalla sessione #1" in win.progress.summary.text()
+    win.hide()

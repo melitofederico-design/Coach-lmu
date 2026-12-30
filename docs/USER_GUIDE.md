@@ -33,6 +33,7 @@ Quando esce una nuova versione, in basso a sinistra compare **«Aggiorna alla �
 Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso vedi se il coach è acceso.
 - **In pista**: il tuo riferimento, il giro ideale, il margine tra i due, le 3 curve su cui lavorare con un esercizio ciascuna e i giri dell'ultima sessione. Da qui si avvia il coach.
 - **Analisi**: dove guadagni e dove perdi, curva per curva (vedi sotto).
+- **Progressi**: come cambiano i tuoi tempi da una sessione all'altra, con la stessa auto, pista, gomme e condizioni.
 - **Sessioni**: tutte le sessioni salvate con i loro giri e settori. Doppio clic per aprire l'analisi.
 - **Impostazioni**: voce, anticipo del beep, elementi dell'HUD, opacità, dimensione, solo audio. Vengono ricordate.
 
@@ -98,6 +99,15 @@ In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»*
 - A destra i **numeri della curva**, il consiglio e l'esercizio. «Rinomina» le dà un nome che vale per tutte le sessioni su quella pista.
 - Sotto, **velocità, gas e freno, sterzo e delta** sovrapposti al riferimento (azzurro). Passa il mouse: il punto si sposta anche sulla mappa. «Tutto il giro» mostra il giro intero.
 - **Confronta con**: un altro tuo giro, la media dei giri validi o il giro ideale (che ha solo velocità e tempo).
+
+### Traiettoria
+Con **«Traiettoria»** vedi la curva dall'alto: la tua linea in arancione, il riferimento in blu. **F** è dove si frena, **A** l'apice (il punto più lento), **G** dove si riapre il gas. Sotto trovi le differenze in metri.
+- Lo scostamento tra le due linee è ingrandito 3 volte, altrimenti non si vedrebbe.
+- La fascia grigia è la pista usata nei tuoi giri, non i bordi veri.
+- Il giro ideale non ha una traiettoria, perché unisce pezzi di giri diversi.
+
+### Il peso della benzina
+Se hai un giro più veloce fatto con oltre il 10% di serbatoio in meno di adesso, l'app non lo usa come riferimento e te lo scrive. I giri registrati prima della 0.6.0 non hanno questo dato e restano validi.
 
 ## Il report HTML
 **«Esporta report»** nella pagina Analisi crea un file unico, apribile anche senza l'app:

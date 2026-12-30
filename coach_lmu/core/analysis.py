@@ -30,7 +30,7 @@ from coach_lmu.core.reference import (
     inside_offset,
     trajectory,
 )
-from coach_lmu.core.rivals import RIVAL_LABEL, choose_rival, fuel_band, step_targets, trace_of
+from coach_lmu.core.rivals import RIVAL_LABEL, choose_rival, fuel_band, is_lighter, step_targets, trace_of
 from coach_lmu.sources.base import Event, RivalLap
 
 
@@ -95,6 +95,7 @@ class KeyAnalysis:
     prior_used: int
     own_best: LapTrace | None = None       # the driver's best valid lap (the reference, unless a rival is followed)
     rival: bool = False                    # the reference is a faster lap of another car of the same model
+    own_lighter: LapTrace | None = None    # the driver's own faster lap, set with clearly less fuel than now
     lighter: LapTrace | None = None        # a faster lap not followed: that car had clearly less fuel
     targets: list[tuple[float | None, float | None]] | None = None   # per corner: braking point and Vmin to aim at
 
@@ -178,6 +179,7 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
         res = LapResult(raw, status, key_of(raw, cfg))
         if raw.closed:
             res.trace = resample(raw, step, cfg["resample"]["edge_fill_m"])
+            res.trace.meta["fuel"] = raw.fuel
         results.append(res)
 
     keys: list[RefKey] = []
@@ -199,12 +201,17 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
                         False, [], None, len(prior))
     if not candidates:
         return empty
-    own_time = min(tr.lap_time for tr in candidates)
     # the fuel of the valid laps; before the first one, of the laps driven so far
     fuels = [r.raw.fuel for r in valid if r.raw.fuel is not None] or [r.raw.fuel for r in laps
                                                                       if r.raw.fuel is not None][-1:]
-    choice = choose_rival(rivals, own_time, float(np.median(fuels)) if fuels else None,
-                          cfg["rivals"]["max_lighter_fuel"])
+    own_fuel, max_lighter = float(np.median(fuels)) if fuels else None, cfg["rivals"]["max_lighter_fuel"]
+    # a lap driven on fumes is not the driver's reference either, when the car is heavier now
+    comparable = [i for i, tr in enumerate(candidates) if not is_lighter(tr, own_fuel, max_lighter)]
+    comparable = comparable or list(range(len(candidates)))
+    fastest = min(range(len(candidates)), key=lambda i: candidates[i].lap_time)
+    best_i = min(comparable, key=lambda i: candidates[i].lap_time)
+    own_lighter = candidates[fastest] if candidates[fastest].lap_time < candidates[best_i].lap_time else None
+    choice = choose_rival(rivals, candidates[best_i].lap_time, own_fuel, max_lighter)
     rival = choice.trace
     candidates = _common(candidates + ([rival] if rival is not None else []))
     if rival is not None:
@@ -212,7 +219,6 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     for lap, tr in zip(valid, candidates):
         lap.trace = tr
     prior = candidates[len(valid):]
-    best_i = int(np.argmin([tr.lap_time for tr in candidates]))
     own_best = ref = candidates[best_i]
     ref_source = "questa sessione" if best_i < len(valid) else ref.label
     if rival is not None:
@@ -241,8 +247,9 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
                    for i, rm in enumerate(ref_metrics)]
 
     bounds = corner_bounds(corners, ref)
-    ideal = ideal_lap(candidates, bounds, cfg["reference"]["ideal_junction_max_dv_kmh"])
-    ideal_labels = [candidates[p.lap].label for p in ideal.pieces] if ideal else []
+    pool = [candidates[i] for i in comparable]
+    ideal = ideal_lap(pool, bounds, cfg["reference"]["ideal_junction_max_dv_kmh"])
+    ideal_labels = [pool[p.lap].label for p in ideal.pieces] if ideal else []
 
     # track width envelope: valid laps only (pit lane and track-limit laps would widen it)
     traj = trajectory(candidates, ref)
@@ -291,7 +298,7 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     comparison = min(compare, key=lambda lap: lap.trace.lap_time) if compare else None
     return KeyAnalysis(key, laps, ref, ref_source, corners, ideal, ideal_labels, summaries, traj,
                        len(valid), n_valid_total, enough, top, comparison, len(prior),
-                       own_best, rival is not None, choice.lighter, targets)
+                       own_best, rival is not None, own_lighter, choice.lighter, targets)
 
 
 def _mean(values: list[float | None]) -> float | None:

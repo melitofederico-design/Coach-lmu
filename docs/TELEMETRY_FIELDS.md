@@ -108,3 +108,6 @@ può non risolvere e serve il nome host locale [T]. Non necessaria per il v1 →
 
 ## Le altre auto (ADR-0013)
 `telemInfo[]` e `vehScoringInfo[]` contengono una riga per ogni auto, abbinate con `mID`. Delle auto con lo stesso `mVehicleModel` del pilota si leggono gli stessi campi usati per la sua. Verificato sui dump di `diagnose` (20 e 29 dicembre 2026): gas, freno, sterzo, marcia, rpm, posizione e mescola sono pubblicati anche per le auto remote (`mControl = 2`). `mDriverName` e Steam ID non vengono letti.
+
+## Stato dell'auto propria (0.6.0)
+Registrato a 10 Hz (`[acquisition] car_state_hz`, record 7 del file `.clmu`), così com'è pubblicato: per ruota temperature (superficie, strato interno, carcassa, `mOptimalTemp`), pressione, usura, freno, altezza, corsa, carico, `mLateralPatchVel`, camber; per l'auto altezze, carico aerodinamico, ripartizione di frenata, carburante, energia virtuale, ABS, TC, barre. Non ancora usato nell'analisi: significato e intervalli vanno verificati su registrazioni reali (Q14).

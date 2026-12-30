@@ -11,6 +11,8 @@ from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from coach_lmu.core.analysis import KeyAnalysis
 from coach_lmu.core.laps import LapTrace
+from coach_lmu.core.lines import line_diffs, normals, offset_of
+from coach_lmu.core.metrics import CornerMetrics
 from coach_lmu.ui.overlay import fit_track
 from coach_lmu.ui.theme import ACCENT, DIM, GAIN, LINE, LOSS, MUTED, PANEL2, REF, SIDE, TEXT
 
@@ -43,12 +45,15 @@ def px_font(size: float, bold: bool = False) -> QFont:
 class Compared:
     """What is laid over the reference: one lap, the mean of the valid laps or the ideal lap."""
 
-    def __init__(self, label: str, channels: dict[str, np.ndarray], t: np.ndarray, time_s: float | None) -> None:
+    def __init__(self, label: str, channels: dict[str, np.ndarray], t: np.ndarray, time_s: float | None,
+                 line: tuple[np.ndarray, np.ndarray] | None = None, metrics: list[CornerMetrics] | None = None) -> None:
         self.label, self.channels, self.t, self.time_s = label, channels, t, time_s
+        self.line, self.metrics = line, metrics          # world x/z; per corner (None for the ideal lap)
 
     @staticmethod
-    def of_lap(trace: LapTrace) -> "Compared":
-        return Compared(trace.label, {c: getattr(trace, c) for c in CHANNELS}, trace.t, trace.lap_time)
+    def of_lap(trace: LapTrace, metrics: list[CornerMetrics] | None = None) -> "Compared":
+        return Compared(trace.label, {c: getattr(trace, c) for c in CHANNELS}, trace.t, trace.lap_time,
+                        (trace.x, trace.z), metrics)
 
     @staticmethod
     def choices(ka: KeyAnalysis) -> list[tuple[str, object]]:
@@ -69,13 +74,25 @@ class Compared:
         if choice == IDEAL:
             return Compared("giro ideale", {"speed": ka.ideal.speed}, ka.ideal.t, ka.ideal.time)
         if choice == MEAN:
-            traces = [lap.trace for lap in ka.valid_laps if not lap.is_reference]
+            laps = [lap for lap in ka.valid_laps if not lap.is_reference]
+            traces = [lap.trace for lap in laps]
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)       # a point no lap covers stays empty
                 ch = {c: np.nanmean([getattr(t, c) for t in traces], axis=0) for c in CHANNELS if c != "gear"}
                 return Compared("media dei giri", ch, np.nanmean([t.t for t in traces], axis=0),
-                                float(np.mean([t.lap_time for t in traces])))
-        return Compared.of_lap(ka.laps[int(choice)].trace)
+                                float(np.mean([t.lap_time for t in traces])),
+                                (np.nanmean([t.x for t in traces], axis=0), np.nanmean([t.z for t in traces], axis=0)),
+                                [_mean_points([lap.metrics[i] for lap in laps if lap.metrics], c.number)
+                                 for i, c in enumerate(ka.corners)])
+        return Compared.of_lap(ka.laps[int(choice)].trace, ka.laps[int(choice)].metrics)
+
+
+def _mean_points(ms: list[CornerMetrics], number: int) -> CornerMetrics:
+    """Mean braking point, apex and throttle point of several laps."""
+    def mean(name: str) -> float | None:
+        vals = [v for m in ms if (v := getattr(m, name)) is not None]
+        return float(np.mean(vals)) if vals else None
+    return CornerMetrics(number, brake_point=mean("brake_point"), apex=mean("apex"), throttle_on=mean("throttle_on"))
 
 
 class TrackMap(QWidget):
@@ -302,6 +319,176 @@ class Charts(QWidget):
         if self.cmp is not None and "speed" in self.cmp.channels:
             text += f" · {self.cmp.label} {np.interp(self.cursor_d, ref.d, self.cmp.channels['speed']) * 3.6:.0f} km/h"
         return text
+
+
+class LineView(QWidget):
+    """One corner from above: the driver's line over the reference, with where each brakes and accelerates.
+
+    The gap between the lines is drawn ``ZOOM`` times larger (and says so): at true scale 1 m is a hair.
+    """
+
+    ZOOM = 3.0
+    WHERE = {"brake": "in staccata", "apex": "all'apice", "exit": "in uscita"}
+    SAME_M = 0.3                    # below this the two lines are "the same"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumHeight(260)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.ka: KeyAnalysis | None = None
+        self.cmp: Compared | None = None
+        self.corner = -1            # index in ka.corners
+
+    def set_data(self, ka: KeyAnalysis, cmp: Compared | None) -> None:
+        self.ka, self.cmp = ka, cmp
+        self.update()
+
+    def set_corner(self, index: int) -> None:
+        self.corner = index
+        self.update()
+
+    def text(self, exit_m: float = 60.0) -> str:
+        """The difference in words, at the braking point, apex and exit."""
+        if self.ka is None or self.corner < 0:
+            return ""
+        if self.cmp is None or self.cmp.line is None:
+            return "Il giro ideale unisce pezzi di giri diversi: non ha una sola linea. Scegli un giro in «Confronta con»."
+        c = self.ka.corners[self.corner]
+        off = offset_of(*self.cmp.line, self.ka.reference)
+        parts = []
+        for x in line_diffs(off, self.ka.reference, c, self.ka.corner_summaries[self.corner].ref, exit_m):
+            if abs(x.inside_m) < self.SAME_M:
+                parts.append(f"{self.WHERE[x.where]} sei sulla stessa linea")
+            else:
+                side = "all'interno" if x.inside_m > 0 else "all'esterno"
+                parts.append(f"{self.WHERE[x.where]} sei {abs(x.inside_m):.1f} m più {side}".replace(".", ","))
+        text = "; ".join(parts)
+        return f"{text[:1].upper()}{text[1:]}." if text else ""
+
+    def _window(self) -> tuple[int, int]:
+        c, ref = self.ka.corners[self.corner], self.ka.reference
+        ms = [self.ka.corner_summaries[self.corner].ref] + ([self.cmp.metrics[self.corner]]
+                                                            if self.cmp and self.cmp.metrics else [])
+        starts = [m.brake_point for m in ms if m.brake_point is not None] or [c.start_d]
+        ends = [m.throttle_on for m in ms if m.throttle_on is not None] + [c.end_d]
+        a, b = max(ref.d[0], min(starts) - 40.0), min(ref.d[-1], max(ends) + 60.0)
+        return int(np.searchsorted(ref.d, a)), max(int(np.searchsorted(ref.d, b)), int(np.searchsorted(ref.d, a)) + 2)
+
+    def paintEvent(self, _e) -> None:
+        if self.ka is None or self.corner < 0:
+            return
+        ref = self.ka.reference
+        i0, i1 = self._window()
+        i1 = min(i1, len(ref.d) - 1)
+        s = slice(i0, i1 + 1)
+        nx, nz = normals(ref)
+
+        def world(off):
+            return np.column_stack([ref.x[s] + nx[s] * off[s] * self.ZOOM, ref.z[s] + nz[s] * off[s] * self.ZOOM])
+
+        zero = np.zeros_like(ref.d)
+        ref_w = world(zero)
+        ok = np.isfinite(ref_w).all(axis=1)
+        if ok.sum() < 3:
+            return
+        lo, hi = world(np.nan_to_num(self.ka.trajectory.width_min)), world(np.nan_to_num(self.ka.trajectory.width_max))
+        mid = ref_w[ok].mean(axis=0)
+        # turn the corner so that it fills the panel, driven from left to right
+        _, _, axes = np.linalg.svd(ref_w[ok] - mid, full_matrices=False)
+        u = axes[0] if (ref_w[ok][-1] - ref_w[ok][0]) @ axes[0] >= 0 else -axes[0]
+        v = np.array([u[1], -u[0]])                               # screen y points down: keeps left on the left
+        pts = lambda w: np.column_stack([(w - mid) @ u, (w - mid) @ v])
+        every = np.vstack([pts(ref_w)[ok], pts(lo)[ok], pts(hi)[ok]])
+        x0, y0, x1, y1 = *every.min(axis=0), *every.max(axis=0)
+        k = min((self.width() - 60) / max(x1 - x0, 1.0), (self.height() - 74) / max(y1 - y0, 1.0))
+        ox, oy = (self.width() - (x1 - x0) * k) / 2 - x0 * k, 26 + (self.height() - 74 - (y1 - y0) * k) / 2 - y0 * k
+        screen = lambda w: pts(w) * k + (ox, oy)
+        poly = lambda a: QPolygonF([QPointF(float(x), float(y)) for x, y in a if np.isfinite(x) and np.isfinite(y)])
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(38, 44, 56))
+        p.drawPolygon(poly(np.vstack([screen(lo), screen(hi)[::-1]])))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        lines = [(screen(ref_w), REF, self.ka.corner_summaries[self.corner].ref)]
+        if self.cmp is not None and self.cmp.line is not None:
+            lines.append((screen(world(offset_of(*self.cmp.line, ref))), ACCENT,
+                          self.cmp.metrics[self.corner] if self.cmp.metrics else None))
+        for a, color, _m in lines:
+            p.setPen(QPen(color, 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline(poly(a))
+        p.setFont(px_font(11, True))
+        for a, color, m in lines:
+            if m is None:
+                continue
+            for d, sign in ((m.brake_point, "F"), (m.apex, "A"), (m.throttle_on, "G")):
+                if d is None or not ref.d[i0] <= d <= ref.d[i1]:
+                    continue
+                q = QPointF(*(float(np.interp(d, ref.d[s], a[:, j])) for j in (0, 1)))
+                if np.isfinite(q.x()) and np.isfinite(q.y()):
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(color)
+                    p.drawEllipse(q, 9, 9)
+                    p.setPen(QColor(11, 13, 17))
+                    p.drawText(QRectF(q.x() - 9, q.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, sign)
+        p.setPen(MUTED)
+        p.setFont(px_font(11))
+        p.drawText(QRectF(8, 4, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
+                   f"Marcia da sinistra a destra · scostamento ingrandito {self.ZOOM:.0f} volte")
+        p.drawText(QRectF(8, self.height() - 20, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
+                   "F frena · A apice · G gas · in grigio la pista usata nei tuoi giri")
+        p.end()
+
+
+class TrendChart(QWidget):
+    """Best and typical lap of every session, oldest on the left; lower on screen = slower."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumHeight(250)
+        self.points: list = []
+
+    def set_points(self, points: list) -> None:
+        self.points = points
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        if not self.points:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        vals = [v for x in self.points for v in (x.best, x.typical)]
+        lo, hi = min(vals), max(vals)
+        pad = max(0.15 * (hi - lo), 0.15)
+        lo, hi = lo - pad, hi + pad
+        left, right, top, bottom = 66.0, self.width() - 24.0, 26.0, self.height() - 26.0
+        n = len(self.points)
+        xs = [left + (right - left) * ((i + 0.5) / n) for i in range(n)]
+        y = lambda t: top + (t - lo) / (hi - lo) * (bottom - top)
+        p.setFont(px_font(10))
+        for i in range(4):
+            t = lo + (hi - lo) * i / 3
+            p.setPen(QPen(LINE, 1))
+            p.drawLine(QPointF(left, y(t)), QPointF(right, y(t)))
+            p.setPen(DIM)
+            p.drawText(QRectF(0, y(t) - 7, left - 8, 14), Qt.AlignmentFlag.AlignRight, fmt_lap(t))
+        for name, color, width in (("typical", MUTED, 1.8), ("best", ACCENT, 2.6)):
+            pts = [QPointF(x, y(getattr(pt, name))) for x, pt in zip(xs, self.points)]
+            p.setPen(QPen(color, width))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolyline(QPolygonF(pts))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            for q in pts:
+                p.drawEllipse(q, 4, 4)
+        step = max(1, int(np.ceil(n / max(1.0, (right - left) / 74))))
+        for i, (x, pt) in enumerate(zip(xs, self.points)):
+            if i % step == 0 or i == n - 1:
+                p.setPen(MUTED)
+                p.setFont(px_font(10))
+                p.drawText(QRectF(x - 40, bottom + 6, 80, 14), Qt.AlignmentFlag.AlignCenter, f"#{pt.session_id}")
+        p.end()
 
 
 class LapBars(QWidget):

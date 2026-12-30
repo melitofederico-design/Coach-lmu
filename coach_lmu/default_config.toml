@@ -3,6 +3,7 @@
 
 [acquisition]
 poll_interval_s = 0.002          # source polling period (500 Hz)
+car_state_hz = 10.0              # tyres, suspension and aids: recorded for the setup advice
 stale_timeout_s = 2.0            # no new sample for this long -> STALE
 reconnect_interval_s = 2.0
 queue_max_events = 20000         # live queues drop (and count) beyond this

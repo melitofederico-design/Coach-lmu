@@ -183,6 +183,12 @@ def fuel_band(fuel: float | None) -> int:
     return -1 if fuel is None else min(int(fuel * 10), 9)
 
 
+def is_lighter(lap: LapTrace, own_fuel: float | None, max_lighter: float) -> bool:
+    """Known to have had clearly less fuel than the driver has."""
+    fuel = lap.meta.get("fuel")
+    return fuel is not None and own_fuel is not None and fuel < own_fuel - max_lighter
+
+
 @dataclass
 class RivalChoice:
     trace: LapTrace | None = None
@@ -202,7 +208,7 @@ def choose_rival(rivals: list[LapTrace], own_time: float, own_fuel: float | None
         fuel = r.meta.get("fuel")
         if fuel is None or own_fuel is None:
             unknown = unknown or r
-        elif fuel < own_fuel - max_lighter:
+        elif is_lighter(r, own_fuel, max_lighter):
             out.lighter = out.lighter or r
         elif out.trace is None:
             out.trace, out.note = r, f"carburante {fuel:.0%}, tu {own_fuel:.0%}"

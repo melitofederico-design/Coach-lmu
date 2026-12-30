@@ -137,6 +137,24 @@ class FuelSample:
     fuel: float
 
 
+# Per wheel (front left, front right, rear left, rear right), as the game publishes them. Temperatures in kelvin,
+# pressure in kPa, lengths in metres, load in newtons.
+WHEEL_FIELDS = ("surface_left", "surface_center", "surface_right", "inner_left", "inner_center", "inner_right",
+                "carcass", "optimal", "pressure", "wear", "brake_temp", "ride_height", "deflection", "load",
+                "lateral_slip", "camber")
+CAR_FIELDS = ("front_ride_height", "rear_ride_height", "front_downforce", "rear_downforce", "rear_brake_bias",
+              "fuel", "virtual_energy", "abs_active", "tc_active", "abs", "tc", "front_antisway", "rear_antisway")
+
+
+@dataclass(slots=True)
+class CarState:
+    """Tyres, suspension and aids of the player's car, a few times per second. Recorded for the setup advice."""
+
+    elapsed_time: float
+    car: tuple[float, ...]        # CAR_FIELDS
+    wheels: tuple[float, ...]     # 4 x WHEEL_FIELDS
+
+
 @dataclass(slots=True, eq=False)
 class RivalLap:
     """A complete, checked lap of another car, on the 1 m grid. Recorded."""
@@ -153,7 +171,7 @@ class RivalLap:
     fuel: float | None = None    # share of the tank at the start of the lap; None: not published
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample]
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, CarState]
 
 
 def as_dict(event: Event) -> dict:

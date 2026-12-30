@@ -27,7 +27,7 @@ from typing import Callable
 from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
 from coach_lmu.core.rivals import RivalLaps
-from coach_lmu.sources.base import (Event, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
+from coach_lmu.sources.base import (CarState, Event, RivalFrame, RivalLap, ScoringSample, SessionInfo, SourceState, SourceStatus,
                                     TelemetrySample, TelemetrySource)
 
 _TERMINAL = (SourceState.ENDED, SourceState.ERROR)
@@ -207,6 +207,8 @@ class LiveWorker(threading.Thread):
                 ref_text = self._swap_reference()
                 if isinstance(ev, TelemetrySample):
                     self._sample(ev, ref_text)
+                    continue
+                if isinstance(ev, CarState):              # only for the recording
                     continue
                 self.history.append(ev)
                 if isinstance(ev, SessionInfo):

@@ -21,16 +21,17 @@ from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
 from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.overlay import Overlay, OverlaySettings
-from coach_lmu.ui.pages import AnalysisPage, HomePage, SessionsPage, SettingsPage, scrolled
+from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPage, SettingsPage, scrolled
 from coach_lmu.ui.theme import draw_icon
 from coach_lmu.ui.widgets import label
 
 SourceFactory = Callable[[], TelemetrySource | None]
-HOME, ANALYSIS, SESSIONS, SETTINGS = range(4)
+HOME, ANALYSIS, PROGRESS, SESSIONS, SETTINGS = range(5)
 
 
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
+    progress_ready = Signal(object, object)         # keys | None, Progress | None
     report_ready = Signal(object)                   # Path | None
     update_checked = Signal(object, bool)           # Update | None | str error, asked by the user
     update_progress = Signal(int)
@@ -59,6 +60,7 @@ class MainWindow(QMainWindow):
         queued = Qt.ConnectionType.QueuedConnection
         self.analysis_ready.connect(self._on_analysis, queued)
         self.report_ready.connect(self._on_report, queued)
+        self.progress_ready.connect(self._on_progress, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
         self.update_checked.connect(self._on_update_checked, queued)
         self.update_progress.connect(self._on_update_progress, queued)
@@ -74,9 +76,10 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.home = HomePage(settings)
         self.analysis = AnalysisPage()
+        self.progress = ProgressPage()
         self.sessions = SessionsPage()
         self.setup = SettingsPage(settings)
-        for page in (scrolled(self.home), scrolled(self.analysis), self.sessions, scrolled(self.setup)):
+        for page in (scrolled(self.home), scrolled(self.analysis), scrolled(self.progress), self.sessions, scrolled(self.setup)):
             self.pages.addWidget(page)
         col = QVBoxLayout()
         col.setSpacing(0)
@@ -95,6 +98,7 @@ class MainWindow(QMainWindow):
         self.home.live.settings_changed.connect(self._settings_changed)
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
+        self.progress.key_requested.connect(self.load_progress)
         self.sessions.open_requested.connect(self.open_session)
         self.sessions.selection_changed.connect(self._buttons)
         self.setup.changed.connect(self._settings_changed)
@@ -129,7 +133,7 @@ class MainWindow(QMainWindow):
         lay.addSpacing(16)
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        for i, text in enumerate(("In pista", "Analisi", "Sessioni", "Impostazioni")):
+        for i, text in enumerate(("In pista", "Analisi", "Progressi", "Sessioni", "Impostazioni")):
             b = QPushButton(text)
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -153,6 +157,8 @@ class MainWindow(QMainWindow):
     def go(self, page: int) -> None:
         self.nav.button(page).setChecked(True)
         self.pages.setCurrentIndex(page)
+        if page == PROGRESS:
+            self.load_progress()
 
     # -- state -----------------------------------------------------------------
     @property
@@ -450,6 +456,35 @@ class MainWindow(QMainWindow):
         self._updating = False
         self.status.setText(f"Aggiornamento non riuscito: {res}. La versione che hai continua a funzionare.")
         self._buttons()
+
+    # -- progress ----------------------------------------------------------------
+    def load_progress(self, key_id: str | None = None) -> None:
+        """Compute the trend of ``key_id``; without it, reload the list and show the key driven last."""
+        def work():
+            from coach_lmu.core.progress import progress
+            from coach_lmu.core.reference import RefKey
+            from coach_lmu.core.analysis import track_id
+            from coach_lmu.storage.db import Database
+            db = Database(paths.database_path())
+            try:
+                keys = db.progress_keys() if key_id is None else None
+                wanted = key_id if key_id is not None else keys[0] if keys else None
+                if not wanted:
+                    return keys, None
+                return keys, progress(db.traces_by_session(wanted), db.corner_map(track_id(RefKey.from_id(wanted))),
+                                      self.load_config())
+            finally:
+                db.close()
+
+        self._job(work, lambda res: self.progress_ready.emit(*(res or (None, None))), "Calcolo i progressi…", "progress")
+
+    def _on_progress(self, keys, pr) -> None:
+        self._job_done()
+        if keys is not None:
+            self.progress.set_keys(keys)
+        if pr is not None:
+            self.progress.show_progress(pr)
+        self.status.setText("Pronto.")
 
     # -- diagnosis -------------------------------------------------------------
     def run_diagnose(self) -> None:
