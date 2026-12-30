@@ -53,6 +53,7 @@ class RawLap:
     fuel: float | None = None            # share of the tank at the start of the lap
     track: TrackState | None = None      # at the start of the lap (recorded since 0.12.0)
     distance: np.ndarray | None = None   # rebuilt lap distance per sample
+    counted: bool = True                 # False: the game gave it no time (track limits, lap out of the pits)
 
     @property
     def n(self) -> int:
@@ -187,6 +188,7 @@ class LapSplitter:
         self._session = 0
         self._cur: _LapAccumulator | None = None
         self._last_total: int | None = None
+        self._flag = 2                       # mCountLapFlag of the latest scoring row
         self._pending: ScoringSample | None = None
         self._fuel: float | None = None
         self._track: TrackState | None = None
@@ -223,11 +225,15 @@ class LapSplitter:
             if self._last_total is not None and ev.total_laps > self._last_total:
                 # the lap that just ended is the last closed one
                 target = next((lap for lap in reversed(self.laps) if lap.game_session == self._session), None)
+                # the flag goes to 1 while the game judges an off, and stays there if the lap is cancelled:
+                # only its last value before the line counts
+                if target is not None and ev.last_lap_time <= 0 and self._flag != 2:
+                    target.counted = False
                 if target is not None and target.lap_time <= 0 and ev.last_lap_time > 0:
                     target.lap_time = ev.last_lap_time
                     target.sector1 = ev.last_sector1
                     target.sector2 = ev.last_sector2
-            self._last_total = ev.total_laps
+            self._last_total, self._flag = ev.total_laps, ev.count_lap_flag
             if cur is not None:
                 _add_anchor(cur, ev)
             else:

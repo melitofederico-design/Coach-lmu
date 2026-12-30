@@ -75,7 +75,7 @@ def with_rate(st: LapStatus, samples: int, seconds: float, cfg: dict, rate_hz: f
 def examine(lap: RawLap, cfg: dict) -> LapStatus:
     """The rules that look at this lap only."""
     st = LapStatus()
-    if lap.invalidated:
+    if lap.invalidated or not (lap.counted or lap.in_pit.any()):      # no time after the pits is normal
         st.reasons.append(INVALID)
     if lap.in_pit.any():
         pit_idx = np.flatnonzero(lap.in_pit)
