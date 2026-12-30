@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.11.0
+- «Assetto» conserva l'assetto con cui hai fatto il tuo giro migliore, per ogni auto, pista, condizioni e gomme. Resta salvato anche se poi modifichi o cancelli il file.
+- Lo confronta con quello dell'ultima sessione: regolazioni cambiate, giro tipico e sottosterzo.
+- Per i giri migliori registrati senza assetto puoi indicare tu il file.
+
 ## 0.10.0
 - «Assetto» ora parte dai tuoi giri: misura dove l'auto sottosterza o ti scappa, in quali curve e in quale fase.
 - Se il problema c'è in quasi tutte le curve ti propone una modifica. Se c'è solo in una, ti dice di non toccare l'assetto e di guardare la guida.

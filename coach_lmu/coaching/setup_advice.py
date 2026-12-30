@@ -184,6 +184,30 @@ def changes_text(diffs: list[Difference]) -> str:
     return "\n".join(d.as_text() for d in diffs)
 
 
+def best_text(b) -> str:
+    """The latest session against the setup of the best lap (a ``BestLap``)."""
+    if b.setup is None:
+        return "Quella sessione è stata registrata senza l'assetto. Se ricordi quale file usavi, sceglilo qui sotto."
+    if b.is_last:
+        return "L'hai fatto nell'ultima sessione: questi valori sono il tuo punto di partenza."
+    if b.since is None:
+        return "Non so quale assetto hai usato nell'ultima sessione: sceglilo qui sopra e te lo confronto."
+    if not b.since.changes:
+        return "Nell'ultima sessione hai usato lo stesso assetto."
+    v, n = b.since.verdict, len(b.since.changes)
+    s = lambda x: f"{abs(x):.2f} s".replace(".", ",")
+    out = f"Da allora {'è cambiata una regolazione' if n == 1 else f'sono cambiate {n} regolazioni'}. "
+    if v.kind in ("no_base", "waiting"):
+        return out + "Per dire quale assetto è meglio servono almeno 3 giri validi con entrambi."
+    if v.kind == "fuel":
+        return out + "La benzina era troppo diversa per dire quale è meglio."
+    if v.kind == "unclear":
+        return out + "Sul giro tipico non c'è una differenza chiara."
+    if v.kind == "better":
+        return out + f"Sul giro tipico adesso sei {s(v.change_s)} più veloce: il record era un giro isolato, tieni l'assetto di adesso."
+    return out + f"Sul giro tipico adesso sei {s(v.change_s)} più lento: ti conviene ripartire dall'assetto del giro migliore."
+
+
 def verdict_text(v) -> str:
     s = lambda x: f"{abs(x):.2f} s".replace(".", ",")
     if v.kind == "waiting":

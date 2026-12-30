@@ -114,6 +114,11 @@ L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modi
 4. Fai la modifica nel gioco e **salva l'assetto**: se non lo salvi, l'app non la vede.
 5. Ferma e riavvia il coach, poi guida almeno 3 giri validi con benzina simile a prima. In **Ha funzionato?** trovi il tempo e se il problema è diminuito.
 
+**Assetto del tuo giro migliore.** A fine sessione l'app copia i valori del tuo assetto e li tiene anche se poi modifichi o cancelli il file. Per ogni auto, pista, condizioni e gomme mostra quelli del giro migliore e cosa è cambiato da allora. Il confronto usa il giro tipico delle due sessioni, non solo il record: un giro isolato può venire da scia o poca benzina.
+- Una sessione vale per un solo assetto, quello salvato alla fine: se lo cambi, ferma e riavvia il coach.
+- Se quella sessione è stata registrata senza assetto, scegli tu il file. «Salvato dopo quel giro» avvisa che i valori possono essere diversi da quelli di allora.
+- L'app non scrive nel gioco: per tornare a quell'assetto riporta i valori a mano.
+
 Come misura: confronta quanto giri lo sterzo con quanto servirebbe all'auto per fare quella curva. Al limite ogni auto chiede un po' di sterzo in più, quindi il numero serve a confrontare curve e assetti, non a dire se l'auto è fatta male.
 
 La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.

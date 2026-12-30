@@ -16,3 +16,6 @@ I consigli della 0.8.0 non conoscevano l'auto: potevano proporre regolazioni ass
 
 ## Limiti
 Le modifiche non salvate nel gioco non si vedono. Gli assetti di terzi restano sul PC: nel repository non c'è nessun file reale.
+
+## Aggiunta (0.11.0): assetto del giro migliore
+Per ogni chiave si mostra l'assetto copiato nella sessione del giro valido più veloce, confrontato con l'ultima sessione sul giro tipico e sullo sterzo in più. Non si deduce l'assetto delle sessioni registrate senza: lo indica il pilota, avvisato se il file è stato salvato dopo.

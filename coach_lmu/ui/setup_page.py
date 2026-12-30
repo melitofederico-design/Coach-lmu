@@ -9,10 +9,10 @@ from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QPushBu
 
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.core import balance as B
-from coach_lmu.core.carsetup import CarSetup, uneven
+from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Tyre, tyres
-from coach_lmu.setup_history import Trial, for_car, trials
+from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.widgets import ChipChoice, card, clear, label
 
@@ -31,6 +31,7 @@ class SetupView:
     measured: bool = False                                       # the laps of that session follow the formula
     seen: list[B.Finding] = field(default_factory=list)          # the problems in them, the car's own first
     small_effect: float = 0.0
+    best: BestLap | None = None
 
 
 def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
@@ -51,6 +52,7 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
     v = SetupView(keys, key_id, setups_dir() is not None, for_car(RefKey.from_id(key_id), saved_setups()), last,
                   rows[last]["ref"] if last in rows else "", setups.get(last), trials(sessions, setups, cfg["setup"], corners, bal))
     v.small_effect = bal["small_effect"]
+    v.best = best_lap(sessions, setups, {sid: r["ref"] for sid, r in rows.items()}, cfg["setup"], corners, bal)
     model = B.fit(sessions[-1][2], bal)
     if model is not None and corners and len(sessions[-1][2]) >= bal["min_laps"]:
         v.measured = True
@@ -93,6 +95,28 @@ class SetupPage(QWidget):
         self.uneven = label("", wrap=True)
         fl.addWidget(self.uneven)
         lay.addWidget(self.file_card)
+
+        self.best_card, bl = card()
+        bl.addWidget(label("ASSETTO DEL TUO GIRO MIGLIORE", "kicker"))
+        self.best_title = label("", "h2", wrap=True)
+        self.best_text = label("", wrap=True)
+        self.best_effect = label("", "muted", wrap=True)
+        self.best_box = QComboBox()
+        self.best_box.activated.connect(self._best_chosen)
+        self.best_table = table(["Regolazione", "Giro migliore", "Ultima sessione"], (0,))
+        self.best_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        for w in (self.best_title, self.best_text, self.best_effect, self.best_box, self.best_table):
+            bl.addWidget(w)
+        row = QHBoxLayout()
+        self.all_btn = QPushButton()
+        self.all_btn.clicked.connect(self._toggle_all)
+        row.addWidget(self.all_btn)
+        row.addStretch(1)
+        bl.addLayout(row)
+        bl.addWidget(label("I valori restano salvati qui anche se poi modifichi o cancelli il file. L'app non scrive nel gioco: "
+                           "per tornare a quell'assetto riporta i valori a mano.", "muted", wrap=True))
+        self.show_all = False
+        lay.addWidget(self.best_card)
 
         self.seen_card, sl = card()
         sl.addWidget(label("COSA VEDO NEI TUOI GIRI · ULTIMA SESSIONE", "kicker"))
@@ -153,6 +177,7 @@ class SetupPage(QWidget):
     def show_view(self, v: SetupView) -> None:
         if v.key_id != self.view.key_id:
             self.skipped.clear()
+            self.show_all = False
         self.view = v
         self.key_box.blockSignals(True)
         self.key_box.clear()
@@ -168,9 +193,10 @@ class SetupPage(QWidget):
             self.empty.setText("Non trovo assetti salvati per quest'auto: salvane uno nel gioco e riapri questa pagina.")
         for w, on in ((self.key_box, v.keys), (self.empty, not v.files), (self.file_card, v.files),
                       (self.ask_card, v.used), (self.trial_card, v.trials), (self.tyre_card, v.tyres),
-                      (self.seen_card, v.measured)):
+                      (self.seen_card, v.measured), (self.best_card, v.best and (v.best.setup or v.files))):
             w.setVisible(bool(on))
         self._files()
+        self._best()
         self._trials()
         self._tyres()
         self._seen()
@@ -191,6 +217,47 @@ class SetupPage(QWidget):
     def _chosen(self, i: int) -> None:
         if 0 <= i < len(self.view.files):
             self.setup_chosen.emit(self.view.key_id, self.view.session_id, self.view.files[i])
+
+    def _best(self) -> None:
+        from coach_lmu.ui.charts import fmt_lap
+        from coach_lmu.ui.pages import item, local_time
+        v, b = self.view, self.view.best
+        if b is None:
+            return
+        fuel = "" if b.fuel is None else f" · benzina {100 * b.fuel:.0f}%"
+        self.best_title.setText(f"{fmt_lap(b.lap_time)} · {local_time(b.when)}{fuel}" + (f" · {b.ref.split('/')[-1]}" if b.ref else ""))
+        self.best_text.setText(A.best_text(b))
+        self.best_effect.setText(A.effect_text(b.since.effect, v.small_effect) if b.since and b.since.changes else "")
+        self.best_effect.setVisible(bool(self.best_effect.text()))
+        # the card above already corrects the latest session
+        self.best_box.setVisible(not b.is_last and bool(v.files))
+        self.best_box.clear()
+        for f in v.files:
+            self.best_box.addItem(f"{f.name}  ·  {f.folder}" + ("  ·  salvato dopo quel giro" if b.saved_later(f) else ""))
+        self.best_box.setPlaceholderText(b.ref or "Scegli l'assetto di quel giro")
+        self.best_box.setCurrentIndex(next((i for i, f in enumerate(v.files) if f.ref == b.ref), -1))
+
+        now = None if b.is_last else v.used
+        changed = {d.field for d in b.since.changes} if b.since else set()
+        fields = [f for f in NAMES if b.setup and f in b.setup.values and (self.show_all or f in changed)]
+        self.best_table.setVisible(bool(fields))
+        self.best_table.setColumnHidden(2, now is None)
+        self.best_table.setRowCount(len(fields))
+        for r, f in enumerate(fields):
+            cells = (NAMES[f], b.setup.values[f].label, now.values[f].label if now and f in now.values else "–")
+            for i, text in enumerate(cells):
+                self.best_table.setItem(r, i, item(text, i > 0))
+        self.best_table.setFixedHeight(min(len(fields), 12) * self.best_table.verticalHeader().defaultSectionSize() + 40)
+        self.all_btn.setVisible(b.setup is not None)
+        self.all_btn.setText(("Mostra solo le differenze" if changed else "Nascondi i valori") if self.show_all else "Mostra tutti i valori")
+
+    def _toggle_all(self) -> None:
+        self.show_all = not self.show_all
+        self._best()
+
+    def _best_chosen(self, i: int) -> None:
+        if self.view.best and 0 <= i < len(self.view.files):
+            self.setup_chosen.emit(self.view.key_id, self.view.best.session_id, self.view.files[i])
 
     def _trials(self) -> None:
         clear(self.trial_rows)

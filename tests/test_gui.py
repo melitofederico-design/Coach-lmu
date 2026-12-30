@@ -416,6 +416,11 @@ def test_setup_page_reads_the_drivers_file(app, tmp_path, monkeypatch):
     assert _wait(app, lambda: not win.busy and len(page.view.trials) == 1)
     assert [d.as_text() for d in page.view.trials[0].changes] == ["Ripartizione di frenata: b22 → b23"]
     assert page.view.trials[0].verdict.laps == 4
+    best = page.view.best                                        # kept from its session, whatever the file says now
+    assert best.setup.values["CONTROLS.RearBrake"].label == ("b23" if best.is_last else "b22")
+    assert page.best_table.rowCount() == (0 if best.is_last else 1)
+    page.all_btn.click()
+    assert page.best_table.rowCount() == len(best.setup.values)
     page._chosen(next(i for i, f in enumerate(page.view.files) if f.name == "zz"))
     assert _wait(app, lambda: not win.busy and page.view.used_ref == "Synthetic Ring/zz")
     assert mine.read_bytes() == before and len(list(folder.iterdir())) == 2              # the game folder is untouched

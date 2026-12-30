@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 from coach_lmu.core import balance as B
@@ -66,6 +67,45 @@ def effect(before: list, after: list, corners: list, cfg: dict) -> list[tuple[st
     return out
 
 
+def _compare(a: CarSetup, b: CarSetup, before: list, after: list, cfg: dict, corners: list, balance_cfg: dict | None) -> Trial:
+    changes = differences(a, b)
+    # with another steering lock the same steering means another angle
+    same_lock = all(d.field != "CONTROLS.SteerLock" for d in changes)
+    return Trial(changes, verdict(before, after, cfg),
+                 effect(before, after, corners, balance_cfg) if balance_cfg and same_lock else [])
+
+
+@dataclass
+class BestLap:
+    """The driver's fastest valid lap for a key, and the setup kept from its session."""
+
+    session_id: int
+    when: str                                            # UTC, as stored
+    lap_time: float
+    fuel: float | None
+    is_last: bool                                        # driven in the latest session
+    ref: str = ""
+    setup: CarSetup | None = None                        # None: that session was recorded without it
+    since: Trial | None = None                           # from that setup to the latest one, when both are known
+
+    def saved_later(self, s: SavedSetup) -> bool:
+        """The file was saved after that session, so its values may not be the ones of that lap."""
+        return s.modified > datetime.fromisoformat(self.when).replace(tzinfo=timezone.utc).timestamp()
+
+
+def best_lap(sessions: list[tuple], setups: dict[int, CarSetup], refs: dict[int, str], cfg: dict, corners: list = (),
+             balance_cfg: dict | None = None) -> BestLap | None:
+    laps_of = [(t.lap_time, sid, when, t, laps) for sid, when, laps in sessions for t in laps]
+    if not laps_of:
+        return None
+    lap_time, sid, when, lap, laps = min(laps_of, key=lambda x: x[:2])
+    last, _, now = sessions[-1]
+    out = BestLap(sid, when, lap_time, lap.meta.get("fuel"), sid == last, refs.get(sid, ""), setups.get(sid))
+    if out.setup is not None and not out.is_last and last in setups:
+        out.since = _compare(out.setup, setups[last], laps, now, cfg, corners, balance_cfg)
+    return out
+
+
 def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corners: list = (),
            balance_cfg: dict | None = None) -> list[Trial]:
     """One trial per setup not driven before, against the most similar one driven earlier (the latest, if equal).
@@ -86,9 +126,5 @@ def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corner
         if not earlier or min(earlier)[0] == 0:
             continue
         base = runs[-min(earlier)[1]]
-        changes, after = differences(base.setup, run.setup), [t for x in run.laps for t in x]
-        # with another steering lock the same steering means another angle
-        same_lock = all(d.field != "CONTROLS.SteerLock" for d in changes)
-        out.append(Trial(changes, verdict(base.laps[-1], after, cfg),
-                         effect(base.laps[-1], after, corners, balance_cfg) if balance_cfg and same_lock else []))
+        out.append(_compare(base.setup, run.setup, base.laps[-1], [t for x in run.laps for t in x], cfg, corners, balance_cfg))
     return out

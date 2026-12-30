@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from coach_lmu.coaching import setup_advice as A
@@ -9,7 +11,7 @@ from coach_lmu.config import load_defaults
 from coach_lmu.core.carsetup import NAMES, CarSetup, differences, parse, same_car, same_track, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import tyres, verdict
-from coach_lmu.setup_history import guess, trials
+from coach_lmu.setup_history import best_lap, guess, trials
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState, TelemetrySample
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
@@ -174,3 +176,26 @@ def test_each_setup_against_the_most_similar_one():
     assert two.verdict.change_s == pytest.approx(-1.0) and two.verdict.laps == 6
     assert len(trials(sessions, {1: a, 2: b, 3: a}, CFG)) == 1                          # going back is not a trial
     assert trials(sessions, {}, CFG) == []
+
+
+def test_the_setup_of_the_best_lap():
+    a, b = parse(svm()), parse(svm(bias=23))
+    when = "2026-12-20 20:00:00"
+    fast, slow = (1, when, laps(100.0, 99.0, 100.1)), (2, "2026-12-21 20:00:00", laps(101.0, 101.1, 100.9))
+    best = best_lap([fast, slow], {1: a, 2: b}, {1: "Monza/a", 2: "Monza/b"}, CFG)
+    assert (best.session_id, best.lap_time, best.ref, best.setup, best.is_last) == (1, 99.0, "Monza/a", a, False)
+    assert [d.as_text() for d in best.since.changes] == ["Ripartizione di frenata: b22 → b23"]
+    assert best.since.verdict.kind == "worse" and "ripartire dall'assetto del giro migliore" in A.best_text(best)
+    assert "stesso assetto" in A.best_text(best_lap([fast, slow], {1: a, 2: a}, {}, CFG))
+    assert best_lap([fast], {1: a}, {}, CFG).is_last and best_lap([], {}, {}, CFG) is None
+    unknown = best_lap([fast, slow], {2: b}, {2: "Monza/b"}, CFG)
+    assert unknown.setup is None and unknown.since is None and "senza l'assetto" in A.best_text(unknown)
+    at = datetime(2026, 12, 20, 20, tzinfo=timezone.utc).timestamp()
+    assert unknown.saved_later(SavedSetup("Monza", "a", at + 1, a)) and not unknown.saved_later(SavedSetup("Monza", "a", at - 1, a))
+
+
+def test_a_lucky_lap_does_not_make_a_better_setup():
+    a, b = parse(svm()), parse(svm(bias=23))
+    best = best_lap([(1, "2026-12-20 20:00:00", laps(98.0, 101.0, 101.1, 101.0, 101.1, 101.0, 101.1)),
+                     (2, "2026-12-21 20:00:00", laps(99.0, 99.1, 99.0, 99.1))], {1: a, 2: b}, {}, CFG)
+    assert best.lap_time == 98.0 and best.since.verdict.kind == "better" and "tieni l'assetto di adesso" in A.best_text(best)
