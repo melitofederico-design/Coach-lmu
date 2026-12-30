@@ -81,6 +81,8 @@ def table(columns: list[str], stretch: tuple[int, ...]) -> QTableWidget:
 
 
 class HomePage(QWidget):
+    lost_accepted = Signal()
+    lost_ignored = Signal()
     start_requested = Signal()
     diagnose_requested = Signal()
     corner_opened = Signal(int)
@@ -98,12 +100,27 @@ class HomePage(QWidget):
         self.live.hide()
         lay.addWidget(self.live)
 
+        self.lost_card, bl = card()
+        self.lost_note = label("", wrap=True)
+        bl.addWidget(self.lost_note)
+        br = QHBoxLayout()
+        self.lost_add = QPushButton("Aggiungi alle sessioni")
+        self.lost_add.clicked.connect(self.lost_accepted.emit)
+        self.lost_skip = QPushButton("Non chiedermelo più")
+        self.lost_skip.clicked.connect(self.lost_ignored.emit)
+        for b in (self.lost_add, self.lost_skip):
+            br.addWidget(b)
+        br.addStretch(1)
+        bl.addLayout(br)
+        self.lost_card.hide()
+        lay.addWidget(self.lost_card)
+
         top = QHBoxLayout()
         top.setSpacing(16)
         self.hero, h = card("hero", (24, 20, 24, 22), 6)
         h.addWidget(label("PRONTO A GIRARE", "kicker"))
         self.title = label("Benvenuto", "h1", wrap=True)
-        self.subtitle = label("Entra in pista con LMU e avvia il coach: dopo il riscaldamento (uscita dai box e 4 giri) "
+        self.subtitle = label("Entra in pista con LMU: dopo il riscaldamento (uscita dai box e 4 giri) "
                               "il primo giro valido diventa il tuo riferimento.", "muted", wrap=True)
         h.addWidget(self.title)
         h.addWidget(self.subtitle)
@@ -129,6 +146,13 @@ class HomePage(QWidget):
         row.addWidget(self.mode)
         row.addWidget(self.diag_btn)
         h.addLayout(row)
+        self.auto = chip("Parte e si ferma da solo", settings.auto_start)
+        self.auto.setToolTip("Parte quando esci dai box e si ferma quando torni: Coach LMU deve restare aperto.")
+        self.auto.clicked.connect(self._auto)
+        row2 = QHBoxLayout()
+        row2.addWidget(self.auto)
+        row2.addWidget(label("Lascia aperto Coach LMU, anche ridotto a icona.", "muted", wrap=True), 1)
+        h.addLayout(row2)
         h.addStretch(1)
         top.addWidget(self.hero, 5)
 
@@ -200,6 +224,16 @@ class HomePage(QWidget):
         self.settings_changed.emit()
         self.reference_changed.emit()
 
+    def _auto(self, *_a) -> None:
+        self.settings.auto_start = self.auto.isChecked()
+        self.settings_changed.emit()
+
+    def show_lost(self, lost: list) -> None:
+        rows = [f"{x.when:%d/%m %H:%M} · {x.track} · {x.laps} {'giro' if x.laps == 1 else 'giri'}" for x in lost]
+        self.lost_note.setText("Ho trovato registrazioni con giri che non sono tra le tue sessioni:\n" + "\n".join(rows))
+        self.lost_note.setMinimumHeight(self.lost_note.fontMetrics().lineSpacing() * (len(rows) + 1) + 4)
+        self.lost_card.setVisible(bool(lost))
+
     def _mode(self, key: str) -> None:
         self.settings.audio_only = key == "audio"
         self.settings_changed.emit()
@@ -208,6 +242,7 @@ class HomePage(QWidget):
         self.reference.set_value(self.settings.reference)
         self.focus.set_value(self.settings.focus)
         self.mode.set_value("audio" if self.settings.audio_only else "hud")
+        self.auto.setChecked(self.settings.auto_start)
         self.live.sync()
 
     def set_live(self, on: bool) -> None:

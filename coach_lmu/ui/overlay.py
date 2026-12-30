@@ -46,6 +46,7 @@ class OverlaySettings:
     voice_name: str = ""             # "engine/name"; empty: the most natural Italian voice
     beep_volume: float = 0.8         # 0..1
     voice_volume: float = 1.0        # 0..1
+    auto_start: bool = True          # the coach starts on leaving the pits and stops on coming back
     check_updates: bool = True       # ask GitHub for a new version when the app starts
     reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
     traffic: str = "classes"         # spoken traffic: "off", "classes" (faster ones behind), "all" (+ cars alongside)

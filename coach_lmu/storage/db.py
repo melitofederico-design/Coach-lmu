@@ -217,7 +217,8 @@ class Database:
                 self.conn.executescript(script)
                 self.conn.execute(f"PRAGMA user_version = {i}")
 
-    def add_session(self, recording_path: Path, summary: SessionSummary, truncated: bool = False) -> int:
+    def add_session(self, recording_path: Path, summary: SessionSummary, truncated: bool = False,
+                    recorded_at: str | None = None) -> int:
         if not summary.sessions:
             raise ValueError("recording contains no session info")
         info = summary.sessions[0]
@@ -225,10 +226,10 @@ class Database:
             cur = self.conn.execute(
                 """INSERT INTO sessions (recording_path, source, track_name, track_length,
                    vehicle_name, vehicle_class, session_type, compound, game_version,
-                   telemetry_hz, truncated) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                   telemetry_hz, truncated, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,COALESCE(?, datetime('now')))""",
                 (str(recording_path), info.source, info.track_name, info.track_length,
                  info.vehicle_name, info.vehicle_class, info.session, info.front_compound,
-                 info.game_version, summary.telemetry_hz, int(truncated)),
+                 info.game_version, summary.telemetry_hz, int(truncated), recorded_at),
             )
             session_id = cur.lastrowid
             self.conn.executemany(
@@ -240,7 +241,7 @@ class Database:
         return session_id
 
     def sessions(self) -> list[sqlite3.Row]:
-        return self.conn.execute("SELECT * FROM sessions ORDER BY id").fetchall()
+        return self.conn.execute("SELECT * FROM sessions ORDER BY recorded_at, id").fetchall()
 
     def session(self, session_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -282,14 +283,15 @@ class Database:
     def progress_keys(self) -> list[str]:
         """Keys with saved valid laps, the one driven last first."""
         return [r[0] for r in self.conn.execute(
-            "SELECT key_id, MAX(session_id) AS last FROM lap_traces GROUP BY key_id ORDER BY last DESC, key_id")]
+            """SELECT t.key_id, MAX(s.recorded_at) AS last, MAX(s.id) AS id FROM lap_traces t JOIN sessions s
+               ON s.id = t.session_id GROUP BY t.key_id ORDER BY last DESC, id DESC, t.key_id""")]
 
     def traces_by_session(self, key_id: str, warm: bool = False) -> list[tuple[int, str, list[LapTrace]]]:
         """(session id, UTC date, its valid laps) for this key, oldest first; ``warm``: the warm-up laps too."""
         out: dict[int, tuple[int, str, list[LapTrace]]] = {}
         for r in self.conn.execute(
                 f"""SELECT t.*, s.recorded_at, {_WARM} AS is_warm FROM lap_traces t JOIN sessions s ON s.id = t.session_id
-                   WHERE t.key_id = ? ORDER BY t.session_id, t.game_session, t.lap_number""", (key_id,)):
+                   WHERE t.key_id = ? ORDER BY s.recorded_at, t.session_id, t.game_session, t.lap_number""", (key_id,)):
             if r["is_warm"] and not warm:
                 continue
             out.setdefault(r["session_id"], (r["session_id"], r["recorded_at"], []))[2].append(self._own_trace(r))

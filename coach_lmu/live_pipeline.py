@@ -48,6 +48,7 @@ class LiveUpdate:
     live_ref: LiveReference | None = None   # the new reference itself (HUD map), with ``reference``
     processed_ns: int = 0               # time.perf_counter_ns() when the update was ready
     race: RaceInfo | None = None
+    progress: str | None = None         # what the engineer still needs, when it changes
 
 
 @dataclass
@@ -57,6 +58,7 @@ class ReferenceBundle:
     text: str
     keep: bool = False                  # only a message: the current reference stays
     trial: TrialStatus | None = None    # the engineer's trial under way for this car, track and conditions
+    progress: str = ""                  # "Riscaldamento: giro 2 di 4", "Giri validi: 3 di 5"
 
 
 ANALYSIS_FAILED = ("Analisi del giro non riuscita: il riferimento resta quello di prima "
@@ -181,6 +183,7 @@ class LiveWorker(threading.Thread):
         self._session_t0: float | None = None
         self._first_done = False
         self._new_ref: LiveReference | None = None
+        self._progress: str | None = None
 
     def offer_reference(self, bundle: ReferenceBundle) -> None:
         self._pending_ref.put(bundle)                # swapped by the live thread, between samples
@@ -203,6 +206,7 @@ class LiveWorker(threading.Thread):
                 self.coach.radio.set_status(b.trial, b.ref)
             self.coach.set_reference(b.ref, [] if b.trial is not None else b.advice)
             self._new_ref = b.ref
+            self._progress = b.progress or None
             text = b.text
 
     def run(self) -> None:
@@ -236,7 +240,7 @@ class LiveWorker(threading.Thread):
                         self.analysis.submit(list(self.history))
                 elif isinstance(ev, SourceStatus):
                     self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
-                                              processed_ns=time.perf_counter_ns()))
+                                              processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
                     if ev.state in _TERMINAL:
                         break
         except BaseException as exc:
@@ -245,6 +249,10 @@ class LiveWorker(threading.Thread):
     def _take_ref(self) -> LiveReference | None:
         ref, self._new_ref = self._new_ref, None
         return ref
+
+    def _take_progress(self) -> str | None:
+        text, self._progress = self._progress, None
+        return text
 
     def _race(self, f: RaceFrame, ref_text: str | None) -> None:
         info = self.race.update(f) if self.race is not None else None
@@ -262,7 +270,7 @@ class LiveWorker(threading.Thread):
                 self.coach.busy_until = st.game_t + len(text) / self.coach.hud["voice_chars_per_s"]
                 says.append(Say(text, "traffic", 0))
         self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), race=info,
-                                  processed_ns=time.perf_counter_ns()))
+                                  processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _sample(self, s: TelemetrySample, ref_text: str | None) -> None:
         self.history.append(s)
@@ -275,7 +283,8 @@ class LiveWorker(threading.Thread):
         self.samples += 1
         if s.host_ns:
             self.latencies_ns.append(now - s.host_ns)
-        self.on_update(LiveUpdate(state, beeps, says, results, None, ref_text, self._take_ref(), now))
+        self.on_update(LiveUpdate(state, beeps, says, results, None, ref_text, self._take_ref(), now,
+                                  progress=self._take_progress()))
         if self.analysis is not None:
             if self._session_t0 is None:
                 self._session_t0 = s.elapsed_time
@@ -300,6 +309,7 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze
 
+    earlier: dict[str, list] = {}                      # per key: laps of the recordings just before this one
     before: dict[int, tuple[dict, int]] = {}           # per trial: the track it started from, laps of earlier sessions
 
     def run(events: list[Event]) -> ReferenceBundle | None:
@@ -317,9 +327,11 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
                 return None
             current = max((lap for ka in analysis.keys for lap in ka.laps), key=lambda lap: lap.raw.index)
             ka = next(k for k in analysis.keys if current in k.laps)
+            status = trial_status(db, ka, cfg, before) if db else None
+            progress = lap_progress(db, ka, cfg, status, earlier)
             if ka.reference is None or not ka.corners:
                 return ReferenceBundle(None, [], "Nessun riferimento: arriva con il primo giro valido dopo il riscaldamento "
-                                                 f"(uscita dai box e {cfg['lap_filter']['warmup_laps']} giri).")
+                                                 f"(uscita dai box e {cfg['lap_filter']['warmup_laps']} giri).", progress=progress)
             ref_metrics = [s.ref for s in ka.corner_summaries]
             live_ref = LiveReference.build(ka.key.as_id(), ka.reference, ka.corners, ref_metrics,
                                            cfg["metrics"]["exit_speed_distance_m"], ka.targets)
@@ -333,7 +345,7 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             text = f"Riferimento {int(m)}:{s:06.3f} ({ka.reference_source})"
             if not found:
                 text += " · " + M.FOCUS_EMPTY.format(focus=M.FOCUS_LABELS[focus])
-            return ReferenceBundle(live_ref, advice, text, trial=trial_status(db, ka, cfg, before) if db else None)
+            return ReferenceBundle(live_ref, advice, text, trial=status, progress=progress)
         finally:
             if db is not None:
                 db.close()
@@ -341,13 +353,43 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
     return run
 
 
+def lap_progress(db, ka, cfg: dict, status: TrialStatus | None, earlier: dict[str, list]) -> str:
+    """Where the outing stands for the engineer: warm-up or valid laps, and why the last one did not count."""
+    from coach_lmu.core import lap_filter, track
+    warm, need = cfg["lap_filter"]["warmup_laps"], cfg["engineer"]["min_laps"]
+    closed = [lap for lap in ka.laps if lap.raw.closed]
+    if not closed:
+        out = any(lap_filter.OUT_LAP in lap.status.reasons for lap in ka.laps)
+        return "Uscita dai box: non conta" if out else "Giro già iniziato: non conta"
+    last = max(closed, key=lambda lap: lap.raw.index)
+    left = _warm_left(last, ka.laps, warm)
+    if left > warm:
+        return "Uscita dai box: non conta"
+    if left:
+        return f"Riscaldamento: giro {warm - left + 1} di {warm}"
+    if status is not None:
+        n = status.laps
+    else:
+        key_id = ka.key.as_id()
+        if key_id not in earlier:
+            from coach_lmu.engineer import earlier_today
+            earlier[key_id] = earlier_today(db, key_id, cfg) if db else []
+        laps = earlier[key_id] + [lap.trace for lap in ka.valid_laps]
+        n = len(track.alike(laps, track.typical(laps), cfg["setup"])) if laps else 0
+    text = f"Giri validi: {n} di {need}" if n < need else f"Giri validi: {n}, bastano per l'ingegnere"
+    why = [r for r in last.status.reasons if r != lap_filter.WARM_UP]
+    return text + (f" · ultimo scartato: {why[0]}" if why else "")
+
+
 def _warm_left(last, laps, warm: int) -> int:
     """Laps after ``last`` that will still be warm-up."""
-    from coach_lmu.core.lap_filter import IN_LAP, OUT_LAP, WARM_UP
+    from coach_lmu.core.lap_filter import IN_LAP, INCOMPLETE, OUT_LAP, WARM_UP
     if IN_LAP in last.status.reasons:                      # the next one is a lap out
         return warm + 1 if warm else 0
     if OUT_LAP in last.status.reasons:
         return warm
+    if last.raw.index == 0 and INCOMPLETE in last.status.reasons:
+        return 0 if last.raw.lap_number > warm else warm     # as in lap_filter.mark_warm_up
     if WARM_UP not in last.status.reasons:
         return 0
     done = 0

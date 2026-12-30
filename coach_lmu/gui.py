@@ -60,6 +60,11 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
     win = MainWindow(config_loader, settings, settings_path, source_factory(source, speed, config_loader))
     win.show()
     win.load_latest()
+    if not selftest:
+        win.find_lost()
+        if source == "lmu" and sys.platform == "win32":
+            from coach_lmu.sources.lmu_watch import LmuWatch
+            win.watch(LmuWatch())
     if settings.check_updates and not selftest and sys.platform == "win32" and getattr(sys, "frozen", False):
         win.check_updates()
     if selftest:

@@ -42,9 +42,15 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 ## Una sessione tipica
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
 2. In «In pista» scegli **su cosa lavori oggi**: Automatico, Frenata, Velocità in curva, Uscita e gas, Costanza. La voce darà solo consigli su quel tema; se non ce ne sono, usa quelli automatici e te lo dice.
-3. Premi **«Avvia il coach»** e torna in gioco. L'app resta aperta e mostra connessione e riferimento.
+3. Lascia aperto Coach LMU, anche ridotto a icona, e guida: **il coach parte da solo quando esci dai box**. Se preferisci, premi tu **«Avvia il coach»**.
 4. Guida. L'uscita dai box e i 4 giri dopo sono riscaldamento e non contano: il primo giro valido dopo diventa il riferimento. Se hai già guidato con quella auto su quella pista, delta e beep ci sono da subito.
-5. Premi **«Termina sessione e analizza»**: la sessione viene salvata e si apre l'analisi. Se chiudi la finestra mentre il coach è acceso, la sessione viene salvata lo stesso.
+5. Torna ai box: dopo circa 20 secondi da fermo il coach salva la sessione da solo e apre la pagina **Ingegnere** con il consiglio. Alla prossima uscita riparte. In gara una sosta non lo ferma: si ferma quando lasci la macchina. Puoi sempre chiudere prima con **«Termina sessione e analizza»**, che apre l'analisi. Se chiudi la finestra mentre il coach è acceso, la sessione viene salvata lo stesso.
+
+**A che punto sei.** Nel riquadro del delta e nell'app leggi una riga come «Riscaldamento: giro 2 di 4» o «Giri validi: 3 di 5»: a 5 l'ingegnere ha abbastanza giri. Se l'ultimo giro non conta, la riga dice perché.
+
+**Avvio automatico.** Si spegne in «In pista» con **«Parte e si ferma da solo»**. Se termini tu la sessione mentre sei in pista, il coach non riparte finché non torni ai box.
+
+**Registrazioni non salvate.** Se all'avvio l'app trova una registrazione con giri che non è tra le tue sessioni, ti chiede se aggiungerla. I file non vengono mai cancellati.
 
 ## Chi vuoi seguire
 Nella pagina «In pista»:

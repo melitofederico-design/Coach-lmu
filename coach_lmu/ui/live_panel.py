@@ -27,9 +27,10 @@ class LivePanel(QWidget):
         lay.addWidget(label("COACH IN CORSO", "kicker"))
         self.status = label("In attesa di LMU…", "h1", wrap=True)
         self.reference = label("Riferimento: in attesa", "h2", wrap=True)
+        self.progress = label("", "h2", wrap=True)
         self.voice_label = label("", "muted", wrap=True)
         self.latency = label("", "muted")
-        for w in (self.status, self.reference, self.voice_label, self.latency):
+        for w in (self.status, self.progress, self.reference, self.voice_label, self.latency):
             lay.addWidget(w)
         row = QHBoxLayout()
         stop = QPushButton("■  Termina sessione e analizza")
@@ -53,6 +54,7 @@ class LivePanel(QWidget):
     def begin(self, voice_status: str) -> None:
         self.status.setText("In attesa di LMU…")
         self.reference.setText("Riferimento: in attesa")
+        self.progress.setText("")
         self.voice_label.setText(f"Voce: {voice_status}" if self.settings.voice else "Voce spenta")
         self.latency.setText("")
         self.unlock.setChecked(False)

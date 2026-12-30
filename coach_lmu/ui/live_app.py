@@ -40,6 +40,7 @@ class LiveController(QObject):
         self.beeps = 0
         self.spoken: list[str] = []
         self._ended = False
+        self._ref_text = self._progress = ""
         if panel is not None:
             panel.lock_changed.connect(overlay.set_locked)
             panel.settings_changed.connect(self.on_settings)
@@ -67,7 +68,12 @@ class LiveController(QObject):
                 self.spoken.append(say.text)
         if u.reference and self.panel is not None:
             self.panel.reference.setText(u.reference)
-            self.overlay.set_status(u.reference)
+            self._ref_text = u.reference
+        if u.progress and self.panel is not None:
+            self.panel.progress.setText(u.progress)
+            self._progress = u.progress
+        if (u.reference or u.progress) and self.overlay is not None:
+            self.overlay.set_status(self._where())
         if u.live_ref is not None and self.overlay is not None:
             self.overlay.set_reference(u.live_ref)
         if u.race is not None and self.overlay is not None:
@@ -79,7 +85,8 @@ class LiveController(QObject):
             if self.panel is not None:
                 self.panel.status.setText(text)
             if self.overlay is not None:
-                self.overlay.set_status(text)
+                driving = u.status.state == SourceState.CONNECTED and self._where()
+                self.overlay.set_status(driving or text)
             if u.status.state in (SourceState.ENDED, SourceState.ERROR):
                 self._end()
         if u.state is not None:
@@ -87,6 +94,9 @@ class LiveController(QObject):
                 self.overlay.show_state(u.state)
             if u.state.host_ns:
                 self.hud_latency_ns.append(time.perf_counter_ns() - u.state.host_ns)
+
+    def _where(self) -> str:
+        return " · ".join(t for t in (self._progress, self._ref_text) if t)
 
     def latency_ms(self) -> dict:
         if not self.hud_latency_ns:

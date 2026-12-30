@@ -7,6 +7,7 @@ import json
 import queue
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from coach_lmu import __version__
@@ -225,7 +226,8 @@ def _open_session(db: Database, ref: str) -> tuple[int, Path] | None:
     if not summary.sessions:
         print(f"{path} non contiene una sessione.", file=sys.stderr)
         return None
-    return db.add_session(path, summary, info.truncated), path
+    ended = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    return db.add_session(path, summary, info.truncated, ended), path
 
 
 def follows_fastest() -> bool:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 
 from coach_lmu.coaching import engineer_it as T
 from coach_lmu.coaching import setup_advice as A
@@ -70,13 +70,28 @@ def _outing(sessions, sid: int, setups: dict[int, CarSetup], trials: list[dict],
     return laps
 
 
-def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg, before) -> Outcome:
+def earlier_today(db, key_id: str, cfg) -> list:
+    """The laps the engineer will add to the ones being driven now."""
+    sessions = db.traces_by_session(key_id)
+    if not sessions:
+        return []
+    sid, when, _ = sessions[-1]
+    trials = db.trials(key_id)
+    gap = datetime.now(timezone.utc).replace(tzinfo=None) - datetime.fromisoformat(when)
+    if gap.total_seconds() > cfg["engineer"]["join_hours"] * 3600 or any(r["session_id"] >= sid for r in trials):
+        return []
+    setups = {r["session_id"]: CarSetup.from_json(r["data"]) for r in db.setups_used(key_id)}
+    return _outing(sessions, sid, setups, trials, cfg)
+
+
+def _judge_setup(row: dict, sessions, setups: dict[int, CarSetup], corners, cfg, before, trials=()) -> Outcome:
     """The setup file must show that change, and only that."""
     later = [(sid, ls) for sid, _, ls in sessions if sid > row["session_id"]]
     base = setups.get(row["session_id"])
     if not later:
         return Outcome("waiting")
-    sid, after = later[-1]
+    sid = later[-1][0]
+    after = _outing(sessions, sid, setups, trials, cfg)
     if base is None or sid not in setups:
         return Outcome("no_setup", laps=len(after))
     diffs = differences(base, setups[sid])
@@ -125,7 +140,7 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
         after = [t for s, _, ls in sessions if s > row["session_id"] for t in ls]
         before = _outing(sessions, row["session_id"], setups, db.trials(key_id), cfg)
         if row["kind"] == SETUP:
-            res = _judge_setup(row, sessions, setups, corners, cfg, before)
+            res = _judge_setup(row, sessions, setups, corners, cfg, before, db.trials(key_id))
         else:
             res = judge(row["kind"], row["metric"], row["direction"], row["step"], row["corner"], bool(row["chained"]), before, after, corners, cfg)
         if res.closed:

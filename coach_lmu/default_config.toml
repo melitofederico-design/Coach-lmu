@@ -9,6 +9,12 @@ reconnect_interval_s = 2.0
 queue_max_events = 20000         # live queues drop (and count) beyond this
 read_retries = 5                 # LMU_Data witness re-read attempts
 
+[auto]
+start_speed_ms = 2.0             # the coach starts when the car moves
+parked_s = 20.0                  # stopped in the pits this long: the outing is over (not in a race)
+left_s = 5.0                     # back at the monitor
+frozen_s = 120.0                 # game paused or closed
+
 [recording]
 flush_interval_s = 1.0
 

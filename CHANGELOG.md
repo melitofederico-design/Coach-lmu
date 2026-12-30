@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.18.0
+- Coach automatico: parte quando esci dai box, salva quando torni e ti apre «Ingegnere» con il consiglio. Basta lasciare aperto Coach LMU. Si spegne in «In pista».
+- Nell'HUD e nell'app leggi a che punto sei: «Riscaldamento: giro 2 di 4», «Giri validi: 3 di 5», e perché un giro non conta.
+- Se una registrazione con giri non era stata salvata tra le sessioni, all'avvio l'app ti chiede se aggiungerla.
+
 ## 0.17.1
 - Corretto: se riavviavi la sessione nel gioco con il coach acceso, a fine guida la sessione non veniva salvata.
 - Ingegnere: le registrazioni fatte una dopo l'altra (entro 3 ore, stesso assetto) contano come un'unica uscita, quindi fermare il coach non azzera più i giri.

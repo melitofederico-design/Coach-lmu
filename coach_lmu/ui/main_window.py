@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QFileDialog, QApplication, QButtonGroup, QDialog,
                                QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from coach_lmu import __version__
+from coach_lmu.core.autopilot import START, STOP, AutoRule
 from coach_lmu.sources.base import TelemetrySource
 from coach_lmu.storage import paths
 from coach_lmu.ui.engineer_page import EngineerPage
@@ -38,6 +39,9 @@ class MainWindow(QMainWindow):
     setup_ready = Signal(object)                    # SetupView | None
     engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
+    presence = Signal(object)                       # autopilot.Presence, once a second
+    lost_found = Signal(object)                     # list[recovery.Lost] | None
+    lost_added = Signal(object)                     # how many | None
     report_ready = Signal(object)                   # Path | None
     update_checked = Signal(object, bool)           # Update | None | str error, asked by the user
     update_progress = Signal(int)
@@ -50,6 +54,10 @@ class MainWindow(QMainWindow):
         ensure_gui_gc()
         self.load_config, self.settings, self.settings_path = load_config, settings, settings_path
         self.source_factory = source_factory
+        self.rule = AutoRule(load_config()["auto"])
+        self._watching = False
+        self._stopped_alone = False                 # the last run ended because the driver came back
+        self._lost: list = []
         self.run = None
         self.result = None                          # what the analysis page shows
         self._jobs = 0                              # analyses, exports and diagnosis still running
@@ -71,6 +79,9 @@ class MainWindow(QMainWindow):
         self.engineer_ready.connect(self._on_engineer, queued)
         self.diagnose_done.connect(self._on_diagnose, queued)
         self.update_checked.connect(self._on_update_checked, queued)
+        self.presence.connect(self._on_presence, queued)
+        self.lost_found.connect(self._on_lost, queued)
+        self.lost_added.connect(self._on_lost_added, queued)
         self.update_progress.connect(self._on_update_progress, queued)
         self.update_downloaded.connect(self._on_update_downloaded, queued)
         self.new_version = None                          # the newer version found, if any
@@ -106,6 +117,8 @@ class MainWindow(QMainWindow):
         self.home.corner_opened.connect(self._open_home_corner)
         self.home.settings_changed.connect(self._settings_changed)
         self.home.reference_changed.connect(self._reference_changed)
+        self.home.lost_accepted.connect(self.add_lost)
+        self.home.lost_ignored.connect(self.ignore_lost)
         self.home.live.settings_changed.connect(self._settings_changed)
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
@@ -319,7 +332,7 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Sessione #{sid} analizzata. In «Ingegnere» trovi su cosa lavorare.")
         self._buttons()
         if show and self.run is None:                        # never steal the page from a running coach
-            self.go(ANALYSIS)
+            self.go(ENGINEER if after_live and self._stopped_alone else ANALYSIS)
 
     def _open_home_corner(self, number: int) -> None:
         if self.home_result is None:
@@ -376,11 +389,14 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Coach LMU", "La lettura da LMU funziona solo su Windows.")
             return
         self.setup.arrange.setChecked(False)                 # closes the HUD preview
+        self._stopped_alone = False
         self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path, panel=self.home.live)
         self.run.done.connect(self._live_done, Qt.ConnectionType.QueuedConnection)
         self.home.set_live(True)
         self.live_state.setText("●  Coach in corso")
-        self.status.setText("Torna in LMU e guida. Quando hai finito, premi «Termina sessione e analizza».")
+        self.status.setText("Torna in LMU e guida. " + (
+            "Quando ti fermi ai box salvo tutto da solo." if self._watching and self.settings.auto_start else
+            "Quando hai finito, premi «Termina sessione e analizza».") )
         self.go(HOME)
         self._buttons()
         self.run.start()
@@ -390,7 +406,7 @@ class MainWindow(QMainWindow):
         if run is not None:
             run.release()
         self.home.set_live(False)
-        self.live_state.setText("○  Coach spento")
+        self._idle_text()
         self.setup.sync()
         self.home.sync()
         if run is not None and run.out is not None and run.out.exists():
@@ -400,6 +416,78 @@ class MainWindow(QMainWindow):
             self._buttons()
             if self._quit_when_done:
                 QApplication.instance().quit()
+
+    # -- by itself ---------------------------------------------------------------
+    def watch(self, reader) -> None:
+        """Look at the game once a second (``reader.read()`` -> Presence) and start/stop the coach."""
+        self._watching = True
+        self._idle_text()
+
+        def body() -> None:
+            import time
+            while True:
+                try:
+                    self.presence.emit(reader.read())
+                except RuntimeError:                         # the window is gone
+                    return
+                except Exception:
+                    import traceback
+                    _log_error(traceback.format_exc())       # by hand it still works
+                    return
+                time.sleep(1.0)
+
+        threading.Thread(target=body, name="autopilot", daemon=True).start()
+
+    def _idle_text(self) -> None:
+        auto = self._watching and self.settings.auto_start
+        if self.run is None:
+            self.live_state.setText("○  Coach pronto: parte quando esci dai box" if auto else "○  Coach spento")
+
+    def _on_presence(self, p) -> None:
+        self._idle_text()
+        what = self.rule.update(p, self.run is not None)
+        if not self.settings.auto_start or self._quit_when_done or self._updating:
+            return
+        if what == START and self.run is None:
+            self.start_live()
+        elif what == STOP and self.run is not None:
+            self._stopped_alone = True
+            self.run.stop()
+
+    def find_lost(self) -> None:
+        from coach_lmu import recovery
+        self._job(lambda: recovery.find(self.run.out if self.run is not None else None), self.lost_found.emit,
+                  "Controllo le registrazioni…", "recovery")
+
+    def _on_lost(self, lost) -> None:
+        self._job_done()
+        self._lost = lost or []
+        self.home.show_lost(self._lost)
+        if self.run is None:
+            self.status.setText("Pronto.")
+
+    def ignore_lost(self) -> None:
+        from coach_lmu import recovery
+        recovery.ignore([x.path.name for x in self._lost])
+        self._lost = []
+        self.home.show_lost([])
+
+    def add_lost(self) -> None:
+        lost, self._lost = self._lost, []
+        self.home.show_lost([])
+
+        def work() -> int:
+            from coach_lmu.cli import _analyze_session
+            return sum(_analyze_session(str(x.path)) is not None for x in lost)
+
+        self._job(work, self.lost_added.emit, "Aggiungo le registrazioni…", "recovery")
+
+    def _on_lost_added(self, n) -> None:
+        self._job_done()
+        self.sessions.refresh()
+        self.status.setText("Non sono riuscito ad aggiungerle. I dettagli sono in crash.log." if n is None else
+                            "Aggiunta 1 sessione: la trovi in «Sessioni»." if n == 1
+                            else f"Aggiunte {n} sessioni: le trovi in «Sessioni».")
 
     # -- updates ---------------------------------------------------------------
     def check_updates(self, asked: bool = False) -> None:
