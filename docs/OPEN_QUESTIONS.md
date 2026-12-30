@@ -39,3 +39,6 @@ Quanto dura una sosta in LMU, come cresce il tempo di rifornimento con benzina e
 
 ## Q18 — Mescola dichiarata in ritardo (aperta)
 Il 29 e 30/12/2026 due uscite su asciutto risultano «Wet», ma il 30 usura, temperatura e pressione giro per giro sono uguali a quelle delle Medium. L'app leggeva il nome solo all'inizio della sessione; dalla 0.21.0 lo rilegge a ogni campione. Da verificare in pista: che LMU corregga il nome dopo la partenza. Se non lo fa, serve `mWheels[].mCompoundType`.
+
+## Q19 — Quanto costa stare fermi, oltre al rifornimento (aperta)
+Manca una sosta completa registrata: ingresso dalla pista, rifornimento, ripartenza. Senza, l'app conosce solo il tempo per attraversare la corsia. Da verificare anche se il cambio gomme si somma al rifornimento o avviene insieme. `mPitState` = 4 durante il servizio è osservato, non documentato.
