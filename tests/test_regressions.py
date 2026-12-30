@@ -412,3 +412,13 @@ def test_the_live_worker_keeps_no_old_samples(tmp_path):
         time.sleep(0.05)
     sess.join(10)
     assert len(got) >= 2 and len(sess.worker.history) < 9000         # less than a lap and a half
+
+
+def test_two_recordings_in_the_same_second_have_two_names(monkeypatch):
+    paths.ensure_dirs()
+    monkeypatch.setattr(time, "strftime", lambda *_a: "session-20261230-170510")
+    names = []
+    for _ in range(3):
+        names.append(paths.new_recording())
+        names[-1].write_bytes(b"x")
+    assert [p.stem[-8:] for p in names] == ["0-170510", "170510-2", "170510-3"]

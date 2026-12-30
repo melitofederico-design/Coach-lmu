@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -32,7 +31,7 @@ class LiveRun(QObject):
         hud = config["hud"]
         hud["reaction_time_s"] = settings.reaction_time_s
         self.settings = settings
-        self.out = paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu") if record else None
+        self.out = paths.new_recording() if record else None
         self.audio = QtAudio(hud, paths.data_dir(), voice=settings.voice, voice_name=settings.voice_name,
                              beep_volume=settings.beep_volume, voice_volume=settings.voice_volume)
         self.session = LiveSession(source, config, lambda u: self.controller.post(u), self.out,

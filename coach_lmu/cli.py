@@ -79,7 +79,7 @@ def cmd_record(args) -> int:
     if source is None:
         return NOT_YET
     paths.ensure_dirs()
-    out = Path(args.out) if args.out else paths.recordings_dir() / time.strftime("session-%Y%m%d-%H%M%S.clmu")
+    out = Path(args.out) if args.out else paths.new_recording()
     header = {"app": "coach-lmu", "app_version": __version__, "source": source.name}
     q: queue.Queue = queue.Queue()  # recorder queue is lossless
     writer = RecordingWriter(out, header, config["recording"]["flush_interval_s"])

@@ -41,6 +41,16 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
+def new_recording() -> Path:
+    """A name of its own also for two recordings started in the same second."""
+    import time
+    stamp = time.strftime("session-%Y%m%d-%H%M%S")
+    path, n = recordings_dir() / f"{stamp}.clmu", 2
+    while path.exists():
+        path, n = recordings_dir() / f"{stamp}-{n}.clmu", n + 1
+    return path
+
+
 def append_crash_log(text: str) -> Path | None:
     """Append a traceback to crash.log in the data folder (never raises)."""
     import time
