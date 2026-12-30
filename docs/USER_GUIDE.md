@@ -113,6 +113,9 @@ Dopo ogni sessione apri **Ingegnere**: in cima trovi il giudizio in due frasi, s
 
 Nel **«Diario»** resta ogni prova con previsione, risultato e decisione. «Interrompi la prova» la chiude senza giudizio.
 
+**La radio in pista**
+Mentre c'è una prova aperta, l'ingegnere ti parla in cuffia: «Curva 11, gas un po' prima», «Bene Curva 11. Ancora così», «Tre giri buoni. Ne servono altri due». Parla solo in rettilineo e solo se serve: se tace, va bene così. Il promemoria può arrivare qualche curva prima, se subito prima non c'è un rettilineo abbastanza lungo. Durante la prova gli altri consigli di guida a voce tacciono. Se in Impostazioni la voce è spenta, è spenta anche la radio.
+
 **Quando non ti fa cambiare niente:** meno di 5 giri validi con pista simile, comandi uguali al tuo giro migliore, tempo perso a gas pieno. In questi casi ti dice il motivo.
 
 **Assetto:** l'ingegnere lo tocca solo quando non c'è più nulla da correggere nella guida e l'auto è peggiorata in quasi tutte le curve. Propone solo regolazioni con una fonte che ne conferma l'effetto.

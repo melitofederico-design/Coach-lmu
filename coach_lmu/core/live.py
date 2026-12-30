@@ -108,6 +108,7 @@ class HudState:
     brake: float = 0.0
     ref_throttle: float | None = None   # the reference pedals at this point of the lap
     ref_brake: float | None = None
+    invalid: bool = False                # the game has cancelled this lap
 
 
 @dataclass(frozen=True)
@@ -328,7 +329,8 @@ class LiveTracker:
         self.prev_t = t
         self.prev_brake, self.prev_throttle = s.brake, s.throttle
         state = HudState(s.host_ns, t, self.lap, self.d, v * 3.6, delta, next_name, to_brake, countdown,
-                         vmin_t, gear_t, self.flash, ref is not None, count, s.throttle, s.brake, ref_thr, ref_brk)
+                         vmin_t, gear_t, self.flash, ref is not None, count, s.throttle, s.brake, ref_thr, ref_brk,
+                         s.lap_invalidated)
         return state, events
 
     def _count(self, corner: LiveCorner, dist: float, v: float) -> int | None:

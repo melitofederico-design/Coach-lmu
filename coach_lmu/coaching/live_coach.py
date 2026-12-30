@@ -8,6 +8,7 @@
 - After a corner where you hit the advice target: a short praise.
 - Short cue (two or three words, optional): on the laps when the full advice of a corner
   is not spoken, just before its braking zone and never while cornering or braking.
+- While a trial of the engineer is under way (``radio``) the advice is silent: one thing at a time.
 - Audio-only mode (VR): the post-corner outcome is spoken at the next window.
 """
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 
 from coach_lmu.coaching import messages_it as M
 from coach_lmu.coaching.kinds import FOCUS_AUTO, FOCUS_KINDS, AdviceKind as K
+from coach_lmu.coaching.radio import Radio
 from coach_lmu.coaching.live_rules import can_deliver, message_windows
 from coach_lmu.core.live import CornerResult, HudState, LiveReference
 
@@ -34,7 +36,7 @@ class LiveAdvice:
 @dataclass(frozen=True)
 class Say:
     text: str
-    reason: str          # "advice" | "praise" | "outcome" | "cue"
+    reason: str          # "advice" | "praise" | "outcome" | "cue" | "radio"
     corner: int
 
 
@@ -75,7 +77,8 @@ def target_met(a: LiveAdvice, r: CornerResult) -> bool:
 
 class LiveCoach:
     def __init__(self, coach_cfg: dict, hud_cfg: dict, audio_only: bool = False,
-                 cues: bool = False) -> None:
+                 cues: bool = False, radio: Radio | None = None) -> None:
+        self.radio = radio
         self.ccfg, self.hud = coach_cfg, hud_cfg
         self.cues = cues
         self.cued: tuple[int, int] | None = None          # (lap, corner) of the last cue
@@ -101,11 +104,15 @@ class LiveCoach:
                 else:
                     merged.append([a, b])
             self.windows = message_windows([(a, b) for a, b in merged], ref.length)
+        if self.radio is not None:
+            self.radio.windows = self.windows
 
     def _metres(self, text: str, speed_ms: float) -> float:
         return len(text) / self.hud["voice_chars_per_s"] * max(speed_ms, 1.0)
 
     def update(self, state: HudState, events: list) -> list[Say]:
+        if self.radio is not None:
+            self.radio.on_state(state, [e for e in events if isinstance(e, CornerResult)])
         for e in events:
             if isinstance(e, CornerResult):
                 a = self.advice.get(e.corner)
@@ -120,6 +127,11 @@ class LiveCoach:
             return []
         v = state.speed_kmh / 3.6
         L = self.ref.length
+        for text, kind in self.radio.candidates(state) if self.radio is not None else ():
+            if state.brake <= 0.05 and can_deliver(state.d, self._metres(text, v), self.windows, L):
+                self.radio.said(text, kind, state)
+                self.busy_until = state.game_t + len(text) / self.hud["voice_chars_per_s"]
+                return [Say(text, "radio", 0)]
         candidates = list(self.pending)
         # advice for the next corner, or the one after it when the straight right before
         # that corner is too short for the sentence (the corner is named, so it stays clear)

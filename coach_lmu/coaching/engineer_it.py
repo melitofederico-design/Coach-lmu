@@ -138,7 +138,7 @@ def unclear_text(d: Debrief) -> str:
             "chain": lambda u: f"ci arrivi già più lento da {u.before_name}: correggi quella e migliora anche questa"}
     why = {"straight": "lo perdi a gas pieno: può essere scia o benzina, non la guida",
            "before": "ci arrivi già più lento, ma nella curva prima non vedo un errore: può essere scia o benzina",
-           "unknown": "i dati non spiegano perché: guarda la traiettoria in «Analisi»"}
+           "unknown": "non c'è una causa chiara: guarda la traiettoria in «Analisi»"}
     return "\n".join(f"{u.name}, {sec(u.loss_s)} a giro: "
                      + (link[u.reason](u) if u.reason in link else why[u.reason])
                      + "." for u in d.unclear[:3])
@@ -224,3 +224,43 @@ def plan(d: Debrief, action: str, prediction: str, setup_ref: str, setup_trial: 
             ("Non toccare", "Tutto il resto. Se cambi due cose insieme, non sappiamo quale ha funzionato."),
             ("Fermati se", "Inizia a piovere, o sbagli due giri di fila nel punto della prova."),
             ("Funziona se", prediction or f"Hai almeno {RUN} giri validi con pista simile.")]
+
+
+# --------------------------------------------------------------------------- radio: fewer than 12 words
+
+RADIO_TRACK = "Pista cambiata. Sospendo la prova."
+RADIO_LOST = "Giro da scartare. Respira, si riparte."
+_NUMBERS = ("Zero", "Un", "Due", "Tre", "Quattro", "Cinque", "Sei", "Sette", "Otto", "Nove", "Dieci")
+_RADIO = {"early_brake": "frena un po' più tardi", "early_lift": "alza il piede più tardi", "soft_brake": "frena più forte",
+          "over_slow": "rallenta un po' meno", "too_fast_in": "entra un po' più piano", "late_throttle": "gas un po' prima",
+          "slow_throttle": "gas pieno un po' prima", CONSISTENCY: "frena sul beep", MISTAKES: "frena un po' prima"}
+
+
+def _spoken(n: int) -> str:
+    return _NUMBERS[n] if 0 <= n < len(_NUMBERS) else str(n)
+
+
+def _short(name: str) -> str:
+    """A name chosen by the driver can be long: the radio has twelve words in all."""
+    return " ".join(name.split()[:4])
+
+
+def radio_reminder(trial: dict, name: str) -> str:
+    return f"{_short(name)}, {_RADIO[trial['kind']]}."
+
+
+def radio_good(name: str) -> str:
+    return f"Bene {_short(name)}. Ancora così."
+
+
+def radio_back(trial: dict) -> str:
+    return {"brake_point": "Troppo tardi. Torna alla frenata di prima.", "throttle_on": "Troppo presto. Torna al punto di prima.",
+            }.get(trial["metric"], "È troppo. Torna a come facevi prima.")
+
+
+def radio_progress(done: int, left: int) -> str:
+    return ("Un giro buono. " if done == 1 else f"{_spoken(done)} giri buoni. ") + ("Ne serve un altro." if left == 1 else f"Ne servono altri {_spoken(left).lower()}.")
+
+
+def radio_end(done: int) -> str:
+    return f"{_spoken(done)} giri buoni. Prova finita, puoi rientrare."

@@ -20,12 +20,13 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
 from coach_lmu.coaching.live_coach import LiveAdvice, LiveCoach, Say, focus_history, live_advice
 from coach_lmu.coaching.race_coach import RaceCoach
+from coach_lmu.coaching.radio import Radio, TrialStatus
 from coach_lmu.core.live import Beep, CornerResult, HudState, LapDone, LiveReference, LiveTracker
 from coach_lmu.core.race import RaceInfo, RaceTracker
 from coach_lmu.core.rivals import RivalLaps
@@ -55,6 +56,7 @@ class ReferenceBundle:
     advice: list[LiveAdvice]
     text: str
     keep: bool = False                  # only a message: the current reference stays
+    trial: TrialStatus | None = None    # the engineer's trial under way for this car, track and conditions
 
 
 ANALYSIS_FAILED = ("Analisi del giro non riuscita: il riferimento resta quello di prima "
@@ -197,7 +199,9 @@ class LiveWorker(threading.Thread):
                 text = b.text
                 continue
             self.tracker.set_reference(b.ref)
-            self.coach.set_reference(b.ref, b.advice)
+            if self.coach.radio is not None:
+                self.coach.radio.set_status(b.trial, b.ref)
+            self.coach.set_reference(b.ref, [] if b.trial is not None else b.advice)
             self._new_ref = b.ref
             text = b.text
 
@@ -244,6 +248,8 @@ class LiveWorker(threading.Thread):
 
     def _race(self, f: RaceFrame, ref_text: str | None) -> None:
         info = self.race.update(f) if self.race is not None else None
+        if self.coach.radio is not None:
+            self.coach.radio.on_race(f)
         says = []
         if self.race_coach is not None and self._state is not None:
             st = self._state
@@ -294,6 +300,8 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze
 
+    before: dict[int, tuple[dict, int]] = {}           # per trial: the track it started from, laps of earlier sessions
+
     def run(events: list[Event]) -> ReferenceBundle | None:
         db = None
         if db_path is not None and db_path.exists():
@@ -324,12 +332,36 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             text = f"Riferimento {int(m)}:{s:06.3f} ({ka.reference_source})"
             if not found:
                 text += " · " + M.FOCUS_EMPTY.format(focus=M.FOCUS_LABELS[focus])
-            return ReferenceBundle(live_ref, advice, text)
+            return ReferenceBundle(live_ref, advice, text, trial=trial_status(db, ka, cfg, before) if db else None)
         finally:
             if db is not None:
                 db.close()
 
     return run
+
+
+def trial_status(db, ka, cfg: dict, before: dict) -> TrialStatus | None:
+    """The trial under way for this car, track and conditions, and what the last lap is worth to it."""
+    from coach_lmu.core import lap_filter, track
+    row = db.open_trial(ka.key.as_id())
+    if row is None:
+        return None
+    if row["id"] not in before:                            # the database does not change while driving
+        sessions = db.traces_by_session(row["key_id"])
+        usual = track.typical([t for sid, _, ls in sessions if sid == row["session_id"] for t in ls])
+        later = [t for sid, _, ls in sessions if sid > row["session_id"] for t in ls]
+        before[row["id"]] = usual, len(track.alike(later, usual, cfg["setup"]))
+    usual, laps = before[row["id"]]
+    good = [lap.trace for lap in ka.valid_laps]
+    out = TrialStatus(row, laps + len(track.alike(good, usual, cfg["setup"])))
+    closed = [lap for lap in ka.laps if lap.raw.closed]
+    if not closed:
+        return out
+    last = max(closed, key=lambda lap: lap.raw.index)
+    why = set(last.status.reasons)
+    pits = {lap_filter.OUT_LAP, lap_filter.IN_LAP, lap_filter.PIT}
+    return replace(out, lap=last.raw.lap_number, lost=bool(why & {lap_filter.INVALID, lap_filter.SPIN}) and not why & pits,
+                   track_changed=bool(track.differs(last.raw.track_meta() or {}, usual, cfg["setup"])))
 
 
 # --------------------------------------------------------------------------- session wiring
@@ -363,7 +395,7 @@ class LiveSession:
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],
                                      rival_output=self.rivals.frames, race_output=live_q)
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
-        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues)
+        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues, radio=Radio(cfg))
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"],
                                  race=RaceTracker(cfg["race"]),

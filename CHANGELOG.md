@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.16.0
+- L'ingegnere ti parla in pista. Mentre c'è una prova aperta ti ricorda cosa provare, ti dice quando ci riesci, conta i giri buoni e ti avvisa se un giro è da scartare.
+- Parla solo in rettilineo, con meno di 12 parole, e solo se serve. Sta zitto con un'auto vicina.
+- Se la pista cambia troppo sospende la prova; se sbagli due volte di fila in quel punto ti fa tornare a come facevi prima.
+- Durante una prova gli altri consigli di guida a voce tacciono: una cosa alla volta.
+
 ## 0.15.0
 - Nuova pagina «Ingegnere»: dopo ogni sessione un giudizio in due frasi e al massimo 3 cose su cui lavorare, in ordine di tempo perso. Ognuna dice cosa succede, quanto conta, cosa fare, cosa sentirai e come lo verifichiamo.
 - Una prova alla volta: premi «Provo questa», guidi, e alla sessione dopo l'ingegnere ti dice se aveva ragione. Se si è sbagliato lo ammette e ti fa tornare indietro.

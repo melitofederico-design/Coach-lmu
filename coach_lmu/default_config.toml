@@ -118,6 +118,15 @@ lift_throttle = 0.95
 done_share = 0.5                 # share of the step that counts as "done"
 min_change_s = 0.03              # over one or two corners: less is noise
 
+[radio]
+repeat_laps = 2                  # the reminder comes back this many laps later, only if it was not done
+laps_left_to_say = 2             # good laps still needed when the count is spoken
+mistakes_to_stop = 2             # bad attempts in a row before going back to the old way
+straight_margin_s = 1.0          # spare time on the straight chosen for the reminder
+near_ahead_m = 30.0              # silent with another car this close, lengthwise ...
+near_side_m = 15.0               # ... and sideways
+min_speed_kmh = 60.0
+
 [hud]
 reaction_time_s = 0.2
 flash_duration_s = 1.5
