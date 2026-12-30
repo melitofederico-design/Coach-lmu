@@ -2,6 +2,13 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.21.0
+- Dopo un'uscita di pista beep e delta tornano subito giusti. Prima potevano restare sbagliati di decine di metri fino al traguardo. Mentre sei fuori pista tacciono.
+- I giri che il gioco cancella per track limits non contano più: né per i punti di frenata, né per i consigli.
+- Se il gioco indica in ritardo le gomme montate, o le cambi ai box, l'app se ne accorge. Prima alcuni giri con le Medium finivano tra quelli con le Wet.
+- La radio ora sa quando sei andato largo nella curva che stai provando.
+- I giri già salvati non cambiano. Per ricalcolare un'uscita con le regole nuove aprila da «Sessioni»; le gomme sbagliate del passato restano.
+
 ## 0.20.0
 - Grafica nuova in tutta l'app: ogni pagina mostra prima la cosa più importante. Numeri e consigli sono gli stessi.
 - «In pista»: la mappa occupa la pagina. Più la traccia rossa è larga, più tempo perdi, e le 3 curve peggiori hanno il consiglio accanto.

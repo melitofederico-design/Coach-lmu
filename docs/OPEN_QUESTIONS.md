@@ -11,7 +11,7 @@ Ogni punto è non verificato e **non** verrà usato come fatto finché non lo ch
 | Q5 | Schema reale della REST (`/swagger-schema.json`) e host raggiungibile (`localhost` o nome host). | Solo se vorrai la REST opzionale. | Ti darò un comando che salva lo schema su file. |
 | Q6 | ~~Frequenze effettive di telemetria e scoring~~ **Chiusa**: 100,0 Hz e 5,0 Hz. | — | `diagnose` guidando, 29/12/2026: 1501 campioni in 15 s, nessuna lettura incoerente. |
 | Q7 | ~~Vuoi i consigli vocali?~~ **Chiusa (Fase 5)**: sì. `QtTextToSpeech` di PySide6 con le voci installate in Windows; se manca una voce italiana l'app lo dice e il beep resta. | — | Da verificare sul tuo PC: quale voce italiana trova. |
-| Q8 | `mLapInvalidated` e `mCountLapFlag`: quando passano a invalido (taglio, track limits, ingresso box)? | Esclusione giri. | Un giro volutamente invalidato in registrazione. |
+| Q8 | ~~Quando passano a invalido `mLapInvalidated` e `mCountLapFlag`?~~ **Chiusa (registrazioni del 20-30/12/2026)**: `mLapInvalidated` non è mai vero. A ogni uscita larga `mCountLapFlag` passa da 2 a 1 per 2-4 s; poi torna a 2, oppure resta a 1 e il giro non ha tempo. | Esclusione giri (ADR-0028). | — |
 | Q9 | LMU espone `LMU_Data` anche con *Enable Plugins* disattivato? | Istruzioni di SETUP.md. | L'utente ha *Enable Plugins* sempre attivo: basta così per il v1. La prova OFF richiederebbe di chiudere TinyPedal, che tiene in vita il buffer. |
 | Q10 | ~~Trascrizione propria o vendorizzata?~~ **Chiusa**: trascrizione propria (default, nessuna dipendenza), verificata sugli header ufficiali. | ADR-0002. | — |
 | Q11 | Usare anche il lock ufficiale (opzione B di ADR-0003) o restare in sola lettura pura con eventi di frame + lettura testimone (opzione A, raccomandata)? | Il lock richiede di scrivere in una mappatura condivisa con il gioco. | Tua risposta prima della Fase 2. |
@@ -36,3 +36,6 @@ Per LMU non abbiamo trovato fonti sull'effetto di convergenza posteriore, ammort
 
 ## Q17 — Soste ai box (aperta)
 Quanto dura una sosta in LMU, come cresce il tempo di rifornimento con benzina ed energia, e se il cambio gomme avviene insieme al rifornimento? Fino ad allora la pagina «Strategia» usa valori scritti dall'utente, indicati come esempi. Si chiude con una sosta completa registrata.
+
+## Q18 — Mescola dichiarata in ritardo (aperta)
+Il 29 e 30/12/2026 due uscite su asciutto risultano «Wet», ma il 30 usura, temperatura e pressione giro per giro sono uguali a quelle delle Medium. L'app leggeva il nome solo all'inizio della sessione; dalla 0.21.0 lo rilegge a ogni campione. Da verificare in pista: che LMU corregga il nome dopo la partenza. Se non lo fa, serve `mWheels[].mCompoundType`.

@@ -12,7 +12,7 @@ Tutte le soglie sono in `coach_lmu/default_config.toml` (sezione indicata tra pa
 
 | Motivo | Regola |
 |---|---|
-| non valido (track limits) | `mLapInvalidated` alto almeno una volta nel giro |
+| non valido (track limits) | il gioco non dà un tempo al giro e `mCountLapFlag` non è 2 sulla linea (ADR-0028), oppure `mLapInvalidated` è alto |
 | out lap / in lap | campioni in pit lane nella prima / seconda metà del giro |
 | passaggio ai box | pit lane a metà giro, senza partire né finire ai box |
 | testacoda o incidente | \|imbardata\| > `spin_yaw_rate_rad_s` per almeno `spin_yaw_min_duration_s`, **oppure** calo di velocità > `spin_speed_drop_kmh` in `spin_speed_drop_window_s` con freno sempre sotto `spin_max_brake` (urto, non frenata) |
