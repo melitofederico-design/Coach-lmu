@@ -143,6 +143,8 @@ MIGRATIONS: list[str] = [
     """,
     # v10: grip, temperatures and water of each lap (JSON); NULL for the laps saved before
     "ALTER TABLE lap_traces ADD COLUMN track TEXT;",
+    # v11: the setup file itself, byte for byte; NULL when only its values were kept
+    "ALTER TABLE session_setups ADD COLUMN raw BLOB;",
 ]
 
 
@@ -279,10 +281,16 @@ class Database:
             "SELECT DISTINCT key_id FROM lap_traces WHERE session_id < ? ORDER BY key_id", (before_session_id,))]
 
     # -- setups used --------------------------------------------------------------
-    def save_setup(self, session_id: int, key_id: str, ref: str, data: str, taken_at: float) -> None:
+    def save_setup(self, session_id: int, key_id: str, ref: str, data: str, taken_at: float,
+                   raw: bytes = b"") -> None:
         with self.conn:
-            self.conn.execute("INSERT OR REPLACE INTO session_setups (session_id, key_id, ref, data, taken_at) "
-                              "VALUES (?,?,?,?,?)", (session_id, key_id, ref, data, taken_at))
+            self.conn.execute("INSERT OR REPLACE INTO session_setups (session_id, key_id, ref, data, taken_at, raw) "
+                              "VALUES (?,?,?,?,?,?)", (session_id, key_id, ref, data, taken_at, raw or None))
+
+    def keep_setup_file(self, session_id: int, key_id: str, raw: bytes) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE session_setups SET raw = ? WHERE session_id = ? AND key_id = ? AND raw IS NULL",
+                              (raw, session_id, key_id))
 
     def setups_used(self, key_id: str) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM session_setups WHERE key_id = ? ORDER BY session_id", (key_id,)).fetchall()

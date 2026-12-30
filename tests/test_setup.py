@@ -11,7 +11,7 @@ from coach_lmu.config import load_defaults
 from coach_lmu.core.carsetup import NAMES, CarSetup, differences, parse, same_car, same_track, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import tyres, verdict
-from coach_lmu.setup_history import best_lap, guess, trials
+from coach_lmu.setup_history import best_lap, guess, keep_files, trials
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState, TelemetrySample
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
@@ -240,3 +240,17 @@ def test_the_best_lap_on_another_track_says_so():
     assert "ripartire" not in text
     assert A.track_text(on()) == "grip alto, asfalto 36 °C, aria 20 °C, pista asciutta"
     assert A.track_text({}) == "condizioni non registrate"
+
+
+def test_the_file_is_kept_while_it_still_has_the_same_values(tmp_path):
+    from coach_lmu.storage.db import Database
+    db = Database(tmp_path / "x.db")
+    db.conn.execute("PRAGMA foreign_keys = OFF")
+    a, b = parse(svm()), parse(svm(bias=23))
+    for sid, ref in ((1, "Monza/same"), (2, "Monza/changed"), (3, "Monza/gone")):
+        db.save_setup(sid, "k", ref, a.to_json(), 0.0)
+    keep_files(db, "k", [SavedSetup("Monza", "same", 1, a, b"file"), SavedSetup("Monza", "changed", 1, b, b"other")])
+    assert [r["raw"] for r in db.setups_used("k")] == [b"file", None, None]
+    keep_files(db, "k", [SavedSetup("Monza", "same", 1, a, b"newer")])
+    assert db.setups_used("k")[0]["raw"] == b"file"                    # a kept file is never replaced
+    db.close()

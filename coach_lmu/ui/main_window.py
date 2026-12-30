@@ -11,9 +11,9 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtCore import QStandardPaths, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+from PySide6.QtWidgets import (QFileDialog, QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from coach_lmu import __version__
@@ -105,6 +105,8 @@ class MainWindow(QMainWindow):
         self.progress.key_requested.connect(self.load_progress)
         self.trials.key_requested.connect(self.load_setup)
         self.trials.setup_chosen.connect(self._setup_chosen)
+        self.trials.download_requested.connect(self.download_setup)
+        self.trials.folder_requested.connect(self._open)
         self.sessions.open_requested.connect(self.open_session)
         self.sessions.selection_changed.connect(self._buttons)
         self.setup.changed.connect(self._settings_changed)
@@ -511,7 +513,26 @@ class MainWindow(QMainWindow):
 
     def _setup_chosen(self, key_id: str, session_id: int, f) -> None:
         import time
-        self.load_setup(key_id, lambda db: db.save_setup(session_id, key_id, f.ref, f.setup.to_json(), time.time()))
+        self.load_setup(key_id, lambda db: db.save_setup(session_id, key_id, f.ref, f.setup.to_json(), time.time(), f.raw))
+
+    def download_setup(self, name: str, raw: bytes) -> None:
+        """Save a copy of a setup file where the driver wants, never in the game's folder."""
+        from pathlib import Path
+        from coach_lmu.sources.lmu_setups import in_game_folder
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        chosen, _ = QFileDialog.getSaveFileName(self, "Scarica l'assetto", str(Path(folder) / f"{name}.svm"), "Assetto LMU (*.svm)")
+        if not chosen:
+            return
+        path = Path(chosen)
+        if in_game_folder(path):
+            self.trials.say("Non scrivo nella cartella del gioco: salvalo altrove, poi copialo tu lì.")
+            return
+        try:
+            path.write_bytes(raw)
+        except OSError as exc:
+            self.trials.say(f"Non sono riuscito a salvare il file: {exc.strerror or exc}.")
+            return
+        self.trials.say(f"Salvato in {path}. Per usarlo, copialo nella cartella degli assetti di LMU e caricalo dal garage.")
 
     def _on_setup(self, view) -> None:
         self._job_done()

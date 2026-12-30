@@ -117,7 +117,8 @@ L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modi
 **Assetto del tuo giro migliore.** A fine sessione l'app copia i valori del tuo assetto e li tiene anche se poi modifichi o cancelli il file. Per ogni auto, pista, condizioni e gomme mostra quelli del giro migliore e cosa è cambiato da allora. Il confronto usa il giro tipico delle due sessioni, non solo il record: un giro isolato può venire da scia o poca benzina.
 - Una sessione vale per un solo assetto, quello salvato alla fine: se lo cambi, ferma e riavvia il coach.
 - Se quella sessione è stata registrata senza assetto, scegli tu il file. «Salvato dopo quel giro» avvisa che i valori possono essere diversi da quelli di allora.
-- L'app non scrive nel gioco: per tornare a quell'assetto riporta i valori a mano.
+- **Scarica questo assetto (.svm)** salva una copia identica del file, dove vuoi tu. L'app non scrive nella cartella del gioco: premi «Apri la cartella degli assetti di LMU», copia lì il file e caricalo dal garage.
+- Se il pulsante è spento, l'app ha i valori ma non il file, perché l'hai modificato prima che ne conservasse una copia: riporta i valori a mano.
 
 **Condizioni della pista.** L'app legge da LMU grip, temperatura dell'asfalto, pioggia e acqua in pista, e confronta solo giri con condizioni simili: stesso livello di grip, asfalto entro 5 °C, acqua e pioggia entro 5 punti. Se la pista è cambiata troppo non dà un giudizio: riprova la modifica con condizioni simili. Le sessioni registrate prima della 0.12.0 non hanno il grip: il confronto c'è lo stesso, ma con un avviso.
 

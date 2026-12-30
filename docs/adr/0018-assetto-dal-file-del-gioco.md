@@ -19,3 +19,6 @@ Le modifiche non salvate nel gioco non si vedono. Gli assetti di terzi restano s
 
 ## Aggiunta (0.11.0): assetto del giro migliore
 Per ogni chiave si mostra l'assetto copiato nella sessione del giro valido più veloce, confrontato con l'ultima sessione sul giro tipico e sullo sterzo in più. Non si deduce l'assetto delle sessioni registrate senza: lo indica il pilota, avvisato se il file è stato salvato dopo.
+
+## Aggiunta (0.13.0): il file si può riavere
+Con i valori si conserva il file intero, byte per byte, nel database locale. Il pilota lo scarica dove vuole; l'app rifiuta la cartella degli assetti del gioco, dove non scrive mai. Per le sessioni annotate prima, il file viene preso solo se ha ancora gli stessi valori.

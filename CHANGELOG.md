@@ -2,6 +2,10 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.13.0
+- «Scarica questo assetto (.svm)»: riavere il file dell'assetto del tuo giro migliore, identico a quello usato, anche se poi l'hai modificato o cancellato.
+- A fine sessione l'app conserva una copia completa del file dell'assetto, sul tuo PC.
+
 ## 0.12.0
 - L'app registra a ogni giro le condizioni della pista: grip, temperatura dell'asfalto e dell'aria, pioggia e acqua in pista.
 - «Assetto» confronta solo giri fatti con pista simile. Se la pista è cambiata troppo te lo dice, con i valori, e non giudica l'assetto.

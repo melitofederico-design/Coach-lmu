@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from coach_lmu.core.carsetup import CarSetup, parse
@@ -20,6 +20,7 @@ class SavedSetup:
     name: str
     modified: float               # epoch seconds
     setup: CarSetup
+    raw: bytes = field(default=b"", repr=False)                  # the file as it is, to give it back identical
 
     @property
     def ref(self) -> str:
@@ -47,6 +48,11 @@ def setups_dir() -> Path | None:
     return None
 
 
+def in_game_folder(path: Path) -> bool:
+    root = setups_dir()
+    return root is not None and path.resolve().is_relative_to(root.resolve())
+
+
 def _decode(data: bytes) -> str:
     try:
         return data.decode("utf-8")                      # what the game writes
@@ -69,9 +75,10 @@ def saved_setups() -> list[SavedSetup]:
             st = p.stat()
             if st.st_size > _MAX_BYTES:
                 continue
-            s = parse(_decode(p.read_bytes()))
+            raw = p.read_bytes()
+            s = parse(_decode(raw))
         except OSError:
             continue
         if s is not None:
-            out.append(SavedSetup(p.parent.name, p.stem, st.st_mtime, s))
+            out.append(SavedSetup(p.parent.name, p.stem, st.st_mtime, s, raw))
     return sorted(out, key=lambda x: (-x.modified, x.ref))

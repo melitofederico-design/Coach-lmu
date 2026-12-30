@@ -13,7 +13,7 @@ from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Tyre, tyres
-from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, trials
+from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.widgets import ChipChoice, card, clear, label
 
@@ -49,14 +49,18 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
     key_id = key_id if key_id in keys else keys[0]
     sessions = db.traces_by_session(key_id)
     last = sessions[-1][0]
+    mine = for_car(RefKey.from_id(key_id), saved_setups())
+    keep_files(db, key_id, mine)
     rows = {r["session_id"]: r for r in db.setups_used(key_id)}
     setups = {sid: CarSetup.from_json(r["data"]) for sid, r in rows.items()}
     bal = cfg["balance"]
     corners = db.corner_map(track_id(RefKey.from_id(key_id))) or []
-    v = SetupView(keys, key_id, setups_dir() is not None, for_car(RefKey.from_id(key_id), saved_setups()), last,
+    v = SetupView(keys, key_id, setups_dir() is not None, mine, last,
                   rows[last]["ref"] if last in rows else "", setups.get(last), trials(sessions, setups, cfg["setup"], corners, bal))
     v.small_effect = bal["small_effect"]
     v.best = best_lap(sessions, setups, {sid: r["ref"] for sid, r in rows.items()}, cfg["setup"], corners, bal)
+    if v.best and v.best.session_id in rows:
+        v.best.raw = rows[v.best.session_id]["raw"]
     v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
     laps = track.alike(sessions[-1][2], v.track, v.cfg)
     v.laps_used = len(laps), len(sessions[-1][2])
@@ -79,6 +83,8 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
 class SetupPage(QWidget):
     key_requested = Signal(str)
     setup_chosen = Signal(str, int, object)              # key, session, SavedSetup
+    download_requested = Signal(str, bytes)              # file name, content
+    folder_requested = Signal(object)                    # Path
 
     def __init__(self) -> None:
         from coach_lmu.ui.pages import table
@@ -126,10 +132,18 @@ class SetupPage(QWidget):
         self.all_btn = QPushButton()
         self.all_btn.clicked.connect(self._toggle_all)
         row.addWidget(self.all_btn)
+        self.save_btn = QPushButton("Scarica questo assetto (.svm)")
+        self.save_btn.clicked.connect(self._download)
+        row.addWidget(self.save_btn)
+        self.folder_btn = QPushButton("Apri la cartella degli assetti di LMU")
+        self.folder_btn.clicked.connect(self._open_folder)
+        row.addWidget(self.folder_btn)
         row.addStretch(1)
         bl.addLayout(row)
+        self.said = label("", wrap=True)
+        bl.addWidget(self.said)
         bl.addWidget(label("I valori restano salvati qui anche se poi modifichi o cancelli il file. L'app non scrive nel gioco: "
-                           "per tornare a quell'assetto riporta i valori a mano.", "muted", wrap=True))
+                           "per tornare a quell'assetto scarica il file e copialo tu nella cartella di LMU, oppure riporta i valori a mano.", "muted", wrap=True))
         self.show_all = False
         lay.addWidget(self.best_card)
 
@@ -268,7 +282,29 @@ class SetupPage(QWidget):
                 self.best_table.setItem(r, i, item(text, i > 0))
         self.best_table.setFixedHeight(min(len(fields), 12) * self.best_table.verticalHeader().defaultSectionSize() + 40)
         self.all_btn.setVisible(b.setup is not None)
+        self.save_btn.setVisible(b.setup is not None)
+        self.save_btn.setEnabled(bool(b.raw))
+        self.folder_btn.setVisible(bool(b.raw) and v.folder_found)
+        self.say("" if b.raw or b.setup is None else "Di quell'assetto ho i valori ma non il file: è cambiato dopo quella "
+                                                    "sessione, prima che l'app ne conservasse una copia.")
         self.all_btn.setText(("Mostra solo le differenze" if changed else "Nascondi i valori") if self.show_all else "Mostra tutti i valori")
+
+    def say(self, text: str) -> None:
+        self.said.setText(text)
+        self.said.setVisible(bool(text))
+
+    def _download(self) -> None:
+        from coach_lmu.ui.charts import fmt_lap
+        b = self.view.best
+        if b and b.raw:
+            name = f"{b.ref.split('/')[-1]} {fmt_lap(b.lap_time).replace(':', '.')}"
+            self.download_requested.emit("".join("_" if c in '<>:"/\\|?*' else c for c in name), b.raw)
+
+    def _open_folder(self) -> None:
+        root = setups_dir()
+        if root and self.view.best:
+            track_folder = root / self.view.best.ref.split("/")[0]
+            self.folder_requested.emit(track_folder if track_folder.is_dir() else root)
 
     def _toggle_all(self) -> None:
         self.show_all = not self.show_all

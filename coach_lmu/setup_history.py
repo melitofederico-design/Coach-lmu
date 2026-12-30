@@ -39,7 +39,16 @@ def note_setup(db, session_id: int, key: RefKey, recording: Path, cfg: dict) -> 
         return                                           # an old recording: the files may have changed since
     s = guess(key, saved_setups(), [r for r in used if r["session_id"] < session_id])
     if s is not None:
-        db.save_setup(session_id, key_id, s.ref, s.setup.to_json(), time.time())
+        db.save_setup(session_id, key_id, s.ref, s.setup.to_json(), time.time(), s.raw)
+
+
+def keep_files(db, key_id: str, saved: list[SavedSetup]) -> None:
+    """Sessions noted before the files were kept: take the file now, while it still holds the same values."""
+    for r in db.setups_used(key_id):
+        if r["raw"] is None:
+            s = next((s for s in saved if s.ref == r["ref"]), None)
+            if s is not None and s.raw and not differences(CarSetup.from_json(r["data"]), s.setup):
+                db.keep_setup_file(r["session_id"], key_id, s.raw)
 
 
 @dataclass
@@ -90,6 +99,7 @@ class BestLap:
     is_last: bool                                        # driven in the latest session
     ref: str = ""
     setup: CarSetup | None = None                        # None: that session was recorded without it
+    raw: bytes | None = None                             # the file, when it was kept
     since: Trial | None = None                           # from that setup to the latest one, when both are known
 
     def saved_later(self, s: SavedSetup) -> bool:

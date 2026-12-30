@@ -419,6 +419,15 @@ def test_setup_page_reads_the_drivers_file(app, tmp_path, monkeypatch):
     best = page.view.best                                        # kept from its session, whatever the file says now
     assert best.setup.values["CONTROLS.RearBrake"].label == ("b23" if best.is_last else "b22")
     assert page.best_table.rowCount() == (0 if best.is_last else 1)
+    # the file of that lap comes back byte for byte, but never into the game's folder
+    monkeypatch.setattr("coach_lmu.ui.main_window.QFileDialog.getSaveFileName", lambda *a: (str(target), ""))
+    kept = svm(car="Synthetic_GT3 GT3", bias=23 if best.is_last else 22).encode("cp1252")
+    target = tmp_path / "out.svm"
+    page.save_btn.click()
+    assert target.read_bytes() == kept and "Salvato in" in page.said.text()
+    target = folder / "new.svm"
+    page.save_btn.click()
+    assert not target.exists() and "Non scrivo" in page.said.text()
     page.all_btn.click()
     assert page.best_table.rowCount() == len(best.setup.values)
     page._chosen(next(i for i, f in enumerate(page.view.files) if f.name == "zz"))
