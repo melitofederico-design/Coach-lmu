@@ -268,7 +268,7 @@ def test_setup_trials_need_exactly_that_change(slow):
     row = {"session_id": 1, "metric": A.BIAS, "phase": "mid"}
     sessions = [(1, "", laps), (2, "", laps)]
     base, one, same, two = (parse(svm(**k)) for k in ({}, {"bias": 23}, {}, {"bias": 23, "spring": 8}))
-    get = lambda later: E._judge_setup(row, sessions, {1: base, 2: later}, ka.corners, CFG).kind
+    get = lambda later: E._judge_setup(row, sessions, {1: base, 2: later}, ka.corners, CFG, laps).kind
     assert get(same) == "not_done" and get(two) == "mixed" and get(one) in ("unclear", "confirmed")
-    assert E._judge_setup(row, sessions, {1: base}, ka.corners, CFG).kind == "no_setup"
-    assert E._judge_setup(row, sessions[:1], {1: base}, ka.corners, CFG).kind == "waiting"
+    assert E._judge_setup(row, sessions, {1: base}, ka.corners, CFG, laps).kind == "no_setup"
+    assert E._judge_setup(row, sessions[:1], {1: base}, ka.corners, CFG, laps).kind == "waiting"
