@@ -47,6 +47,13 @@ def setups_dir() -> Path | None:
     return None
 
 
+def _decode(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")                      # what the game writes
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")   # some shared files
+
+
 def saved_setups() -> list[SavedSetup]:
     """Every readable setup, newest first."""
     root = setups_dir()
@@ -62,7 +69,7 @@ def saved_setups() -> list[SavedSetup]:
             st = p.stat()
             if st.st_size > _MAX_BYTES:
                 continue
-            s = parse(p.read_bytes().decode("cp1252", errors="replace"))
+            s = parse(_decode(p.read_bytes()))
         except OSError:
             continue
         if s is not None:

@@ -143,9 +143,11 @@ def test_saved_setups_are_read_from_the_game_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path))
     (tmp_path / "Monza").mkdir()
     (tmp_path / "Monza" / "a.svm").write_bytes(svm().encode("cp1252"))
+    (tmp_path / "Monza" / "b.svm").write_bytes(svm().encode("utf-8"))
     (tmp_path / "Monza" / "bad.svm").write_bytes(b"\x00\xff")
-    (found,) = saved_setups()
-    assert found.ref == "Monza/a" and found.setup.values["SUSPENSION.RearToeIn"].label == "0.12 °"
+    found = saved_setups()
+    assert {f.ref for f in found} == {"Monza/a", "Monza/b"}
+    assert all(f.setup.values["SUSPENSION.RearToeIn"].label == "0.12 °" for f in found)
     monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path / "none"))
     assert saved_setups() == []
 

@@ -93,7 +93,8 @@ class SetupPage(QWidget):
         al.addWidget(self.title)
         al.addWidget(self.why)
         al.addWidget(label("Il valore è quello del tuo file; la direzione è una regola generale. Cambia solo questo, salva "
-                           "l'assetto e guida almeno 3 giri validi: decidono i tuoi tempi.", "muted", wrap=True))
+                           "l'assetto e guida almeno 3 giri validi: decidono i tuoi tempi. Se nel gioco la regolazione è già al massimo, "
+                           "passa alla prossima.", "muted", wrap=True))
         row = QHBoxLayout()
         self.skip_btn = QPushButton("Proponi un'altra")
         self.skip_btn.clicked.connect(self._skip)

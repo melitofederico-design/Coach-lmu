@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.9.0
+- «Assetto» legge i tuoi assetti salvati in LMU, senza mai modificarli: propone solo regolazioni che la tua auto ha e che si possono ancora muovere, con il valore di adesso.
+- Riconosce da sola cosa hai cambiato tra una sessione e l'altra e ti dice se ti ha reso più veloce. Ricordati di salvare l'assetto nel gioco.
+- Nuovo confronto tra due assetti della stessa auto: vedi solo le regolazioni diverse.
+- Avviso se sinistra e destra hanno valori diversi.
+
 ## 0.8.0
 - Nuova pagina «Assetto»: scegli cosa fa l'auto, l'app propone una modifica alla volta e poi confronta i tuoi giri prima e dopo per dirti se tenerla.
 - Temperature, pressioni e usura delle gomme dell'ultima sessione, dai giri registrati con la 0.6.0 o successiva.
