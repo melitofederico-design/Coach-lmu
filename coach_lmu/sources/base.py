@@ -173,6 +173,19 @@ class FuelSample:
     fuel: float
 
 
+@dataclass(slots=True)
+class TrackState:
+    """Track and weather, at the session start and whenever they change. Recorded."""
+
+    grip: int | None             # rubber: 0 green, 1 low, 2 medium, 3 high, 4 saturated; None: a value we do not know
+    track_temp: float            # Celsius
+    ambient_temp: float
+    raining: float               # 0..1
+    wetness: float               # 0..1 on the racing line: average, driest and wettest point
+    wetness_min: float
+    wetness_max: float
+
+
 # Per wheel (front left, front right, rear left, rear right), as the game publishes them. Temperatures in kelvin,
 # pressure in kPa, lengths in metres, load in newtons.
 WHEEL_FIELDS = ("surface_left", "surface_center", "surface_right", "inner_left", "inner_center", "inner_right",
@@ -207,7 +220,7 @@ class RivalLap:
     fuel: float | None = None    # share of the tank at the start of the lap; None: not published
 
 
-Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, CarState, RaceFrame]
+Event = Union[TelemetrySample, ScoringSample, SessionInfo, SourceStatus, RivalFrame, RivalLap, FuelSample, TrackState, CarState, RaceFrame]
 
 
 def as_dict(event: Event) -> dict:

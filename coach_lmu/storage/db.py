@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sqlite3
 from pathlib import Path
 
@@ -140,6 +141,8 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (session_id, key_id)
     );
     """,
+    # v10: grip, temperatures and water of each lap (JSON); NULL for the laps saved before
+    "ALTER TABLE lap_traces ADD COLUMN track TEXT;",
 ]
 
 
@@ -220,9 +223,9 @@ class Database:
         with self.conn:
             self.conn.executemany(
                 """INSERT OR REPLACE INTO lap_traces (session_id, key_id, game_session, lap_number,
-                   lap_time, data, fuel) VALUES (?,?,?,?,?,?,?)""",
+                   lap_time, data, fuel, track) VALUES (?,?,?,?,?,?,?,?)""",
                 [(session_id, key_id, tr.meta["game_session"], tr.meta["lap_number"], tr.lap_time,
-                  trace_to_blob(tr), tr.meta.get("fuel")) for tr in traces],
+                  trace_to_blob(tr), tr.meta.get("fuel"), json.dumps(tr.meta.get("track"))) for tr in traces],
             )
 
     def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
@@ -236,7 +239,8 @@ class Database:
     def _own_trace(r: sqlite3.Row) -> LapTrace:
         return blob_to_trace(r["data"], r["lap_time"], f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
                              {"session_id": r["session_id"], "game_session": r["game_session"],
-                              "lap_number": r["lap_number"], "fuel": r["fuel"]})
+                              "lap_number": r["lap_number"], "fuel": r["fuel"],
+                              "track": json.loads(r["track"]) if r["track"] else None})
 
     def progress_keys(self) -> list[str]:
         """Keys with saved valid laps, the one driven last first."""

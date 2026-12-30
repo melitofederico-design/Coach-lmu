@@ -180,6 +180,7 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
         if raw.closed:
             res.trace = resample(raw, step, cfg["resample"]["edge_fill_m"])
             res.trace.meta["fuel"] = raw.fuel
+            res.trace.meta["track"] = raw.track_meta()
         results.append(res)
 
     keys: list[RefKey] = []

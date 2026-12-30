@@ -8,7 +8,7 @@ Layout::
 Record types: 0 header (JSON), 1 telemetry (fixed struct), 2 scoring (fixed
 struct), 3 session info (JSON), 4 source status (JSON), 5 lap of another car
 (JSON line, then compressed numpy arrays), 6 player's fuel (JSON),
-7 car state (float32).
+7 car state (float32), 8 track and weather (JSON).
 
 The file is append-only and flushed periodically. A crash leaves at most a
 partial final record; the reader stops at the last record whose CRC checks
@@ -41,6 +41,7 @@ from coach_lmu.sources.base import (
     SourceState,
     SourceStatus,
     TelemetrySample,
+    TrackState,
     as_dict,
 )
 
@@ -60,6 +61,7 @@ class RecordType(enum.IntEnum):
     RIVAL_LAP = 5
     FUEL = 6
     CAR_STATE = 7
+    TRACK = 8
 
 
 class RecordingError(ValueError):
@@ -95,6 +97,8 @@ def encode_event(event: Event) -> tuple[RecordType, bytes]:
         return RecordType.RIVAL_LAP, json.dumps(head, sort_keys=True).encode("utf-8") + b"\n" + buf.getvalue()
     if isinstance(event, FuelSample):
         return RecordType.FUEL, json.dumps(as_dict(event)).encode("utf-8")
+    if isinstance(event, TrackState):
+        return RecordType.TRACK, json.dumps(as_dict(event)).encode("utf-8")
     if isinstance(event, CarState):
         return RecordType.CAR_STATE, _CAR_STATE.pack(event.elapsed_time, *event.car, *event.wheels)
     raise TypeError(f"cannot record {type(event).__name__}")
@@ -116,6 +120,8 @@ def decode_event(rtype: int, payload: bytes) -> Event:
             return RivalLap(**json.loads(head), channels={k: data[k] for k in data.files})
     if rtype == RecordType.FUEL:
         return FuelSample(**json.loads(payload))
+    if rtype == RecordType.TRACK:
+        return TrackState(**json.loads(payload))
     if rtype == RecordType.CAR_STATE:
         t, *v = _CAR_STATE.unpack(payload)
         return CarState(t, tuple(v[:len(CAR_FIELDS)]), tuple(v[len(CAR_FIELDS):]))

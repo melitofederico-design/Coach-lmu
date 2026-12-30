@@ -119,6 +119,8 @@ L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modi
 - Se quella sessione è stata registrata senza assetto, scegli tu il file. «Salvato dopo quel giro» avvisa che i valori possono essere diversi da quelli di allora.
 - L'app non scrive nel gioco: per tornare a quell'assetto riporta i valori a mano.
 
+**Condizioni della pista.** L'app legge da LMU grip, temperatura dell'asfalto, pioggia e acqua in pista, e confronta solo giri con condizioni simili: stesso livello di grip, asfalto entro 5 °C, acqua e pioggia entro 5 punti. Se la pista è cambiata troppo non dà un giudizio: riprova la modifica con condizioni simili. Le sessioni registrate prima della 0.12.0 non hanno il grip: il confronto c'è lo stesso, ma con un avviso.
+
 Come misura: impara quanto sterzo serve alla tua auto quando curvi piano, poi guarda quanto ne usi in più al limite. Un po' di sterzo in più è normale per ogni auto, e può dipendere anche da come guidi: da solo non dice che l'assetto è sbagliato. Per questo lo confronta con la sessione del tuo giro migliore, sulle stesse curve. Sotto i 15 punti di differenza è rumore.
 
 La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.

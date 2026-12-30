@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from coach_lmu.core import track
 from coach_lmu.core.balance import Finding
 from coach_lmu.core.carsetup import NAMES, CarSetup, Difference
 
@@ -203,7 +204,54 @@ def changes_text(diffs: list[Difference]) -> str:
     return "\n".join(d.as_text() for d in diffs)
 
 
-def best_text(b) -> str:
+GRIP = ("verde (nessuna gomma)", "basso", "medio", "alto", "saturo")
+
+
+_TRACK = {"grip": "grip", "temp": "asfalto", "wet": "acqua in pista", "rain": "pioggia"}
+
+
+def _amount(field: str, v: float) -> str:
+    return GRIP[int(v)] if field == "grip" else f"{v:.0f} °C" if field == "temp" else f"{100 * v:.0f}%"
+
+
+def _part(field: str, t: dict) -> str:
+    return f"{_TRACK[field]} {_amount(field, t[field])}"
+
+
+def track_text(t: dict) -> str:
+    """``grip alto, asfalto 36 °C, asciutta``; what was not recorded is said."""
+    if not t:
+        return "condizioni non registrate"
+    out = [_part("grip", t) if t.get("grip") is not None else "grip non registrato"]
+    if t.get("temp") is not None:
+        out.append(_part("temp", t))
+    if t.get("air") is not None:
+        out.append(f"aria {t['air']:.0f} °C")
+    out += [_part(k, t) for k in ("wet", "rain") if t.get(k, 0) >= 0.005]
+    if "wet" in t and t["wet"] < 0.005:
+        out.append("pista asciutta")
+    return ", ".join(out)
+
+
+def track_change(before: dict, after: dict, cfg: dict) -> str:
+    parts = [f"{_TRACK[k]} da {_amount(k, before[k])} a {_amount(k, after[k])}" for k in track.differs(before, after, cfg)]
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+UNSURE = " Attenzione: in una delle due sessioni il grip non è registrato, quindi la differenza può venire dalla pista."
+
+
+def best_text(b, cfg: dict) -> str:
+    out = _best_text(b)
+    if b.track_changed:
+        out += (f" La pista è cambiata{track_change(b.track, b.now, cfg)}: i due assetti non si possono confrontare, "
+                "e quello del record può non andare bene adesso.")
+    elif b.since and b.since.changes and b.since.verdict.unsure:
+        out += UNSURE
+    return out
+
+
+def _best_text(b) -> str:
     """The latest session against the setup of the best lap (a ``BestLap``)."""
     if b.setup is None:
         where = "sopra" if b.is_last else "sotto"        # the latest session is corrected in the card above
@@ -217,6 +265,8 @@ def best_text(b) -> str:
     v, n = b.since.verdict, len(b.since.changes)
     s = lambda x: f"{abs(x):.2f} s".replace(".", ",")
     out = f"Da allora {'è cambiata una regolazione' if n == 1 else f'sono cambiate {n} regolazioni'}. "
+    if v.kind == "track":
+        return out.strip() if b.track_changed else out + "La pista è cambiata troppo per confrontarli."
     if v.kind in ("no_base", "waiting"):
         return out + "Per dire quale assetto è meglio servono almeno 3 giri validi con entrambi."
     if v.kind == "fuel":
@@ -228,12 +278,21 @@ def best_text(b) -> str:
     return out + f"Sul giro tipico adesso sei {s(v.change_s)} più lento: ti conviene ripartire dall'assetto del giro migliore."
 
 
-def verdict_text(v) -> str:
+def verdict_text(v, cfg: dict | None = None) -> str:
+    text = _verdict_text(v)
+    if v.kind == "track" and cfg:
+        text = text.replace("cambiata", "cambiata" + track_change(v.before, v.after, cfg), 1)
+    return text + (UNSURE if v.unsure and v.kind in ("better", "worse", "unclear") else "")
+
+
+def _verdict_text(v) -> str:
     s = lambda x: f"{abs(x):.2f} s".replace(".", ",")
     if v.kind == "waiting":
         return f"Guida qualche giro valido con la modifica: finora sono {v.laps}, ne servono almeno 3."
     if v.kind == "no_base":
         return "Non confrontabile: prima della modifica avevi troppo pochi giri validi."
+    if v.kind == "track":
+        return "Non confrontabile: la pista è cambiata. Riprova la modifica con condizioni simili."
     if v.kind == "fuel":
         return "Non confrontabile: hai guidato con un carico di benzina troppo diverso da prima."
     if v.kind == "unclear":

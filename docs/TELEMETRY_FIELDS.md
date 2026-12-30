@@ -91,7 +91,7 @@ Il codice scaricato è stato solo letto, mai eseguito né copiato nel repository
 | auto | `Tel.mVehicleName` (char[64]), `Tel.mVehicleModel` (char[30]) | |
 | classe | `VS.mVehicleClass` (char[32]) | in `Tel` è un enum `uint8`. |
 | meteo | `SI.mRaining`, `SI.mDarkCloud`, `SI.mAmbientTemp`, `SI.mTrackTemp`, `SI.mCloudCoverage` | |
-| condizioni pista | `SI.mAvgPathWetness`, `SI.mMinPathWetness`, `SI.mMaxPathWetness`, `SI.mTrackGripLevel` | asciutto/bagnato da `mAvgPathWetness` (soglia in config). |
+| condizioni pista | `SI.mAvgPathWetness`, `SI.mMinPathWetness`, `SI.mMaxPathWetness`, `SI.mTrackGripLevel` | asciutto/bagnato da `mAvgPathWetness` (soglia in config). Dalla 0.12.0 registrati quando cambiano (record 8), con temperature e pioggia. Livelli del grip: Q15. |
 | mescola | `Tel.mFrontTireCompoundName`, `Tel.mRearTireCompoundName` (char[18]) | |
 | tipo sessione | `SI.mSession`, `SI.mGamePhase` | cambio sessione = cambio di `mSession` o evento `SME_START_SESSION`. |
 

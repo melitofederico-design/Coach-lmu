@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from coach_lmu.core import balance as B
+from coach_lmu.core import track
 from coach_lmu.core.carsetup import CarSetup, Difference, differences, same_car, same_track
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Verdict, verdict
@@ -72,7 +73,7 @@ def _compare(a: CarSetup, b: CarSetup, before: list, after: list, cfg: dict, cor
     # with another steering lock the same steering means another angle
     same_lock = all(d.field != "CONTROLS.SteerLock" for d in changes)
     return Trial(changes, verdict(before, after, cfg),
-                 effect(before, after, corners, balance_cfg) if balance_cfg and same_lock else [])
+                 effect(*track.matched(before, after, cfg), corners, balance_cfg) if balance_cfg and same_lock else [])
 
 
 @dataclass
@@ -83,6 +84,9 @@ class BestLap:
     when: str                                            # UTC, as stored
     lap_time: float
     fuel: float | None
+    track: dict                                          # of that lap
+    now: dict                                            # usual one of the latest session
+    track_changed: bool                                  # too different to compare that session with the latest
     is_last: bool                                        # driven in the latest session
     ref: str = ""
     setup: CarSetup | None = None                        # None: that session was recorded without it
@@ -100,7 +104,9 @@ def best_lap(sessions: list[tuple], setups: dict[int, CarSetup], refs: dict[int,
         return None
     lap_time, sid, when, lap, laps = min(laps_of, key=lambda x: x[:2])
     last, _, now = sessions[-1]
-    out = BestLap(sid, when, lap_time, lap.meta.get("fuel"), sid == last, refs.get(sid, ""), setups.get(sid))
+    then_ok = [len(x) for x in track.matched(laps, now, cfg)]
+    changed = sid != last and then_ok[0] < min(len(laps), cfg["min_laps"])
+    out = BestLap(sid, when, lap_time, lap.meta.get("fuel"), track.of(lap), track.typical(now), changed, sid == last, refs.get(sid, ""), setups.get(sid))
     if out.setup is not None and not out.is_last and last in setups:
         out.since = _compare(out.setup, setups[last], laps, now, cfg, corners, balance_cfg)
     return out
@@ -126,5 +132,8 @@ def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corner
         if not earlier or min(earlier)[0] == 0:
             continue
         base = runs[-min(earlier)[1]]
-        out.append(_compare(base.setup, run.setup, base.laps[-1], [t for x in run.laps for t in x], cfg, corners, balance_cfg))
+        after = [t for x in run.laps for t in x]
+        # the latest session with that setup on a track like this one, if there is one
+        before = next((x for x in reversed(base.laps) if len(track.matched(x, after, cfg)[0]) >= cfg["min_laps"]), base.laps[-1])
+        out.append(_compare(base.setup, run.setup, before, after, cfg, corners, balance_cfg))
     return out

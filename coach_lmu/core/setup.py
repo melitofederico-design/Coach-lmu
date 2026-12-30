@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from coach_lmu.core import track
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.sources.base import WHEEL_FIELDS, CarState, Event, TelemetrySample
 
@@ -59,10 +60,13 @@ def tyres(events: Iterable[Event], cfg: dict) -> list[Tyre]:
 
 @dataclass(frozen=True)
 class Verdict:
-    kind: str                    # "no_base" | "waiting" | "fuel" | "better" | "worse" | "unclear"
+    kind: str                    # "no_base" | "waiting" | "track" | "fuel" | "better" | "worse" | "unclear"
     change_s: float | None = None        # typical lap after minus before
     noise_s: float | None = None         # differences below this mean nothing
     laps: int = 0                        # laps driven after the change
+    before: dict | None = None           # the track then and now, for "track"
+    after: dict | None = None
+    unsure: bool = False                 # grip or temperature not recorded for some of the laps
 
 
 def verdict(before: list[LapTrace], after: list[LapTrace], cfg: dict) -> Verdict:
@@ -72,11 +76,17 @@ def verdict(before: list[LapTrace], after: list[LapTrace], cfg: dict) -> Verdict
         return Verdict("no_base", laps=len(after))                   # those laps can no longer be driven
     if len(after) < n:
         return Verdict("waiting", laps=len(after))
+    was, now = track.typical(before), track.typical(after)
+    before, after = track.matched(before, after, cfg)
+    if min(len(before), len(after)) < n:
+        return Verdict("track", laps=len(after), before=was, after=now)
+    unsure = not track.known([*before, *after])
     fuel = [[t.meta["fuel"] for t in laps if t.meta.get("fuel") is not None] for laps in (before, after)]
     a, b = (np.array([t.lap_time for t in laps]) for laps in (before, after))
     change = float(np.median(b) - np.median(a))
     noise = cfg["noise_factor"] * math.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
     noise = max(noise, cfg["min_change_s"])
     if all(fuel) and abs(float(np.median(fuel[0]) - np.median(fuel[1]))) > cfg["max_fuel_difference"]:
-        return Verdict("fuel", change, noise, len(after))
-    return Verdict("unclear" if abs(change) < noise else "better" if change < 0 else "worse", change, noise, len(after))
+        return Verdict("fuel", change, noise, len(after), unsure=unsure)
+    return Verdict("unclear" if abs(change) < noise else "better" if change < 0 else "worse", change, noise, len(after),
+                   unsure=unsure)

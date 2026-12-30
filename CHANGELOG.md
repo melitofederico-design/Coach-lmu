@@ -2,6 +2,12 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.12.0
+- L'app registra a ogni giro le condizioni della pista: grip, temperatura dell'asfalto e dell'aria, pioggia e acqua in pista.
+- «Assetto» confronta solo giri fatti con pista simile. Se la pista è cambiata troppo te lo dice, con i valori, e non giudica l'assetto.
+- Se la pista cambia durante la sessione, usa solo i giri con le condizioni più frequenti.
+- Accanto all'assetto del giro migliore trovi le condizioni di quel giro.
+
 ## 0.11.2
 - Corretto il testo che indicava il menu sbagliato quando manca l'assetto del giro migliore.
 

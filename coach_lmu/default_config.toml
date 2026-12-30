@@ -134,6 +134,9 @@ min_laps = 3                     # valid laps before and after a change
 noise_factor = 2.0               # a difference counts beyond this many standard errors ...
 min_change_s = 0.05              # ... and never below this
 max_fuel_difference = 0.10       # share of the tank: beyond it the two runs are not comparable
+max_track_temp_difference = 5.0  # Celsius: beyond these, or with another grip level, two laps are not compared
+max_wetness_difference = 0.05    # share, average on the racing line
+max_rain_difference = 0.05
 tyre_temp_range_c = [0.0, 200.0] # means outside these are not shown: the field is not what we think
 tyre_pressure_range_kpa = [80.0, 350.0]
 

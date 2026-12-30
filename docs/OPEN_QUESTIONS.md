@@ -27,3 +27,6 @@ Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **re
 
 ## Q14 — Dati per l'assetto (aperta)
 `mOptimalTemp`, le temperature degli strati, `mRearBrakeBias`, `mFront/RearAntiSway` e `mLateralPatchVel` hanno valori plausibili e unità come da header? Si chiude con una registrazione reale fatta con la 0.6.0 o successiva. Fino ad allora nessun consiglio di assetto si basa su questi campi. Dalla 0.8.0 le gomme sono mostrate, ma i consigli partono dal sintomo dichiarato dal pilota e dal suo file di assetto (ADR-0018).
+
+## Q15 — Livello di grip (aperta)
+`mTrackGripLevel` vale 0 verde, 1 basso, 2 medio, 3 alto, 4 saturo secondo due lettori open source (pyLMUSharedMemory, lmu-pitwall). Sul PC dell'utente si sono visti 0 e 3. Da verificare: che corrisponda a quello mostrato nel gioco e che cambi durante la sessione. Un valore oltre 4 è trattato come sconosciuto.

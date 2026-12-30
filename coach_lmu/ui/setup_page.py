@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QPushBu
 
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.core import balance as B
+from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Tyre, tyres
@@ -32,6 +33,9 @@ class SetupView:
     seen: list[B.Finding] = field(default_factory=list)          # the problems in them, the car's own first
     small_effect: float = 0.0
     best: BestLap | None = None
+    cfg: dict = field(default_factory=dict)                      # the [setup] section
+    track: dict = field(default_factory=dict)                    # usual conditions of the last session
+    laps_used: tuple[int, int] = (0, 0)                          # laps driven in them, all valid laps
 
 
 def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
@@ -53,15 +57,18 @@ def load_view(db, cfg: dict, key_id: str = "") -> SetupView:
                   rows[last]["ref"] if last in rows else "", setups.get(last), trials(sessions, setups, cfg["setup"], corners, bal))
     v.small_effect = bal["small_effect"]
     v.best = best_lap(sessions, setups, {sid: r["ref"] for sid, r in rows.items()}, cfg["setup"], corners, bal)
-    model = B.fit(sessions[-1][2], bal)
-    if model is not None and corners and len(sessions[-1][2]) >= bal["min_laps"]:
+    v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
+    laps = track.alike(sessions[-1][2], v.track, v.cfg)
+    v.laps_used = len(laps), len(sessions[-1][2])
+    model = B.fit(laps, bal)
+    if model is not None and corners and len(laps) >= bal["min_laps"]:
         v.measured = True
-        v.seen = B.findings(B.measure(sessions[-1][2], corners, model, bal), bal)
+        v.seen = B.findings(B.measure(laps, corners, model, bal), bal)
         since = v.best.since if v.best else None
         # with another steering lock the same steering means another angle
         if v.best and not v.best.is_last and not (since and any(d.field == "CONTROLS.SteerLock" for d in since.changes)):
             then = next(laps for sid, _, laps in sessions if sid == v.best.session_id)
-            v.seen = B.compare(v.seen, sessions[-1][2], then, corners, bal)
+            v.seen = B.compare(v.seen, laps, track.alike(then, v.track, v.cfg), corners, bal)
     try:
         v.tyres = tyres(read_all(Path(db.session(last)["recording_path"]))[1], cfg["setup"])
     except (OSError, RecordingError):
@@ -97,6 +104,8 @@ class SetupPage(QWidget):
         fl.addWidget(self.file_box)
         fl.addWidget(label("LMU non dice quale assetto è caricato: se non è questo, scegli quello giusto. "
                            "Dopo ogni modifica salva l'assetto nel gioco, altrimenti l'app non la vede.", "muted", wrap=True))
+        self.track_text = label("", wrap=True)
+        fl.addWidget(self.track_text)
         self.uneven = label("", wrap=True)
         fl.addWidget(self.uneven)
         lay.addWidget(self.file_card)
@@ -104,13 +113,14 @@ class SetupPage(QWidget):
         self.best_card, bl = card()
         bl.addWidget(label("ASSETTO DEL TUO GIRO MIGLIORE", "kicker"))
         self.best_title = label("", "h2", wrap=True)
+        self.best_track = label("", "muted", wrap=True)
         self.best_text = label("", wrap=True)
         self.best_effect = label("", "muted", wrap=True)
         self.best_box = QComboBox()
         self.best_box.activated.connect(self._best_chosen)
         self.best_table = table(["Regolazione", "Giro migliore", "Ultima sessione"], (0,))
         self.best_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        for w in (self.best_title, self.best_text, self.best_effect, self.best_box, self.best_table):
+        for w in (self.best_title, self.best_track, self.best_text, self.best_effect, self.best_box, self.best_table):
             bl.addWidget(w)
         row = QHBoxLayout()
         self.all_btn = QPushButton()
@@ -215,6 +225,9 @@ class SetupPage(QWidget):
         at = next((i for i, f in enumerate(v.files) if f.ref == v.used_ref), -1)
         self.file_box.setPlaceholderText(v.used_ref or "Scegli il tuo assetto")
         self.file_box.setCurrentIndex(at)
+        used, total = v.laps_used
+        self.track_text.setText(f"Pista nell'ultima sessione: {A.track_text(v.track)}. I consigli valgono per queste condizioni." + (
+            f" Durante la sessione è cambiata: uso solo {used} giri su {total}." if used < total else ""))
         odd = uneven(v.used) if v.used else []
         self.uneven.setVisible(bool(odd))
         self.uneven.setText("Sinistra e destra diverse, controlla che sia voluto:\n" + "\n".join(odd))
@@ -231,7 +244,8 @@ class SetupPage(QWidget):
             return
         fuel = "" if b.fuel is None else f" · benzina {100 * b.fuel:.0f}%"
         self.best_title.setText(f"{fmt_lap(b.lap_time)} · {local_time(b.when)}{fuel}" + (f" · {b.ref.split('/')[-1]}" if b.ref else ""))
-        self.best_text.setText(A.best_text(b))
+        self.best_track.setText(f"Pista in quel giro: {A.track_text(b.track)}.")
+        self.best_text.setText(A.best_text(b, v.cfg))
         self.best_effect.setText(A.effect_text(b.since.effect, v.small_effect) if b.since and b.since.changes else "")
         self.best_effect.setVisible(bool(self.best_effect.text()))
         # the card above already corrects the latest session
@@ -268,8 +282,8 @@ class SetupPage(QWidget):
         clear(self.trial_rows)
         for n, tr in enumerate(reversed(self.view.trials)):
             self.trial_rows.addWidget(label(A.changes_text(tr.changes), "" if n == 0 else "muted", wrap=True))
-            text = A.verdict_text(tr.verdict)
-            if len(tr.changes) > 1:
+            text = A.verdict_text(tr.verdict, self.view.cfg)
+            if len(tr.changes) > 1 and tr.verdict.kind in ("better", "worse"):
                 text += " Hai cambiato più cose insieme: il risultato vale per tutte, non per una sola."
             self.trial_rows.addWidget(label(text, "h2" if n == 0 else "muted", wrap=True))
             if tr.effect:

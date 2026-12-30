@@ -13,7 +13,7 @@ from typing import Iterable
 
 import numpy as np
 
-from coach_lmu.sources.base import Event, FuelSample, ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.base import Event, FuelSample, ScoringSample, SessionInfo, TelemetrySample, TrackState
 
 CHANNELS = ("t", "speed", "throttle", "brake", "clutch", "steering", "gear", "rpm",
             "x", "y", "z", "yaw_rate")
@@ -51,11 +51,18 @@ class RawLap:
     raining: float = 0.0
     wetness: float = 0.0
     fuel: float | None = None            # share of the tank at the start of the lap
+    track: TrackState | None = None      # at the start of the lap (recorded since 0.12.0)
     distance: np.ndarray | None = None   # rebuilt lap distance per sample
 
     @property
     def n(self) -> int:
         return len(self.t)
+
+    def track_meta(self) -> dict:
+        """Older recordings have the temperatures of the session start only, and no grip."""
+        s, i = self.track, self.info
+        return {"grip": s.grip if s else None, "temp": s.track_temp if s else (i.track_temp or None),
+                "air": s.ambient_temp if s else (i.ambient_temp or None), "wet": self.wetness, "rain": self.raining}
 
 
 @dataclass
@@ -107,6 +114,7 @@ class _LapAccumulator:
         self.rain: list[float] = []
         self.wet: list[float] = []
         self.fuel: float | None = None
+        self.track: TrackState | None = None
 
     def add(self, s: TelemetrySample) -> None:
         self.rows.append((s.elapsed_time, s.speed, s.throttle, s.brake, s.clutch, s.steering,
@@ -128,6 +136,7 @@ class _LapAccumulator:
             track_length=self.track_length, closed=closed,
             raining=float(np.mean(self.rain)) if self.rain else 0.0,
             wetness=float(np.mean(self.wet)) if self.wet else 0.0, fuel=self.fuel,
+            track=self.track,
         )
 
 
@@ -145,6 +154,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
     last_total: int | None = None
     pending_scoring: ScoringSample | None = None
     fuel: float | None = None
+    track: TrackState | None = None
 
     def close(closed: bool) -> None:
         nonlocal cur
@@ -160,11 +170,15 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
             info = ev
             game_session = ev.session
             last_total = None
-            fuel = None
+            fuel = track = None
         elif isinstance(ev, FuelSample):
             fuel = ev.fuel
             if cur is not None and cur.fuel is None:
                 cur.fuel = fuel
+        elif isinstance(ev, TrackState):
+            track = ev
+            if cur is not None and cur.track is None:
+                cur.track = track
         elif isinstance(ev, TelemetrySample):
             if info is None:
                 continue
@@ -172,7 +186,7 @@ def split_laps(events: Iterable[Event]) -> list[RawLap]:
                 close(ev.lap_number == cur.lap_number + 1)
             if cur is None:
                 cur = _LapAccumulator(info, game_session, ev.lap_number, len(laps))
-                cur.fuel = fuel
+                cur.fuel, cur.track = fuel, track
                 if pending_scoring is not None:
                     _add_anchor(cur, pending_scoring)
                     pending_scoring = None

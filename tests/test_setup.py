@@ -20,12 +20,16 @@ CFG = load_defaults()["setup"]
 
 
 class Lap:
-    def __init__(self, t, fuel=None):
-        self.lap_time, self.meta = t, {"fuel": fuel}
+    def __init__(self, t, fuel=None, track=None):
+        self.lap_time, self.meta = t, {"fuel": fuel, "track": track}
 
 
-def laps(*times, fuel=None):
-    return [Lap(t, fuel) for t in times]
+def on(grip=3, temp=36.0, wet=0.0, rain=0.0):
+    return {"grip": grip, "temp": temp, "air": 20.0, "wet": wet, "rain": rain}
+
+
+def laps(*times, fuel=None, track=on()):
+    return [Lap(t, fuel, track) for t in times]
 
 
 def test_verdict():
@@ -185,12 +189,12 @@ def test_the_setup_of_the_best_lap():
     best = best_lap([fast, slow], {1: a, 2: b}, {1: "Monza/a", 2: "Monza/b"}, CFG)
     assert (best.session_id, best.lap_time, best.ref, best.setup, best.is_last) == (1, 99.0, "Monza/a", a, False)
     assert [d.as_text() for d in best.since.changes] == ["Ripartizione di frenata: b22 → b23"]
-    assert best.since.verdict.kind == "worse" and "ripartire dall'assetto del giro migliore" in A.best_text(best)
-    assert "stesso assetto" in A.best_text(best_lap([fast, slow], {1: a, 2: a}, {}, CFG))
+    assert best.since.verdict.kind == "worse" and "ripartire dall'assetto del giro migliore" in A.best_text(best, CFG)
+    assert "stesso assetto" in A.best_text(best_lap([fast, slow], {1: a, 2: a}, {}, CFG), CFG)
     assert best_lap([fast], {1: a}, {}, CFG).is_last and best_lap([], {}, {}, CFG) is None
     unknown = best_lap([fast, slow], {2: b}, {2: "Monza/b"}, CFG)
-    assert unknown.setup is None and unknown.since is None and "senza l'assetto" in A.best_text(unknown)
-    assert "qui sotto" in A.best_text(unknown) and "qui sopra" in A.best_text(best_lap([fast], {}, {}, CFG))
+    assert unknown.setup is None and unknown.since is None and "senza l'assetto" in A.best_text(unknown, CFG)
+    assert "qui sotto" in A.best_text(unknown, CFG) and "qui sopra" in A.best_text(best_lap([fast], {}, {}, CFG), CFG)
     at = datetime(2026, 12, 20, 20, tzinfo=timezone.utc).timestamp()
     assert unknown.saved_later(SavedSetup("Monza", "a", at + 1, a)) and not unknown.saved_later(SavedSetup("Monza", "a", at - 1, a))
 
@@ -199,4 +203,40 @@ def test_a_lucky_lap_does_not_make_a_better_setup():
     a, b = parse(svm()), parse(svm(bias=23))
     best = best_lap([(1, "2026-12-20 20:00:00", laps(98.0, 101.0, 101.1, 101.0, 101.1, 101.0, 101.1)),
                      (2, "2026-12-21 20:00:00", laps(99.0, 99.1, 99.0, 99.1))], {1: a, 2: b}, {}, CFG)
-    assert best.lap_time == 98.0 and best.since.verdict.kind == "better" and "tieni l'assetto di adesso" in A.best_text(best)
+    assert best.lap_time == 98.0 and best.since.verdict.kind == "better" and "tieni l'assetto di adesso" in A.best_text(best, CFG)
+
+
+def test_another_track_is_not_a_better_setup():
+    base, slow = laps(100.0, 100.1, 99.9), (101.0, 101.1, 100.9)
+    for other, words in ((on(grip=1), "grip da alto a basso"), (on(temp=45.0), "asfalto da 36 °C a 45 °C"),
+                         (on(wet=0.125), "acqua in pista da 0% a 12%"), (on(rain=0.2), "pioggia da 0% a 20%")):
+        v = verdict(base, laps(*slow, track=other), CFG)
+        assert v.kind == "track" and words in A.verdict_text(v, CFG) and "Non confrontabile" in A.verdict_text(v, CFG)
+    assert verdict(base, laps(*slow, track=on(temp=39.0)), CFG).kind == "worse"           # a normal drift
+
+
+def test_only_the_laps_on_a_similar_track_count():
+    before = laps(100.0, 100.1, 99.9) + laps(110.0, 110.1, 109.9, track=on(wet=0.3))      # it started raining
+    v = verdict(before, laps(99.0, 99.1, 98.9), CFG)
+    assert v.kind == "better" and v.change_s == pytest.approx(-1.0) and not v.unsure
+    old = {"grip": None, "temp": 36.0, "air": 20.0, "wet": 0.0, "rain": 0.0}
+    v = verdict(laps(100.0, 100.1, 99.9, track=old), laps(99.0, 99.1, 98.9), CFG)
+    assert v.kind == "better" and v.unsure and "grip non è registrato" in A.verdict_text(v, CFG)
+
+
+def test_a_trial_uses_the_base_session_with_the_same_track():
+    a, b = parse(svm()), parse(svm(bias=23))
+    sessions = [(1, "", laps(100.0, 100.1, 99.9)), (2, "", laps(97.0, 97.1, 96.9, track=on(grip=4))), (3, "", laps(99.0, 99.1, 98.9))]
+    (t,) = trials(sessions, {1: a, 2: a, 3: b}, CFG)
+    assert t.verdict.kind == "better" and t.verdict.change_s == pytest.approx(-1.0)       # against session 1, not 2
+
+
+def test_the_best_lap_on_another_track_says_so():
+    a, b = parse(svm()), parse(svm(bias=23))
+    best = best_lap([(1, "2026-12-20 20:00:00", laps(99.0, 99.1, 98.9, track=on(grip=4))),
+                     (2, "2026-12-21 20:00:00", laps(101.0, 101.1, 100.9))], {1: a, 2: b}, {}, CFG)
+    text = A.best_text(best, CFG)
+    assert best.track_changed and "grip da saturo a alto" in text and "non si possono confrontare" in text
+    assert "ripartire" not in text
+    assert A.track_text(on()) == "grip alto, asfalto 36 °C, aria 20 °C, pista asciutta"
+    assert A.track_text({}) == "condizioni non registrate"

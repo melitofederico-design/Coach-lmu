@@ -13,6 +13,7 @@ from typing import Callable
 from coach_lmu.sources import lmu_layout as L
 from coach_lmu.sources.base import (
     CarState, Event, FuelSample, RaceCar, RaceFrame, RivalFrame, ScoringSample, SessionInfo, SourceState, TelemetrySample, TelemetrySource,
+    TrackState,
 )
 from coach_lmu.sources.lmu_reader import FrameWaiter, LayoutMismatch, LmuReader, MappedView, Snapshot
 
@@ -69,6 +70,18 @@ def scoring_from(si: L.ScoringInfoV01, v: L.VehicleScoringInfoV01, host_ns: int)
         avg_path_wetness=si.mAvgPathWetness,
         host_ns=host_ns,
     )
+
+
+def track_from(si: L.ScoringInfoV01) -> TrackState:
+    return TrackState(int(si.mTrackGripLevel) if si.mTrackGripLevel <= 4 else None, round(si.mTrackTemp, 2),
+                      round(si.mAmbientTemp, 2), round(si.mRaining, 3), round(si.mAvgPathWetness, 3),
+                      round(si.mMinPathWetness, 3), round(si.mMaxPathWetness, 3))
+
+
+def track_moved(a: TrackState | None, b: TrackState) -> bool:
+    """Enough to be worth a record: the values drift a little at every update."""
+    return (a is None or a.grip != b.grip or max(abs(a.track_temp - b.track_temp), abs(a.ambient_temp - b.ambient_temp)) >= 0.2
+            or max(abs(getattr(a, k) - getattr(b, k)) for k in ("raining", "wetness", "wetness_min", "wetness_max")) >= 0.01)
 
 
 def car_state_from(t: L.TelemInfoV01) -> CarState:
@@ -170,6 +183,7 @@ class LmuNativeSource(TelemetrySource):
         self._rivals: list[tuple[int, int, int]] = []
         self._last_rival_et = -1e9
         self._last_fuel: float | None = None
+        self._last_track: TrackState | None = None
         self.car_state_hz = car_state_hz
         self.race = race
         self._last_state_et = -1e9
@@ -272,7 +286,7 @@ class LmuNativeSource(TelemetrySource):
             self._last_et = None
             self._last_scoring_et = None
             self._rivals, self._last_rival_et, self._last_fuel = [], -1e9, None
-            self._last_state_et = -1e9
+            self._last_state_et, self._last_track = -1e9, None
             out.append(session_from(snap, host_ns))
         new_sample = False
         if t is not None and snap.player_has_vehicle and t.mElapsedTime != self._last_et:
@@ -285,6 +299,10 @@ class LmuNativeSource(TelemetrySource):
         new_scoring = v is not None and si.mCurrentET != self._last_scoring_et
         if new_scoring:
             self._last_scoring_et = si.mCurrentET
+            track = track_from(si)
+            if track_moved(self._last_track, track):
+                self._last_track = track
+                out.append(track)
             out.append(scoring_from(si, v, host_ns))
         if self.race and new_scoring and t is not None:
             rows = self.reader.field()
