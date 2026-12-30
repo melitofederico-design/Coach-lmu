@@ -63,6 +63,7 @@ class ReferenceBundle:
 
 
 RECORDING_FAILED = "Registrazione ferma: i giri da qui in poi non vengono salvati. Controlla lo spazio sul disco."
+LIVE_FAILED = "Un dato del gioco mi ha dato errore: continuo, ma HUD e beep possono sbagliare (dettagli in crash.log)."
 ANALYSIS_FAILED = ("Analisi del giro non riuscita: il riferimento resta quello di prima "
                    "(dettagli in crash.log).")
 
@@ -169,8 +170,9 @@ class LiveWorker(threading.Thread):
     def __init__(self, events: queue.Queue, tracker: LiveTracker, coach: LiveCoach,
                  on_update: Callable[[LiveUpdate], None], analysis: AnalysisWorker | None = None,
                  first_analysis_after_s: float = 2.0, race: RaceTracker | None = None,
-                 race_coach: RaceCoach | None = None) -> None:
+                 race_coach: RaceCoach | None = None, on_error: Callable[[str], None] | None = None) -> None:
         super().__init__(name="live", daemon=True)
+        self.on_error = on_error
         self.events, self.tracker, self.coach = events, tracker, coach
         self.on_update, self.analysis = on_update, analysis
         self.first_analysis_after_s = first_analysis_after_s
@@ -212,41 +214,56 @@ class LiveWorker(threading.Thread):
             text = b.text
 
     def run(self) -> None:
+        while True:
+            try:
+                ev = self.events.get(timeout=0.1)
+            except queue.Empty:
+                if self._stop_event.is_set():
+                    break
+                continue
+            try:
+                self._event(ev)
+            except Exception as exc:                      # one bad value must not switch off the HUD and the beep
+                self._failed(exc)
+            if isinstance(ev, SourceStatus) and ev.state in _TERMINAL:
+                break
+
+    def _failed(self, exc: Exception) -> None:
+        first, self.error = self.error is None, exc
+        if not first:
+            return
+        import traceback
         try:
-            while True:
-                try:
-                    ev = self.events.get(timeout=0.1)
-                except queue.Empty:
-                    if self._stop_event.is_set():
-                        break
-                    continue
-                ref_text = self._swap_reference()
-                if isinstance(ev, TelemetrySample):
-                    self._sample(ev, ref_text)
-                    continue
-                if isinstance(ev, CarState):              # only for the recording
-                    continue
-                if isinstance(ev, RaceFrame):
-                    self._race(ev, ref_text)
-                    continue
-                self.history.append(ev)
-                if isinstance(ev, SessionInfo):
-                    self.tracker.on_session(ev)
-                    self.history = [ev] + [e for e in self.history if isinstance(e, RivalLap)]
-                    self._session_t0 = None
-                    self._first_done = False
-                elif isinstance(ev, ScoringSample):
-                    self.tracker.on_scoring(ev)
-                elif isinstance(ev, RivalLap):
-                    if self.analysis is not None and self._first_done:
-                        self.analysis.submit(list(self.history))
-                elif isinstance(ev, SourceStatus):
-                    self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
-                                              processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
-                    if ev.state in _TERMINAL:
-                        break
-        except BaseException as exc:
-            self.error = exc
+            self.on_update(LiveUpdate(None, alert=LIVE_FAILED))
+            if self.on_error is not None:
+                self.on_error("".join(traceback.format_exception(exc)))
+        except Exception:
+            pass
+
+    def _event(self, ev: Event) -> None:
+        ref_text = self._swap_reference()
+        if isinstance(ev, TelemetrySample):
+            self._sample(ev, ref_text)
+            return
+        if isinstance(ev, CarState):                      # only for the recording
+            return
+        if isinstance(ev, RaceFrame):
+            self._race(ev, ref_text)
+            return
+        self.history.append(ev)
+        if isinstance(ev, SessionInfo):
+            self.tracker.on_session(ev)
+            self.history = [ev] + [e for e in self.history if isinstance(e, RivalLap)]
+            self._session_t0 = None
+            self._first_done = False
+        elif isinstance(ev, ScoringSample):
+            self.tracker.on_scoring(ev)
+        elif isinstance(ev, RivalLap):
+            if self.analysis is not None and self._first_done:
+                self.analysis.submit(list(self.history))
+        elif isinstance(ev, SourceStatus):
+            self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
+                                      processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _take_ref(self) -> LiveReference | None:
         ref, self._new_ref = self._new_ref, None
@@ -470,7 +487,7 @@ class LiveSession:
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"],
                                  race=RaceTracker(cfg["race"]),
-                                 race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic))
+                                 race_coach=RaceCoach(cfg["race"], cfg["traffic"], traffic), on_error=on_error)
         self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis

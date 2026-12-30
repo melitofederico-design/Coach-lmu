@@ -210,3 +210,15 @@ def test_a_full_disk_is_said_and_fills_no_memory(app):
     assert len(log) == 1 and "No space left" in log[0]
     from coach_lmu.storage.recording import read_all
     assert len(read_all(sess.recording_path)[1]) == 500      # what was written before is still good
+
+
+@pytest.mark.parametrize("times", [1, 10**9])
+def test_a_bad_value_does_not_switch_off_the_coach(app, times):
+    def broken(s):
+        s.worker.coach.update = _fails_after(s.worker.coach.update, 300, ValueError("bad sample"), times)
+    ups, log, sess, (panel, hud) = _live(f"hud{times}", broken)
+    assert "HUD e beep possono sbagliare" in panel and "HUD e beep possono sbagliare" in hud
+    assert len(log) == 1 and "bad sample" in log[0]          # once, not a hundred times a second
+    assert [u.status.state.name for u in ups if u.status][-1] == "ENDED"
+    if times == 1:
+        assert sum(u.state is not None for u in ups) == sess.worker.samples > 1000
