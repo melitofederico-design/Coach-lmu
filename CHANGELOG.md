@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.23.0
+- «Strategia» distingue le soste di sola benzina da quelle con il cambio gomme: scegli ogni quante soste e quanti secondi in più. Con una sosta di ogni tipo registrata, li misura da sola.
+- Nomi più chiari per i tempi di sosta.
+- L'ora di partenza si può scrivere anche «13.00».
+
 ## 0.22.0
 - «Strategia» misura da sola quanto perdi ai box e quanto dura il rifornimento, dalle tue registrazioni, e li mette nel piano. Un valore scritto da te resta.
 - Se il tempo di sosta è troppo basso per essere vero, la pagina te lo dice. Con 0 secondi il piano poteva avere una sosta di troppo.

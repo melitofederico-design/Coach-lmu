@@ -72,6 +72,8 @@ def with_stops(r: Race, s: Stops | None) -> Race:
         return r
     if s.lost_s > 0 and (s.complete or r.stop_s < s.lost_s):
         r = replace(r, stop_s=float(round(s.lost_s)))
+    if s.tyre_s > 0:
+        r = replace(r, tyre_s=float(round(s.tyre_s)))
     full = s.refuel_s(r.tank_l, r.fuel_l / r.tank_l, r.energy_pct / 100)
     return replace(r, refuel_s=float(round(full))) if full > 0 else r
 

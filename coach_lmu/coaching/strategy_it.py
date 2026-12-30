@@ -23,7 +23,7 @@ def clock(seconds: float, start: str = "") -> str:
     """Race time, or the time of the day when the start is known."""
     m = round(seconds / 60)
     try:
-        h0, m0 = (int(x) for x in start.strip().split(":"))
+        h0, m0 = (int(x) for x in start.strip().replace(".", ":").split(":"))
         m += h0 * 60 + m0
         return f"{m // 60 % 24:02d}:{m % 60:02d}"
     except ValueError:
@@ -104,6 +104,8 @@ def stop_text(r: Race, s: Stops | None) -> str:
     if full > 0:
         n = "1 rifornimento" if s.fills == 1 else f"{s.fills} rifornimenti"
         parts.append(f"Da vuoto a pieno: {num(full, 0)} s (misurato su {n}).")
+    if s.tyre_s > 0:
+        parts.append(f"Con il cambio gomme perdi altri {num(s.tyre_s, 0)} s (misurato su {s.tyre_stops}).")
     if not s.complete:
         parts.append(how)
     return " ".join(parts)
@@ -112,8 +114,18 @@ def stop_text(r: Race, s: Stops | None) -> str:
 def stop_warning(r: Race, least_s: float) -> str:
     if r.stop_s >= least_s:
         return ""
-    return (f"Hai scritto {num(r.stop_s, 0)} s persi per ogni sosta: è troppo poco, in corsia box si va piano. Così il piano può "
+    return (f"«Tempo perso per passare dai box» è {num(r.stop_s, 0)} s: è troppo poco, in corsia si va piano. Così il piano può "
             "avere soste o giri sbagliati. Correggilo in «Modifica i dati della gara».")
+
+
+def stop_kinds(r: Race) -> str:
+    """What is done at the stops, and that the time for the tyres is still to be filled in."""
+    every = round(r.tyre_every)
+    if every < 1:
+        return "Nessun cambio gomme previsto."
+    when = "a ogni sosta" if every == 1 else "una sosta sì e una no, dalla seconda" if every == 2 else f"ogni {every} soste"
+    return (f"Gomme nuove {when}" + (f": {num(r.tyre_s, 0)} s in più." if r.tyre_s > 0 else
+            ". Quanto tempo aggiungono non è ancora scritto né misurato, quindi il piano conta 0 s."))
 
 
 def lico_measured(m: Measured | None) -> str:
@@ -148,11 +160,11 @@ def rows(r: Race, p: Plan) -> list[tuple[str, ...]]:
     out = []
     for i, s in enumerate(p.stints):
         out.append((str(i + 1), s.driver or "nessuno libero", f"{clock(s.begin, r.start)} - {clock(s.end, r.start)}",
-                    f"{s.laps} ({s.first}-{s.first + s.laps - 1})", "pieno" if i == 0 else f"+{s.add * 100:.0f}%", window_text(s.window)))
+                    f"{s.laps} ({s.first}-{s.first + s.laps - 1})", "pieno" if i == 0 else f"+{s.add * 100:.0f}%{' e gomme' if s.tyres else ''}", window_text(s.window)))
     return out
 
 
-COLUMNS = ("Stint", "Pilota", "Orario", "Giri", "Carico", "Finestra sosta")
+COLUMNS = ("Stint", "Pilota", "Orario", "Giri", "Prima dello stint", "Finestra sosta")
 
 
 def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measured: bool) -> str:
@@ -160,7 +172,7 @@ def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measure
     verdict, why = lico_text(r, a, measured)
     lines = [f"PIANO GARA · {name}" if name else "PIANO GARA", f"{num(r.hours)} ore · {headline(r, p)}", limit_text(r), ""]
     for row in rows(r, p):
-        lines.append(f"{row[0]}. {row[1]} · {row[2]} · giri {row[3]} · carico {row[4]} · "
+        lines.append(f"{row[0]}. {row[1]} · {row[2]} · giri {row[3]} · prima: {row[4]} · "
                      + ("arrivo" if row[5] == "arrivo" else f"sosta: {row[5]}"))
     lines += ["", "Tempo di guida: " + ", ".join(f"{n} {clock(t)}" for n, t in p.driven().items()), "", f"{verdict}. {why}",
               wet_text(p, wet, r), SAFETY_CAR]

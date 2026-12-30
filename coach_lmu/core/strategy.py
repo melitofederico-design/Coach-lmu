@@ -17,6 +17,8 @@ class Race:
     tank_l: float = 100.0
     stop_s: float = 60.0               # lost by stopping, without the time to refuel
     refuel_s: float = 40.0             # to go from empty to full
+    tyre_s: float = 0.0                # more than a stop for fuel only, when the tyres are changed too
+    tyre_every: float = 2.0            # new tyres at every so many stops; 0: never
     reserve_laps: float = 1.0          # left on board at every stop
     wet_pct: float = 10.0              # slower lap in the rain
     lico_save_pct: float = 10.0
@@ -47,6 +49,15 @@ class Race:
         """The part of a full load that a lap takes: fuel or energy, whichever ends first."""
         return max(self.fuel_l / self.tank_l, self.energy_pct / 100)
 
+    def new_tyres(self, stop: int) -> bool:
+        """``stop`` counts from 1."""
+        every = round(self.tyre_every)
+        return every > 0 and stop % every == 0
+
+    def standing(self, stop: int) -> float:
+        """Lost at that stop, without the time to refuel."""
+        return self.stop_s + (self.tyre_s if self.new_tyres(stop) else 0.0)
+
     @property
     def energy_limits(self) -> bool:
         return self.energy_pct / 100 > self.fuel_l / self.tank_l
@@ -73,6 +84,7 @@ class Stint:
     end: float
     driver: str | None                 # None: nobody is free
     add: float                         # share taken on at the stop before it
+    tyres: bool                        # new ones at the stop before it
     window: tuple[int, int] | None     # laps between which the stop after it can be made without adding one
 
 
@@ -130,7 +142,7 @@ def _fills(lengths: list[int], share: float, reserve: float) -> list[float]:
 
 
 def _stop_time(r: Race, laps: int, stops: int, most: int, share: float) -> float:
-    return stops * r.stop_s + r.refuel_s * sum(_fills(_lengths(laps, stops, most), share, r.reserve_laps))
+    return sum(r.standing(i + 1) for i in range(stops)) + r.refuel_s * sum(_fills(_lengths(laps, stops, most), share, r.reserve_laps))
 
 
 def _distance(r: Race, stops: int, most: int, share: float, extra_s: float = 0.0) -> int:
@@ -180,14 +192,14 @@ def plan(r: Race, stops: int | None = None) -> Plan | None:
     spans, t = [], 0.0
     for i, k in enumerate(lengths):
         if i:
-            t += r.stop_s + r.refuel_s * fills[i - 1]
+            t += r.standing(i) + r.refuel_s * fills[i - 1]
         spans.append((t, t + k * r.lap_s))
         t = spans[-1][1]
     who = _assign(spans, parse_drivers(r.drivers), r.double)
     stints, first = [], 1
     for i, (k, (a, b)) in enumerate(zip(lengths, spans)):
         window = (max(1, laps - (n - i) * most), (i + 1) * most) if i < n else None
-        stints.append(Stint(k, first, a, b, who[i], fills[i - 1] if i else 0.0, window))
+        stints.append(Stint(k, first, a, b, who[i], fills[i - 1] if i else 0.0, i > 0 and r.new_tyres(i), window))
         first += k
     return Plan(laps, stints, t)
 

@@ -11,9 +11,11 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from coach_lmu.core.laps import LapTrace
-from coach_lmu.sources.base import CAR_FIELDS, CarState, ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.base import CAR_FIELDS, CarState, ScoringSample, SessionInfo, TelemetrySample, WHEEL_FIELDS
 
 _FUEL, _ENERGY = CAR_FIELDS.index("fuel"), CAR_FIELDS.index("virtual_energy")
+_WEAR = WHEEL_FIELDS.index("wear")
+_NEW_TYRE = 0.0005         # what is left of a tyre only goes up when another one is fitted
 _STANDING = 0.5            # m/s
 _STOPPED = 4               # mPitState while the crew works on the car (seen in the recordings)
 
@@ -29,6 +31,7 @@ class Passage:
     fill_s: float = 0.0                # with fuel or energy going in
     fuel_l_s: float = 0.0              # litres per second; 0: not measured
     energy_s: float = 0.0              # share per second
+    tyres: bool = False                # at least one changed
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -36,12 +39,14 @@ class Passage:
 
 @dataclass(frozen=True)
 class Stops:
-    lost_s: float = 0.0                # median; 0: not measured
+    lost_s: float = 0.0                # median, without changing tyres; 0: not measured
     complete: int = 0                  # stops with a refill behind ``lost_s``; 0: only drive-throughs, without the time standing
     through: int = 0
     fuel_l_s: float = 0.0
     energy_s: float = 0.0
     fills: int = 0
+    tyre_s: float = 0.0                # more when the tyres are changed; 0: not measured
+    tyre_stops: int = 0
 
     def refuel_s(self, tank_l: float, fuel_share: float, energy_share: float) -> float:
         """Seconds for a full load of what limits the stint, when both are filled together; 0: not measured."""
@@ -74,6 +79,8 @@ def _passage(info: SessionInfo, rows: list[tuple], i: int, j: int, speeds: list,
         spans = [(x, y) for r, x, y in ((fuel, a, b), (energy, c, d)) if r > 0]
         if spans:
             out = {"fuel_l_s": fuel, "energy_s": energy, "fill_s": max(y for _, y in spans) - min(x for x, _ in spans)}
+    if len(work) > 1 and any(b - a > _NEW_TYRE for x, y in zip(work, work[1:]) for a, b in zip(x[3], y[3])):
+        out["tyres"] = True
     before, after = rows[i][1] - cfg["stop_before_m"], rows[j - 1][1] + cfg["stop_after_m"]
     if i > 0 and garage == np.inf and rows[0][1] <= before and rows[-1][1] >= after:
         a = max(k for k in range(i + 1) if rows[k][1] <= before)
@@ -130,7 +137,7 @@ def passages(events, cfg: dict) -> list[Passage]:
                 speeds.append((e.elapsed_time, e.speed, e.elapsed_time - last_t))
             last_t = e.elapsed_time
         elif isinstance(e, CarState) and lane:
-            cars.append((e.elapsed_time, e.car[_FUEL], e.car[_ENERGY]))
+            cars.append((e.elapsed_time, e.car[_FUEL], e.car[_ENERGY], e.wheels[_WEAR::len(WHEEL_FIELDS)]))
     close()
     return out
 
@@ -147,18 +154,22 @@ def measure_stops(found: list[Passage], car: str, track: str, laps: list[LapTrac
     """The lane belongs to the track, the filling to the car."""
     mine = [p for p in found if p.car == car]
     med = lambda v: float(np.median(v)) if v else 0.0
-    full, through = [], []
+    full, through, tyres = [], [], []
     for p in mine if laps else ():
         if p.track != track or p.time_s <= 0:
             continue
         lost = p.time_s - p.fill_s - _racing(laps, p)
         if not 0 < lost <= cfg["stop_max_s"]:                                  # standing there for other reasons
             continue
-        if p.fill_s > 0:
+        if p.tyres:
+            tyres.append(lost)
+        elif p.fill_s > 0:
             full.append(lost)
         elif p.still_s < 1.0:
             through.append(lost)
     fuel, energy = [p.fuel_l_s for p in mine if p.fuel_l_s > 0], [p.energy_s for p in mine if p.energy_s > 0]
-    if not (full or through or fuel or energy):
+    if not (full or through or tyres or fuel or energy):
         return None
-    return Stops(med(full or through), len(full), len(through), med(fuel), med(energy), max(len(fuel), len(energy)))
+    base = med(full or through)                              # without one, how much is due to the tyres is not known
+    return Stops(base, len(full), len(through), med(fuel), med(energy), max(len(fuel), len(energy)),
+                 max(0.0, med(tyres) - base) if tyres and base else 0.0, len(tyres))

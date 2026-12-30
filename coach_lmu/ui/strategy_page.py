@@ -21,13 +21,15 @@ FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
           ("fuel_l", "Benzina a giro", 0.1, 30, 2, " l"),
           ("energy_pct", "Energia virtuale a giro (0 = non c'è)", 0, 50, 2, " %"),
           ("tank_l", "Benzina a bordo con il pieno", 5, 200, 1, " l"),
-          ("stop_s", "Tempo perso per una sosta, senza rifornire", 0, 600, 0, " s"),
-          ("refuel_s", "Tempo per rifornire da vuoto a pieno", 0, 600, 0, " s"),
+          ("stop_s", "Sosta: tempo perso per passare dai box", 0, 600, 0, " s"),
+          ("refuel_s", "Sosta: rifornimento da vuoto a pieno", 0, 600, 0, " s"),
+          ("tyre_s", "Sosta: secondi in più se cambi le gomme", 0, 300, 0, " s"),
+          ("tyre_every", "Gomme nuove ogni quante soste (0 = mai)", 0, 20, 0, ""),
           ("reserve_laps", "Riserva a ogni sosta", 0, 5, 1, " giri"),
           ("wet_pct", "Quanto è più lento il giro sul bagnato", 0, 60, 0, " %"),
           ("lico_save_pct", "Lico: quanto risparmi a giro", 0, 40, 1, " %"),
           ("lico_cost_s", "Lico: quanto perdi a giro", 0, 10, 2, " s"))
-MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "stop_s", "refuel_s", "lico_save_pct", "lico_cost_s"}
+MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "stop_s", "refuel_s", "tyre_s", "lico_save_pct", "lico_cost_s"}
 
 
 #: One colour per driver, only to follow a name along the race: the name is always written.
@@ -367,7 +369,7 @@ class StrategyPage(QWidget):
         self.source.setText(T.measure_text(m) + (" Hai cambiato qualche valore a mano." if m and self.by_hand == self.view.key_id else ""))
         self.reset_btn.setVisible(m is not None and self.by_hand == self.view.key_id)
         self.lico_note.setText(T.lico_measured(m))
-        self.stop_note.setText(T.stop_text(r, self.view.stops))
+        self.stop_note.setText(f"{T.stop_kinds(r)} {T.stop_text(r, self.view.stops)}")
         warning = T.stop_warning(r, self.cfg["strategy"]["stop_min_s"])
         self.warning.setText(warning)
         self.warning.setVisible(bool(warning))

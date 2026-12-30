@@ -66,6 +66,30 @@ def test_drivers():
     assert p.stints[-1].driver is None and "nessuno libero" in T.rows(MUSTANG, p)[-1]
 
 
+def test_fuel_only_then_fuel_and_tyres():
+    """Eight hours, four drivers with two stints each: new tyres every other stop, when the driver changes."""
+    r = Race(hours=8.0, lap_s=86.3, fuel_l=2.41, energy_pct=2.38, tank_l=103.0, stop_s=45.0, refuel_s=40.0, reserve_laps=0.2,
+             tyre_s=12.0, drivers="A\nB\nC\nD", double=True)
+    p = plan(r)
+    assert [s.tyres for s in p.stints] == [False, False, True, False, True, False, True, False]
+    assert [s.driver for s in p.stints] == list("AABBCCDD")
+    for i, (a, b) in enumerate(zip(p.stints, p.stints[1:]), 1):
+        assert b.begin - a.end == pytest.approx(45.0 + (12.0 if i % 2 == 0 else 0.0) + 40.0 * b.add)
+        assert b.tyres == (b.driver != a.driver)
+    assert "gomme" not in T.rows(r, p)[1][4] and T.rows(r, p)[2][4].endswith("e gomme")
+    assert "una sosta sì e una no" in T.stop_kinds(r) and "12 s in più" in T.stop_kinds(r)
+    assert "non è ancora scritto" in T.stop_kinds(replace(r, tyre_s=0.0))
+    assert not any(s.tyres for s in plan(replace(r, tyre_every=0.0)).stints)
+    assert all(s.tyres for s in plan(replace(r, tyre_every=1.0)).stints[1:])
+    assert plan(replace(r, tyre_s=0.0)).time_s < p.time_s or plan(replace(r, tyre_s=0.0)).laps >= p.laps
+    old = {k: v for k, v in r.as_dict().items() if not k.startswith("tyre")}       # a plan saved before
+    assert (Race.load(old).tyre_s, Race.load(old).tyre_every) == (0.0, 2.0)
+
+
+def test_the_start_can_be_written_with_a_dot():
+    assert T.clock(3600, "13.00") == T.clock(3600, "13:00") == "14:00"
+
+
 # --------------------------------------------------------------------------- is it worth it?
 
 

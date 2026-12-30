@@ -13,7 +13,7 @@ from coach_lmu.config import load_defaults
 from coach_lmu.core.analysis import analyze
 from coach_lmu.core.pitstop import Stops, measure_stops, passages
 from coach_lmu.core.strategy import Race, plan
-from coach_lmu.sources.base import ScoringSample, SessionInfo, TelemetrySample
+from coach_lmu.sources.base import WHEEL_FIELDS, ScoringSample, SessionInfo, TelemetrySample
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
 from test_regressions import record
 from test_strategy import _car
@@ -33,7 +33,7 @@ def clean():
     return events, [lap.trace for lap in analyze(events, load_defaults()).keys[0].valid_laps]
 
 
-def visit(events, trace, still=0.0, fuel=0.0, energy=0.0, lane_kmh=60.0, garage=False, leave=True):
+def visit(events, trace, still=0.0, fuel=0.0, energy=0.0, lane_kmh=60.0, garage=False, leave=True, tyres=False):
     """The laps of ``events``, then one that goes through a pit lane from 400 m before the line to 400 m after it, at a
     known speed, standing at the line for ``still`` seconds while ``fuel`` l/s and ``energy`` 1/s go in for 20 s."""
     tel = [e for e in events if isinstance(e, TelemetrySample)][-1]
@@ -58,7 +58,10 @@ def visit(events, trace, still=0.0, fuel=0.0, energy=0.0, lane_kmh=60.0, garage=
                                pit_state=4 if at_box else 0, in_garage=garage and at_box))
         out.append(replace(tel, elapsed_time=t, vel_x=0.0, vel_y=0.0, vel_z=-v))
         if k % 10 == 0:
-            out.append(_car(f, en, t))
+            c = _car(f, en, t)
+            left = 1.0 if tyres and stood > 22 else 0.8
+            out.append(replace(c, wheels=tuple(left if i % len(WHEEL_FIELDS) == WHEEL_FIELDS.index("wear") else 0.0
+                                               for i in range(len(c.wheels)))))
         d, t, k = d + v * 0.01, t + 0.01, k + 1
     return out
 
@@ -76,6 +79,18 @@ def test_a_whole_stop(clean):
     assert s.lost_s == pytest.approx(_lost(laps[0], 10.0), abs=1.0)            # 10 s standing without filling
     assert s.fuel_l_s == pytest.approx(4.0, rel=0.03) and s.energy_s == pytest.approx(0.025, rel=0.03)
     assert s.refuel_s(103.0, 0.0234, 0.0238) == pytest.approx(40.0, rel=0.03)  # the energy is slower and it is what ends first
+
+
+def test_the_time_for_the_tyres_is_kept_apart(clean):
+    events, laps = clean
+    fuel = passages(visit(events, laps[0], 30.0, 4.0, 0.025), CFG)
+    both = passages(visit(events, laps[0], 42.0, 4.0, 0.025, tyres=True), CFG)
+    assert [p.tyres for p in fuel + both] == [False, True]
+    s = measure_stops(fuel + both, fuel[0].car, fuel[0].track, laps, CFG)
+    assert s.tyre_s == pytest.approx(12.0, abs=0.5) and s.lost_s == pytest.approx(_lost(laps[0], 10.0), abs=1.0)
+    assert strategy.with_stops(RACE, s).tyre_s == 12.0 and "cambio gomme perdi altri 12 s" in T.stop_text(RACE, s)
+    alone = measure_stops(both, fuel[0].car, fuel[0].track, laps, CFG)          # nothing to compare it with
+    assert alone.lost_s == alone.tyre_s == 0 and alone.tyre_stops == 1
 
 
 def test_a_drive_through_and_an_unfinished_stop_complete_each_other(clean):
@@ -100,7 +115,7 @@ def test_what_is_not_a_stop(clean):
 
 
 def test_zero_seconds_are_corrected_or_at_least_said():
-    assert "0 s persi" in T.stop_warning(RACE, CFG["stop_min_s"]) and not T.stop_warning(replace(RACE, stop_s=30.0), CFG["stop_min_s"])
+    assert "è 0 s" in T.stop_warning(RACE, CFG["stop_min_s"]) and not T.stop_warning(replace(RACE, stop_s=30.0), CFG["stop_min_s"])
     s = Stops(32.0, 0, 1, 3.99, 0.025, 1)
     r = strategy.with_stops(RACE, s)
     assert (r.stop_s, r.refuel_s) == (32.0, 40.0)
