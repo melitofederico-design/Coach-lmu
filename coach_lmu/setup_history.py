@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from coach_lmu.core.laps import counted
 from coach_lmu.core import balance as B
 from coach_lmu.core import track
 from coach_lmu.core.carsetup import CarSetup, Difference, differences, same_car, same_track
@@ -114,6 +115,7 @@ def best_lap(sessions: list[tuple], setups: dict[int, CarSetup], refs: dict[int,
         return None
     lap_time, sid, when, lap, laps = min(laps_of, key=lambda x: x[:2])
     last, _, now = sessions[-1]
+    laps, now = counted(laps), counted(now)              # the record can be a warm-up lap, the comparison cannot
     then_ok = [len(x) for x in track.matched(laps, now, cfg)]
     changed = sid != last and then_ok[0] < min(len(laps), cfg["min_laps"])
     out = BestLap(sid, when, lap_time, lap.meta.get("fuel"), track.of(lap), track.typical(now), changed, sid == last, refs.get(sid, ""), setups.get(sid))

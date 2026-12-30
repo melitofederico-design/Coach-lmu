@@ -103,8 +103,8 @@ class HomePage(QWidget):
         self.hero, h = card("hero", (24, 20, 24, 22), 6)
         h.addWidget(label("PRONTO A GIRARE", "kicker"))
         self.title = label("Benvenuto", "h1", wrap=True)
-        self.subtitle = label("Entra in pista con LMU e avvia il coach: il primo giro valido diventa il tuo "
-                              "riferimento.", "muted", wrap=True)
+        self.subtitle = label("Entra in pista con LMU e avvia il coach: dopo il riscaldamento (uscita dai box e 4 giri) "
+                              "il primo giro valido diventa il tuo riferimento.", "muted", wrap=True)
         h.addWidget(self.title)
         h.addWidget(self.subtitle)
         h.addSpacing(10)

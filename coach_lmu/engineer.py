@@ -83,6 +83,8 @@ def load(db, cfg: dict, key_id: str = "", follow_fastest: bool = False) -> Engin
         return EngineerView([])
     key_id = key_id if key_id in keys else keys[0]
     sessions = db.traces_by_session(key_id)
+    if not sessions:                                     # only warm-up laps
+        return EngineerView(keys, key_id)
     sid, when, _ = sessions[-1]
     rivals = db.prior_rivals(key_id, sid + 1) if follow_fastest else []
     ref, rival = _reference(sessions, rivals, cfg)

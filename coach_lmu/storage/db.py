@@ -171,6 +171,8 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     """,
+    # v13: 1 = warm-up lap, only its time counts; NULL for the laps saved before (see _WARM)
+    "ALTER TABLE lap_traces ADD COLUMN warm INTEGER;",
 ]
 
 
@@ -186,6 +188,12 @@ def blob_to_trace(blob: bytes, lap_time: float, label: str, meta: dict) -> LapTr
     with np.load(io.BytesIO(blob)) as data:
         arrays = {name: data[name].astype(np.float64) for name in TRACE_CHANNELS}
     return LapTrace(**arrays, lap_time=lap_time, label=label, meta=meta)
+
+
+# Laps saved before v13 are not touched: the first four after the lap out are recognised by their number. The laps table
+# numbers a lap one higher than the traces do, so its first row is the lap out.
+_WARM = """COALESCE(t.warm, t.lap_number < 4 + (SELECT MIN(l.lap_number) FROM laps l
+           WHERE l.session_id = t.session_id AND l.game_session = t.game_session), 0)"""
 
 
 class Database:
@@ -247,19 +255,20 @@ class Database:
                                  (str(recording_path),)).fetchone()
 
     # -- lap traces (reference / ideal across sessions) ----------------------
-    def save_traces(self, session_id: int, key_id: str, traces: list[LapTrace]) -> None:
+    def save_traces(self, session_id: int, key_id: str, traces: list[LapTrace], warm: list[LapTrace] = ()) -> None:
         with self.conn:
             self.conn.executemany(
                 """INSERT OR REPLACE INTO lap_traces (session_id, key_id, game_session, lap_number,
-                   lap_time, data, fuel, track) VALUES (?,?,?,?,?,?,?,?)""",
+                   lap_time, data, fuel, track, warm) VALUES (?,?,?,?,?,?,?,?,?)""",
                 [(session_id, key_id, tr.meta["game_session"], tr.meta["lap_number"], tr.lap_time,
-                  trace_to_blob(tr), tr.meta.get("fuel"), json.dumps(tr.meta.get("track"))) for tr in traces],
+                  trace_to_blob(tr), tr.meta.get("fuel"), json.dumps(tr.meta.get("track")), w)
+                 for w, group in ((0, traces), (1, warm)) for tr in group],
             )
 
     def prior_traces(self, key_id: str, before_session_id: int) -> list[LapTrace]:
-        """Valid laps of this key recorded in earlier sessions (deterministic order)."""
+        """Valid laps of this key recorded in earlier sessions, without the warm-up ones (deterministic order)."""
         rows = self.conn.execute(
-            """SELECT * FROM lap_traces WHERE key_id = ? AND session_id < ?
+            f"""SELECT t.*, 0 AS is_warm FROM lap_traces t WHERE key_id = ? AND session_id < ? AND NOT {_WARM}
                ORDER BY session_id, game_session, lap_number""", (key_id, before_session_id)).fetchall()
         return [self._own_trace(r) for r in rows]
 
@@ -268,19 +277,21 @@ class Database:
         return blob_to_trace(r["data"], r["lap_time"], f"#{r['session_id']} S{r['game_session']} giro {r['lap_number']}",
                              {"session_id": r["session_id"], "game_session": r["game_session"],
                               "lap_number": r["lap_number"], "fuel": r["fuel"],
-                              "track": json.loads(r["track"]) if r["track"] else None})
+                              "track": json.loads(r["track"]) if r["track"] else None, "warm": bool(r["is_warm"])})
 
     def progress_keys(self) -> list[str]:
         """Keys with saved valid laps, the one driven last first."""
         return [r[0] for r in self.conn.execute(
             "SELECT key_id, MAX(session_id) AS last FROM lap_traces GROUP BY key_id ORDER BY last DESC, key_id")]
 
-    def traces_by_session(self, key_id: str) -> list[tuple[int, str, list[LapTrace]]]:
-        """(session id, UTC date, its valid laps) for this key, oldest first."""
+    def traces_by_session(self, key_id: str, warm: bool = False) -> list[tuple[int, str, list[LapTrace]]]:
+        """(session id, UTC date, its valid laps) for this key, oldest first; ``warm``: the warm-up laps too."""
         out: dict[int, tuple[int, str, list[LapTrace]]] = {}
         for r in self.conn.execute(
-                """SELECT t.*, s.recorded_at FROM lap_traces t JOIN sessions s ON s.id = t.session_id
+                f"""SELECT t.*, s.recorded_at, {_WARM} AS is_warm FROM lap_traces t JOIN sessions s ON s.id = t.session_id
                    WHERE t.key_id = ? ORDER BY t.session_id, t.game_session, t.lap_number""", (key_id,)):
+            if r["is_warm"] and not warm:
+                continue
             out.setdefault(r["session_id"], (r["session_id"], r["recorded_at"], []))[2].append(self._own_trace(r))
         return list(out.values())
 

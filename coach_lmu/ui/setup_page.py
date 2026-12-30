@@ -42,12 +42,14 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     """Everything the page shows for one key (default: the one driven last). Reads files: not for the GUI thread."""
     from pathlib import Path
     from coach_lmu.core.analysis import track_id
+    from coach_lmu.core.laps import counted
     from coach_lmu.storage.recording import RecordingError, read_all
     keys = db.progress_keys()
     if not keys:
         return SetupView([])
     key_id = key_id if key_id in keys else keys[0]
-    sessions = db.traces_by_session(key_id)
+    everything = db.traces_by_session(key_id, warm=True)                 # a record counts even in the warm-up, the rest does not
+    sessions = [(sid, when, counted(laps)) for sid, when, laps in everything if counted(laps)] or everything
     last = sessions[-1][0]
     mine = for_car(RefKey.from_id(key_id), saved_setups())
     keep_files(db, key_id, mine)
@@ -58,20 +60,21 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     v = SetupView(keys, key_id, setups_dir() is not None, mine, last,
                   rows[last]["ref"] if last in rows else "", setups.get(last), trials(sessions, setups, cfg["setup"], corners, bal))
     v.small_effect = bal["small_effect"]
-    v.best = best_lap(sessions, setups, {sid: r["ref"] for sid, r in rows.items()}, cfg["setup"], corners, bal)
+    v.best = best_lap(everything, setups, {sid: r["ref"] for sid, r in rows.items()}, cfg["setup"], corners, bal)
     if v.best and v.best.session_id in rows:
         v.best.raw = rows[v.best.session_id]["raw"]
     v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
     laps = track.alike(sessions[-1][2], v.track, v.cfg)
     v.laps_used = len(laps), len(sessions[-1][2])
-    model = B.fit(laps, bal)
-    if model is not None and corners and len(laps) >= bal["min_laps"]:
+    laps = counted(laps)
+    model = B.fit(laps, bal) if len(laps) >= bal["min_laps"] else None
+    if model is not None and corners:
         v.measured = True
         v.seen = B.findings(B.measure(laps, corners, model, bal), bal)
         since = v.best.since if v.best else None
         # with another steering lock the same steering means another angle
         if v.best and not v.best.is_last and not (since and any(d.field == "CONTROLS.SteerLock" for d in since.changes)):
-            then = next(laps for sid, _, laps in sessions if sid == v.best.session_id)
+            then = next(counted(laps) for sid, _, laps in everything if sid == v.best.session_id)
             v.seen = B.compare(v.seen, laps, track.alike(then, v.track, v.cfg), corners, bal)
     if not with_tyres:                                   # they need the whole recording
         return v

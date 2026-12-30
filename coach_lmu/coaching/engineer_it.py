@@ -212,13 +212,13 @@ def decision_text(row: dict, o: Outcome) -> str:
             "unclear": "Non si può dire: tieni quello che ti piace di più."}[o.kind]
 
 
-def plan(d: Debrief, action: str, prediction: str, setup_ref: str, setup_trial: bool = False) -> list[tuple[str, str]]:
+def plan(d: Debrief, action: str, prediction: str, setup_ref: str, setup_trial: bool = False, warm: int = 4) -> list[tuple[str, str]]:
     """The next run, line by line."""
     fuel = (f"Parti con circa il {100 * d.fuel:.0f}% del serbatoio, come l'ultima volta." if d.fuel is not None
             else "La stessa quantità dell'ultima volta.") + " Se cambia troppo, il confronto non vale."
     name = setup_ref.split("/")[-1]
     return [("Obiettivo", action or "Raccogliere giri puliti, senza cambiare niente."),
-            ("Giri", f"1 di uscita, 2 per scaldare le gomme, {RUN} da misurare, 1 di rientro."),
+            ("Giri", f"1 di uscita, {warm} per scaldare le gomme (non contano), {RUN} da misurare, 1 di rientro."),
             ("Benzina", fuel),
             ("Assetto", "Solo la modifica della prova." if setup_trial else f"«{name}», senza modifiche." if name else "Lo stesso dell'ultima volta, senza modifiche."),
             ("Non toccare", "Tutto il resto. Se cambi due cose insieme, non sappiamo quale ha funzionato."),

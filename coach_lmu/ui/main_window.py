@@ -493,7 +493,7 @@ class MainWindow(QMainWindow):
                 wanted = key_id if key_id is not None else keys[0] if keys else None
                 if not wanted:
                     return keys, None
-                return keys, progress(db.traces_by_session(wanted), db.corner_map(track_id(RefKey.from_id(wanted))),
+                return keys, progress(db.traces_by_session(wanted, warm=True), db.corner_map(track_id(RefKey.from_id(wanted))),
                                       self.load_config())
             finally:
                 db.close()

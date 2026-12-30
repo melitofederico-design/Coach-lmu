@@ -22,6 +22,7 @@ step_m = 1.0
 edge_fill_m = 5.0                # a lap whose first/last sample is this close to the line covers it
 
 [lap_filter]
+warmup_laps = 4                  # laps after the one out of the pits that never count for the braking points and the advice
 min_sample_fraction = 0.95       # of expected samples
 spin_speed_drop_kmh = 60.0       # speed loss ...
 spin_speed_drop_window_s = 1.0   # ... within this window

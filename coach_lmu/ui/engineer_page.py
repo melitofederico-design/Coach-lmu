@@ -68,7 +68,8 @@ class EngineerPage(QWidget):
         lay.addWidget(self.key_box)
         self.tabs = ChipChoice([("debrief", "Debrief"), ("plan", "Prossima uscita"), ("diary", "Diario")], "debrief", self._tab)
         lay.addWidget(self.tabs)
-        self.empty = label("Guida qualche giro valido con il coach acceso: poi qui trovi cosa ne pensa l'ingegnere.", wrap=True)
+        self.empty = label("Guida con il coach acceso: dopo l'uscita dai box e 4 giri di riscaldamento, qui trovi cosa ne pensa "
+                           "l'ingegnere dei giri validi.", wrap=True)
         lay.addWidget(self.empty)
         self.stack = QWidget()
         sl = QVBoxLayout(self.stack)
@@ -143,7 +144,7 @@ class EngineerPage(QWidget):
             c, l = card("advice", (18, 14, 18, 16))
             l.addWidget(label("PROVA IN CORSO", "kicker"))
             l.addWidget(label(r["title"], "h2", wrap=True))
-            l.addLayout(_lines([("Cosa fare", r["action"]), ("Come va", T.outcome_text(r, v.outcome, self._setup_cfg())),
+            l.addLayout(_lines([("Cosa fare", r["action"]), ("Come va", T.outcome_text(r, v.outcome, self._cfg()["setup"])),
                                 ("Come lo verifichiamo", r["prediction"])], 0))
             self.stop_btn = QPushButton("Interrompi la prova")
             self.stop_btn.clicked.connect(lambda _=False, i=r["id"]: self.trial_stopped.emit(i))
@@ -172,10 +173,10 @@ class EngineerPage(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
 
-    def _setup_cfg(self) -> dict:
+    def _cfg(self) -> dict:
         from coach_lmu.config import load_config
         from coach_lmu.storage import paths
-        return load_config(paths.user_config_path())["setup"]
+        return load_config(paths.user_config_path())
 
     def _topic(self, t, active: bool) -> None:
         title, lines = T.topic_text(t, self.view.rival)
@@ -251,7 +252,7 @@ class EngineerPage(QWidget):
             action, prediction = lines[2], lines[4]
         c, l = card(spacing=10)
         l.addWidget(label("PROSSIMA USCITA", "kicker"))
-        l.addLayout(_lines(T.plan(v.report, action, prediction, v.setup_ref, setup_trial), 0))
+        l.addLayout(_lines(T.plan(v.report, action, prediction, v.setup_ref, setup_trial, self._cfg()["lap_filter"]["warmup_laps"]), 0))
         if v.trial is None and v.report.topics:
             l.addWidget(label("Per farmi controllare il risultato, premi «Provo questa» nel debrief prima di guidare.", "muted", wrap=True))
         self.plan_box.addWidget(c)

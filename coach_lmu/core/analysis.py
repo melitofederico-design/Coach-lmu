@@ -105,6 +105,11 @@ class KeyAnalysis:
     def valid_laps(self) -> list[LapResult]:
         return [lap for lap in self.laps if lap.valid and lap.trace is not None]
 
+    @property
+    def warm_up_laps(self) -> list[LapResult]:
+        """Good laps that count only as lap times, not for the braking points."""
+        return [lap for lap in self.laps if lap.status.reasons == [lap_filter.WARM_UP] and lap.trace is not None]
+
 
 @dataclass
 class SessionAnalysis:
@@ -184,6 +189,7 @@ def analyze(events: Iterable[Event], cfg: dict, prior: PriorSource = None,
             res.trace.meta["fuel"] = raw.fuel
             res.trace.meta["track"] = raw.track_meta()
         results.append(res)
+    lap_filter.mark_warm_up([(r.raw.game_session, r.status) for r in results], cfg["lap_filter"]["warmup_laps"])
 
     keys: list[RefKey] = []
     for r in results:

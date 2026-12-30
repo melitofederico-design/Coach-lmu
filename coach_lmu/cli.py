@@ -261,7 +261,7 @@ def _analyze_session(ref: str):
         coachings = {}
         for ka in analysis.keys:
             key_id = ka.key.as_id()
-            db.save_traces(sid, key_id, [lap.trace for lap in ka.valid_laps])
+            db.save_traces(sid, key_id, [lap.trace for lap in ka.valid_laps], [lap.trace for lap in ka.warm_up_laps])
             if ka.corners:
                 db.save_corner_map(track_id(ka.key), ka.corners)
             co = coach(ka, config, db.previous_advice(key_id, sid))

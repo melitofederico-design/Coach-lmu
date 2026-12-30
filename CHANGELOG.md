@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.17.0
+- I 4 giri dopo ogni uscita dai box sono riscaldamento: non contano più per i punti di frenata, il beep, i consigli, l'ingegnere e i confronti di assetto. Uscita, rientro e giri tagliati erano già esclusi.
+- Vale anche per i giri già salvati, che non vengono modificati. Un tempo record fatto nel riscaldamento resta visibile in «Progressi» e in «Assetto».
+- Durante il riscaldamento la radio non ti giudica.
+
 ## 0.16.0
 - L'ingegnere ti parla in pista. Mentre c'è una prova aperta ti ricorda cosa provare, ti dice quando ci riesci, conta i giri buoni e ti avvisa se un giro è da scartare.
 - Parla solo in rettilineo, con meno di 12 parole, e solo se serve. Sta zitto con un'auto vicina.

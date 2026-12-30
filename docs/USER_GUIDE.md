@@ -43,7 +43,7 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
 2. In «In pista» scegli **su cosa lavori oggi**: Automatico, Frenata, Velocità in curva, Uscita e gas, Costanza. La voce darà solo consigli su quel tema; se non ce ne sono, usa quelli automatici e te lo dice.
 3. Premi **«Avvia il coach»** e torna in gioco. L'app resta aperta e mostra connessione e riferimento.
-4. Guida. Il primo giro valido diventa il riferimento; se hai già guidato con quella auto su quella pista, c'è già dal primo giro.
+4. Guida. L'uscita dai box e i 4 giri dopo sono riscaldamento e non contano: il primo giro valido dopo diventa il riferimento. Se hai già guidato con quella auto su quella pista, delta e beep ci sono da subito.
 5. Premi **«Termina sessione e analizza»**: la sessione viene salvata e si apre l'analisi. Se chiudi la finestra mentre il coach è acceso, la sessione viene salvata lo stesso.
 
 ## Chi vuoi seguire
@@ -189,7 +189,9 @@ Ogni dato ha un indice di **confidenza**: con pochi giri, o se sei incostante, �
 - Le stime («stima») si basano sulla decelerazione più forte che hai già raggiunto in quella curva con quell'auto.
 
 ## Quali giri contano
-Per il riferimento valgono solo i giri validi e completi. Sono esclusi: giri invalidati (track limits), out lap e in lap, giri con passaggio ai box, testacoda o incidenti, giri con dati mancanti. Asciutto e bagnato, auto, pista e mescola hanno riferimenti separati.
+Per il riferimento e i punti di frenata valgono solo i giri validi e completi. Sono esclusi: il giro di uscita dai box e i **4 giri di riscaldamento** dopo ogni uscita, il giro di rientro, i giri tagliati (track limits), giri con passaggio ai box, testacoda o incidenti, giri con dati mancanti. Asciutto e bagnato, auto, pista e mescola hanno riferimenti separati.
+
+Un record fatto nel riscaldamento, per esempio in qualifica, resta visibile in **Progressi** e in **Assetto del tuo giro migliore**, ma non sposta il beep né i consigli. Per cambiare il numero di giri: `warmup_laps` nella sezione `[lap_filter]` (vedi «Personalizzare»).
 
 ## Riga di comando (facoltativa)
 Tutto quello che fa la finestra principale si può fare anche da PowerShell con `CoachLMU-cli.exe`, nella cartella di installazione (di solito `%LOCALAPPDATA%\Programs\Coach LMU`). Nei comandi qui sotto `coach-lmu` sta per `CoachLMU-cli.exe` (oppure, nella versione Python, `.venv\Scripts\python.exe -m coach_lmu`).

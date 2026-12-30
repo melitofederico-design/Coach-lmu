@@ -318,7 +318,8 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             current = max((lap for ka in analysis.keys for lap in ka.laps), key=lambda lap: lap.raw.index)
             ka = next(k for k in analysis.keys if current in k.laps)
             if ka.reference is None or not ka.corners:
-                return ReferenceBundle(None, [], "Nessun riferimento: completa un giro valido.")
+                return ReferenceBundle(None, [], "Nessun riferimento: arriva con il primo giro valido dopo il riscaldamento "
+                                                 f"(uscita dai box e {cfg['lap_filter']['warmup_laps']} giri).")
             ref_metrics = [s.ref for s in ka.corner_summaries]
             live_ref = LiveReference.build(ka.key.as_id(), ka.reference, ka.corners, ref_metrics,
                                            cfg["metrics"]["exit_speed_distance_m"], ka.targets)
@@ -340,6 +341,24 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
     return run
 
 
+def _warm_left(last, laps, warm: int) -> int:
+    """Laps after ``last`` that will still be warm-up."""
+    from coach_lmu.core.lap_filter import IN_LAP, OUT_LAP, WARM_UP
+    if IN_LAP in last.status.reasons:                      # the next one is a lap out
+        return warm + 1 if warm else 0
+    if OUT_LAP in last.status.reasons:
+        return warm
+    if WARM_UP not in last.status.reasons:
+        return 0
+    done = 0
+    for lap in sorted(laps, key=lambda lap: -lap.raw.index):
+        if lap.raw.index <= last.raw.index:
+            if WARM_UP not in lap.status.reasons:
+                break
+            done += 1
+    return max(0, warm - done)
+
+
 def trial_status(db, ka, cfg: dict, before: dict) -> TrialStatus | None:
     """The trial under way for this car, track and conditions, and what the last lap is worth to it."""
     from coach_lmu.core import lap_filter, track
@@ -354,13 +373,15 @@ def trial_status(db, ka, cfg: dict, before: dict) -> TrialStatus | None:
     usual, laps = before[row["id"]]
     good = [lap.trace for lap in ka.valid_laps]
     out = TrialStatus(row, laps + len(track.alike(good, usual, cfg["setup"])))
+    warm = cfg["lap_filter"]["warmup_laps"]
     closed = [lap for lap in ka.laps if lap.raw.closed]
-    if not closed:
-        return out
+    if not closed:                                         # leaving the pits
+        return replace(out, lap=min(lap.raw.lap_number for lap in ka.laps) - 1, warm_left=warm + 1) if warm else out
     last = max(closed, key=lambda lap: lap.raw.index)
     why = set(last.status.reasons)
     pits = {lap_filter.OUT_LAP, lap_filter.IN_LAP, lap_filter.PIT}
-    return replace(out, lap=last.raw.lap_number, lost=bool(why & {lap_filter.INVALID, lap_filter.SPIN}) and not why & pits,
+    return replace(out, lap=last.raw.lap_number, lost=bool(why & {lap_filter.INVALID, lap_filter.SPIN}) and not why & (pits | {lap_filter.WARM_UP}),
+                   warm_left=_warm_left(last, ka.laps, warm),
                    track_changed=bool(track.differs(last.raw.track_meta() or {}, usual, cfg["setup"])))
 
 

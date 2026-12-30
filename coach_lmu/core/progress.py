@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from coach_lmu.core.corners import CornerDef, detect_corners, match_corners
-from coach_lmu.core.laps import LapTrace
+from coach_lmu.core.laps import LapTrace, counted
 
 
 @dataclass
@@ -40,12 +40,13 @@ class Progress:
 
 
 def progress(sessions: list[tuple[int, str, list[LapTrace]]], stored: list[CornerDef], cfg: dict) -> Progress:
-    sessions = [s for s in sessions if s[2]]
+    best_of = {sid: min(t.lap_time for t in laps) for sid, _, laps in sessions if laps}          # a record is a record ...
+    sessions = [(sid, date, counted(laps) or laps) for sid, date, laps in sessions if laps]     # ... the rest without warm-up
     points = []
     for sid, date, laps in sessions:
         times = [t.lap_time for t in laps]
         fuels = [t.meta["fuel"] for t in laps if t.meta.get("fuel") is not None]
-        points.append(SessionPoint(sid, date, len(laps), min(times), float(np.median(times)),
+        points.append(SessionPoint(sid, date, len(laps), best_of[sid], float(np.median(times)),
                                    float(np.std(times, ddof=1)) if len(times) >= 3 else None,
                                    float(np.median(fuels)) if fuels else None))
     if len(sessions) < 2:

@@ -2,7 +2,24 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # Qt tests run without a display
 
+import functools
+
 import pytest
+
+from coach_lmu import config as _config
+
+_defaults = _config.load_defaults
+
+
+@functools.wraps(_defaults)
+def _no_warm_up():
+    """The synthetic sessions of the tests are short: every lap counts. test_warmup.py uses the real value."""
+    cfg = _defaults()
+    cfg["lap_filter"]["warmup_laps"] = 0
+    return cfg
+
+
+_config.load_defaults = _no_warm_up
 
 from coach_lmu.sources.synthetic import SyntheticScenario, SyntheticSource
 

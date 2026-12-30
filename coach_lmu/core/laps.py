@@ -97,6 +97,11 @@ class LapTrace:
         return self.at("t", d)
 
 
+def counted(laps: list[LapTrace]) -> list[LapTrace]:
+    """Without the warm-up laps, kept only for their lap time."""
+    return [t for t in laps if not t.meta.get("warm")]
+
+
 # --------------------------------------------------------------------------- split
 
 

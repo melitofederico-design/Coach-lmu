@@ -16,6 +16,7 @@ PIT = "passaggio ai box"
 SPIN = "testacoda o incidente"
 INCOMPLETE = "giro incompleto"
 FEW_SAMPLES = "campioni insufficienti"
+WARM_UP = "riscaldamento"
 
 
 @dataclass
@@ -82,6 +83,23 @@ def classify(lap: RawLap, cfg: dict, rate_hz: float) -> LapStatus:
     if st.spin_at_t is not None:
         st.reasons.append(SPIN)
     return st
+
+
+def mark_warm_up(laps: list[tuple[int, LapStatus]], n: int) -> None:
+    """Add WARM_UP to the first ``n`` laps after leaving the pits, or after the start of a session or recording.
+
+    ``laps``: (game session, status) of every lap, in order.
+    """
+    session, driven = None, 0
+    for i, (game_session, st) in enumerate(laps):
+        if game_session != session:
+            session, driven = game_session, 0
+        if OUT_LAP in st.reasons or (i == 0 and INCOMPLETE in st.reasons):
+            driven = 0
+            continue
+        driven += 1
+        if driven <= n:
+            st.reasons.append(WARM_UP)
 
 
 def telemetry_rate(laps: list[RawLap]) -> float:

@@ -25,6 +25,7 @@ class TrialStatus:
     laps: int                          # good laps since the trial started, earlier sessions included
     lap: int = -1                      # the last lap completed
     lost: bool = False                 # it cannot be used, and not because of the pits
+    warm_left: int = 0                 # laps after ``lap`` that do not count yet: tyres
     track_changed: bool = False        # compared with the laps the trial started from
 
 
@@ -104,6 +105,9 @@ class Radio:
         self.near = me is not None and any(not c.player and not c.in_pits and abs(c.ahead_m) <= self.r["near_ahead_m"]
                                            and abs(c.left_m) <= self.r["near_side_m"] for c in f.cars)
 
+    def _warm(self, lap: int) -> bool:
+        return lap - self.status.lap <= self.status.warm_left
+
     def _corner(self):
         if self.ref is None or self.status is None:
             return None
@@ -123,7 +127,7 @@ class Radio:
             return
         trial = self.status.trial
         ok = attempt(trial, r, self.limit_m, self.e["done_share"])
-        if state.lap == self.first_lap:
+        if state.lap == self.first_lap or self._warm(state.lap):
             self.done = None if ok is None else False
             return
         lost = wide = False
@@ -153,6 +157,8 @@ class Radio:
         if self.done is None and self.reminded_lap is not None:          # cannot be told live: once is enough
             return out
         if self.reminded_lap is not None and state.lap - self.reminded_lap < self.r["repeat_laps"]:
+            return out
+        if self._warm(state.lap + (state.d > c.target_d)):                # the next time through the corner
             return out
         text = T.radio_reminder(self.status.trial, c.name)
         a, b = self._straight(text, c.target_d)
