@@ -25,6 +25,10 @@ class AutoRule:
         self._was_running = self._asked_stop = self._hold = self._moved = False
         self._why, self._since = "", 0.0
 
+    def hold(self) -> None:
+        """The start failed: do not try again every second, only after the next time in the pits."""
+        self._hold = True
+
     def update(self, p: Presence, running: bool) -> str | None:
         moving = p.open and p.alive and p.driving and p.speed >= self.cfg["start_speed_ms"]
         parked = p.alive and p.in_pits and not moving

@@ -405,7 +405,17 @@ class MainWindow(QMainWindow):
             return
         self.setup.arrange.setChecked(False)                 # closes the HUD preview
         self._stopped_alone = False
-        self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path, panel=self.home.live)
+        try:
+            self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path, panel=self.home.live)
+        except Exception as exc:
+            import traceback
+            _log_error(traceback.format_exc())
+            self.rule.hold()
+            why = "non posso scrivere la registrazione: controlla lo spazio sul disco" if isinstance(exc, OSError) else "errore inatteso"
+            self.status.setText(f"Coach non avviato: {why}. I dettagli sono in crash.log.")
+            self.live_state.setText("○  Coach non avviato")
+            self._buttons()
+            return
         self.run.done.connect(self._live_done, Qt.ConnectionType.QueuedConnection)
         self.home.set_live(True)
         self.live_state.setText("●  Coach in corso")

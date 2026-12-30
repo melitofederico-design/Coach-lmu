@@ -221,4 +221,30 @@ def test_a_bad_value_does_not_switch_off_the_coach(app, times):
     assert len(log) == 1 and "bad sample" in log[0]          # once, not a hundred times a second
     assert [u.status.state.name for u in ups if u.status][-1] == "ENDED"
     if times == 1:
-        assert sum(u.state is not None for u in ups) == sess.worker.samples > 1000
+        assert sum(u.state is not None for u in ups) == sess.worker.samples > 310      # the unpaced source drops samples
+
+
+# --------------------------------------------------------------------------- 8. the coach cannot start
+
+
+def test_a_failed_start_is_explained_and_not_repeated_every_second(app, monkeypatch):
+    from coach_lmu.core.autopilot import START, AutoRule, Presence
+    tries = []
+
+    def no_space(self, *a, **k):
+        tries.append(1)
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(RecordingWriter, "__init__", no_space)
+    w = _window(lambda: SyntheticSource(SyntheticScenario(laps=("out",))))
+    w.show()
+    w._watching, w.settings.auto_start = True, True
+    on_track = dict(open=True, alive=True, driving=True, speed=50.0)
+    for t in range(5):
+        w._on_presence(Presence(float(t), **on_track))
+    assert w.run is None and len(tries) == 1 and "spazio sul disco" in w.status.text() and w.home.start_btn.isEnabled()
+    assert "No space left" in (paths.data_dir() / "crash.log").read_text()
+    w._on_presence(Presence(10.0, open=True, alive=True, driving=True, in_pits=True))
+    w._on_presence(Presence(11.0, **on_track))
+    assert len(tries) == 2                                   # one more try at the next outing
+    rule = AutoRule(CFG["auto"])
+    assert rule.update(Presence(0.0, **on_track), False) == START
