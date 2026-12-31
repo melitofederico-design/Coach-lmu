@@ -166,7 +166,7 @@ _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
     ("wet", ""): ((TC, +1), (CUT, +1), (ARB_R, -1), (ARB_F, -1), (WING, +1), (HEIGHT_F, +1)),
 }
 # known for the dry, or for another effect of the same setting: for these problems it is only a rule of thumb
-_LOOSE = {"wet": None, "long": {(WING, +1), (BIAS, +1)}, "wear_front": {(ARB_F, -1), (BIAS, +1)},
+_LOOSE = {"wet": None, "lock_inner": {(ARB_F, -1)}, "long": {(WING, +1), (BIAS, +1)}, "wear_front": {(ARB_F, -1), (BIAS, +1)},
           "wear_rear": {(TC, +1), (CUT, +1), (ARB_R, -1), (BIAS, -1)}}
 
 

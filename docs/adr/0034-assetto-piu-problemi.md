@@ -20,4 +20,4 @@ La pagina copriva 11 situazioni con 17 regolazioni e una proposta alla volta: il
 - Forum Steam di LMU: https://steamcommunity.com/app/2399420/discussions/0/4853281047676507449 (contestata da altri, precede l'ultima fisica)
 
 ## Limiti
-La temperatura ottimale pubblicata da LMU vale sempre -181 °C, quindi non è usabile. Le letture sono 10 al secondo: un bloccaggio breve può sfuggire.
+La temperatura ottimale pubblicata da LMU vale sempre -181 °C, quindi non è usabile. La guida ufficiale indica 85-95 °C, ma solo per le LMP3: non la applichiamo alle altre classi. Le letture sono 10 al secondo: un bloccaggio breve può sfuggire.

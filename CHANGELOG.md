@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.28.0
+- «Assetto»: scegli tra 25 problemi divisi per tema, dalla frenata alle gomme, compresi fine stint e bagnato.
+- Ogni consiglio dice perché aiuta, cosa può peggiorare e da dove viene. Sotto trovi le alternative, nell'ordine in cui provarle.
+- Per frenata, trazione, gomme e altezza da terra vedi cosa hanno registrato i sensori della tua auto.
+
 ## 0.27.0
 - «Strategia»: il piano si esporta come immagine o PDF, con grafico, turni, soste e dati di ogni pilota. Puoi anche copiarlo come immagine e incollarlo nella chat della squadra.
 
