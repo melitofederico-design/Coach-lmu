@@ -124,6 +124,9 @@ def test_the_card_in_the_window(tmp_path):
     page.race = RACE
     page._fill()
     assert page.each_boxes["B"][1].value() == 2.50 and "C: 38 giri" in page.each_note.text()
+    grid = page.each_grid
+    assert [grid.itemAtPosition(0, k).widget().text() for k in (1, 2, 3)] == ["Benzina a giro", "Energia a giro", "Tempo sul giro"]
+    assert grid.itemAtPosition(2, 2).widget() is page.each_boxes["B"][1]
     page.each_boxes["D"][1].setValue(2.70)
     assert ("D", 0.0, 2.70, 0.0) in page.race.each and "D: 36 giri" in page.each_note.text()
     page.drivers.setPlainText("A\nB\nD")

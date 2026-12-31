@@ -399,7 +399,9 @@ class StrategyPage(QWidget):
                 w.hide()
                 w.deleteLater()
         self.each_boxes = {}
-        for i, n in enumerate(names):
+        for k, text in enumerate(("Benzina a giro", "Energia a giro", "Tempo sul giro") if names else (), 1):
+            self.each_grid.addWidget(label(text, "muted"), 0, k)
+        for i, n in enumerate(names, 1):
             self.each_grid.addWidget(label(n), i, 0)
             row = []
             for k, (hi, digits, unit) in enumerate(((30, 2, " l"), (50, 2, " %"), (900, 1, ""))):

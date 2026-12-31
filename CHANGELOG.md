@@ -2,6 +2,9 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.26.2
+- «Strategia»: le caselle dei singoli piloti hanno l'intestazione, benzina, energia e tempo sul giro.
+
 ## 0.26.1
 - «Strategia»: i tempi sul giro si leggono e si scrivono con i minuti, per esempio 1:26,3. Puoi ancora scrivere i secondi, 86,3.
 
