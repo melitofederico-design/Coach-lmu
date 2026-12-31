@@ -91,7 +91,7 @@ class LiveController(QObject):
             if self.overlay is not None:
                 self.overlay.set_wall(u.wall)
             if self.panel is not None:
-                self.panel.set_wall(u.wall if self.settings.pit_wall else None)
+                self.panel.set_wall(u.wall if self.settings.wall_on else None)
         if u.status is not None:
             text = STATE_TEXT.get(u.status.state, u.status.state.value)
             if u.status.message:
@@ -139,7 +139,7 @@ class LiveController(QObject):
         self.session.worker.race_coach.mode = s.traffic
         self.session.worker.wall_voice = s.pit_wall
         if self.panel is not None:
-            self.panel.set_wall(self._wall if s.pit_wall else None)
+            self.panel.set_wall(self._wall if s.wall_on else None)
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
         tracker = self.session.worker.tracker
         tracker.beep_kinds = frozenset(k for k, on in (("brake", s.beep_brake), ("gas", s.beep_gas)) if on)

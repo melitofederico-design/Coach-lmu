@@ -145,7 +145,7 @@ def test_pit_wall_on_the_hud_and_in_the_window(themed):
             assert QFontMetrics(theme.px_font(px)).horizontalAdvance(text) <= room, text
         _keep(e, f"hud-wall-{i}")
         assert not e.grab().isNull()
-    off = Overlay(OverlaySettings(pit_wall=False))
+    off = Overlay(OverlaySettings(wall_box=False))
     off.setVisible(True)
     off.set_wall(push)
     assert not off.elements["wall"].isVisible()

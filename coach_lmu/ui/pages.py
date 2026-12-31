@@ -905,7 +905,7 @@ class SettingsPage(QWidget):
         self.traffic = ChipChoice([("off", "No"), ("classes", "Classi più veloci in arrivo"),
                                    ("all", "Anche auto affiancate (sperimentale)")], settings.traffic, self._traffic)
         self._row(g, "Traffico", self.traffic)
-        self.pit_wall = ChipChoice([("on", "Voce e riquadro nell'HUD"), ("off", "No")], "on", self._pit_wall)
+        self.pit_wall = ChipChoice([("on", "Avvisi a voce"), ("off", "No")], "on", self._pit_wall)
         self._row(g, "Muretto in gara", self.pit_wall)
         self.voice_combo = QComboBox()
         self.voice_test = QPushButton("▶  Prova la voce")
@@ -954,9 +954,10 @@ class SettingsPage(QWidget):
         bl = QGridLayout(box)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(8)
-        for i, (key, cls) in enumerate((k, c) for k, c in ELEMENTS.items() if k != "wall"):     # it has its own choice
-            b = chip(cls.label, key in settings.elements)
+        for i, (key, cls) in enumerate((k, c) for k, c in ELEMENTS.items()):
+            b = chip("Muretto, solo in gara" if key == "wall" else cls.label, self._is_on(key))
             b.toggled.connect(self._changed)
+            b.setMinimumHeight(36)                           # thirteen rows: they must not be squeezed
             self.element_chips[key] = b
             s, t = self._slider(20, 100)
             s.setAccessibleName(f"Opacità di {cls.label}")
@@ -1098,11 +1099,14 @@ class SettingsPage(QWidget):
         self.profile.set_value(s.profile)
         self.beep_where.set_value(s.beep_where)
         self._show_corners()
-        for w, on in [(self.audio_only, s.audio_only), (self.beep_brake, s.beep_brake), (self.beep_gas, s.beep_gas)] + [(b, k in s.elements) for k, b in self.element_chips.items()]:
+        for w, on in [(self.audio_only, s.audio_only), (self.beep_brake, s.beep_brake), (self.beep_gas, s.beep_gas)] + [(b, self._is_on(k)) for k, b in self.element_chips.items()]:
             w.blockSignals(True)
             w.setChecked(on)
             w.blockSignals(False)
         self._texts()
+
+    def _is_on(self, key: str) -> bool:
+        return self.settings.wall_box if key == "wall" else key in self.settings.elements
 
     def _profile(self, key: str) -> None:
         self.settings.use_profile(key)
@@ -1185,6 +1189,7 @@ class SettingsPage(QWidget):
         s.beep_volume, s.voice_volume = self.beep_volume.value() / 100, self.voice_volume.value() / 100
         s.audio_only = self.audio_only.isChecked()
         s.voice_name = self.voice_combo.currentData() or ""
-        s.elements = [k for k, b in self.element_chips.items() if b.isChecked()]
+        s.elements = [k for k, b in self.element_chips.items() if b.isChecked() and k != "wall"]
+        s.wall_box = self.element_chips["wall"].isChecked()
         self._texts()
         self.changed.emit()

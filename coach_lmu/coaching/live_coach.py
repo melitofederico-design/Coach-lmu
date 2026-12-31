@@ -140,8 +140,6 @@ class LiveCoach:
                 if text is not None:                      # only the latest: an older one is no longer about now
                     self.pending = [p for p in self.pending if p.reason != "after"]
                     self.pending.append(Say(text, "after", e.corner))
-                    self.commented[e.corner] = state.lap
-                    self.told.add((a.corner, a.kind))
                 elif self.audio_only:
                     self.pending.append(Say(M.flash_speech(e.name, e.brake_diff_m, e.vmin_diff_kmh),
                                             "outcome", e.corner))
@@ -176,6 +174,9 @@ class LiveCoach:
                     self.pending.remove(say)
                 if say.reason == "advice":
                     self.last_spoken_lap[say.corner] = state.lap
+                    self.told.add((say.corner, self.advice[say.corner].kind))
+                elif say.reason == "after" and say.corner in self.advice:     # said, not only prepared
+                    self.commented[say.corner] = state.lap
                     self.told.add((say.corner, self.advice[say.corner].kind))
                 self.busy_until = state.game_t + len(say.text) / self.hud["voice_chars_per_s"]
                 return [say]

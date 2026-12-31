@@ -102,7 +102,8 @@ def cause_proof(c: Cause) -> str:
     names = {"previous": "dalla curva prima", "entry": "in ingresso", "exit": "in uscita"}
     parts = [f"{abs(s):.2f} s {names[o]}{' guadagnati' if s < 0 else ''}".replace(".", ",")
              for o, s in c.shares if abs(s) >= 0.005]
-    return f"Succede in {c.seen} giri su {c.clean}. In media: {'; '.join(parts)}."
+    where = f" In media: {'; '.join(parts)}." if len(parts) > 1 else ""        # one alone is already in the explanation
+    return f"Succede in {c.seen} giri su {c.clean}.{where}"
 
 
 def exercise_text(kind: K, name: str, amount: float, target: float | None, current: float | None,

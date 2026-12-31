@@ -43,6 +43,7 @@ def test_after_a_corner_it_says_only_what_is_missing_on_the_thing_worked_on(refe
     c = next(c for c in reference.corners if c.brake_point is not None)
     co = _coach(reference, c, K.BRAKE_LATER, c.brake_point + 5.0)
     assert _after(co, _result(c, vmin_diff_kmh=-6.0)) == [("after", f"{c.name}: ancora 5 metri presto.")]
+    co.told.add((c.number, K.BRAKE_LATER))                   # heard
     assert _after(co, _result(c, brake_point=c.brake_point + 4.5)) == [("praise", f"{c.name}: bravo, così.")]
     other = next(x for x in reference.corners if x.number != c.number)
     assert _after(co, _result(other)) == []                  # not a corner being worked on
@@ -56,6 +57,10 @@ def test_praise_only_when_something_asked_starts_to_work(reference):  # noqa: F8
     co = _coach(reference, c, K.BRAKE_LATER, c.brake_point + 5.0)
     assert _after(co, good) == []                            # never asked for
     assert _after(co, bad)[0][0] == "after"
+    assert _after(co, good) == []                            # prepared, but there was no straight to say it
+    _after(co, bad)
+    co.windows = [(0.0, reference.length)]
+    assert [s.reason for s in co.update(_state(lap=9, laps=WARM, next_corner=None), [])] == ["after"]
     assert _after(co, good) == [("praise", f"{c.name}: bravo, così.")]
     assert _after(co, good) == []                            # the second lap in a row says nothing new
 
@@ -65,10 +70,9 @@ def test_the_same_corner_is_not_commented_every_lap(reference):  # noqa: F811
     co = _coach(reference, c, K.BRAKE_LATER, c.brake_point + 5.0)
     heard = []
     for lap in range(9, 15):
-        co.pending.clear()
-        co.windows = []
-        co.update(_state(laps=WARM, lap=lap), [_result(c)])
-        heard += [lap for p in co.pending if p.reason == "after"]
+        co.windows = [(0.0, reference.length)]
+        heard += [lap for s in co.update(_state(laps=WARM, lap=lap, game_t=lap * 90.0, next_corner=None), [_result(c)])
+                  if s.reason == "after"]
     assert heard == [9, 11, 13]
 
 

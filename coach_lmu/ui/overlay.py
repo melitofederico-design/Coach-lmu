@@ -59,7 +59,8 @@ class OverlaySettings:
     check_updates: bool = True       # ask GitHub for a new version when the app starts
     reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
     traffic: str = "classes"         # spoken traffic: "off", "classes" (faster ones behind), "all" (+ cars alongside)
-    pit_wall: bool = True            # in a race: when to stop and whether to save, spoken and on the HUD
+    pit_wall: bool = True            # in a race: when to stop and whether to save, spoken
+    wall_box: bool = True            # the same on the HUD, in every profile: it shows only when there is a race
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS), one or more: "braking,exit"
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
@@ -84,6 +85,10 @@ class OverlaySettings:
     def opacity_of(self, element: str) -> float:
         return max(0.2, min(1.0, self.opacities.get(element, self.opacity)))
 
+    @property
+    def wall_on(self) -> bool:
+        return self.pit_wall or self.wall_box
+
     @staticmethod
     def _hud(d: dict) -> dict:
         """The elements, positions and opacities of a saved profile that still make sense."""
@@ -99,6 +104,8 @@ class OverlaySettings:
                                                           if hasattr(defaults, k)}})
             s.beep_volume, s.voice_volume = (min(1.0, max(0.0, v)) for v in (s.beep_volume, s.voice_volume))
             mine = OverlaySettings._hud(asdict(s))
+            if "wall_box" not in data:                       # until 0.33 one choice was for both
+                s.wall_box = s.pit_wall
             s.voice_corners = min(5, max(1, s.voice_corners))
             s.elements, s.positions, s.opacities = mine["elements"], mine["positions"], mine["opacities"]
             s.profile = s.profile if s.profile in PROFILES else "training"
@@ -566,7 +573,9 @@ class WallElement(HudElement):
         c = self.call
         if c is None:
             if not self.locked:
-                self.text(p, QRectF(16, 0, w - 32, h), "Muretto, solo in gara", 17, MUTED)
+                self.plate(p, w, h)
+                self.text(p, QRectF(16, 24, w - 32, 36), "Muretto", 21)
+                self.text(p, QRectF(16, 62, w - 32, 28), "Compare da solo in gara", 17, MUTED, 400)
             return
         self.plate(p, w, h)
         now = c.box is not None and c.box <= c.lap
@@ -773,7 +782,7 @@ class Overlay(QObject):
 
     def _show_wall(self) -> None:
         w = self.elements["wall"]                            # outside a race there is no empty box on the screen
-        w.setVisible(self._visible and self.settings.pit_wall and (w.call is not None or not self.locked))
+        w.setVisible(self._visible and self.settings.wall_box and (w.call is not None or not self.locked))
 
     def setVisible(self, on: bool) -> None:
         self._visible = on

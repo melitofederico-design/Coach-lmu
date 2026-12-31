@@ -497,7 +497,7 @@ class MainWindow(QMainWindow):
             while True:
                 try:
                     self.presence.emit(reader.read())
-                    if team is not None and self.settings.pit_wall:
+                    if team is not None and self.settings.wall_on:
                         try:
                             seen = team.read()
                         except Exception:                    # the coach still has to start and stop by itself
@@ -521,7 +521,7 @@ class MainWindow(QMainWindow):
         from coach_lmu.coaching.pitwall_it import WallCoach
         from coach_lmu.core.team import TeamWall
         page = self.strategy
-        if v.frame is None and not v.cars or not self.settings.pit_wall:
+        if v.frame is None and not v.cars or not self.settings.wall_on:
             page.team.hide()
             self._idle_text()
             return
@@ -542,7 +542,7 @@ class MainWindow(QMainWindow):
             says = self._team_coach.on_call(now.call, now.stops)
             paths.append_wall_log(f"squadra guido={v.driving} letti: energia={v.frame.energy:.4f} benzina={v.frame.fuel:.2f}/"
                                   f"{v.frame.fuel_capacity:.1f} gomme={v.compound!r} {now} {says}")
-            if says and not v.driving and self.run is None and self.settings.voice:
+            if says and not v.driving and self.run is None and self.settings.voice and self.settings.pit_wall:
                 self._team_say(" ".join(says))
         if v.driving or self.run is not None or v.frame.session < 10:
             page.team.hide()

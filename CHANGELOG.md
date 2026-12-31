@@ -2,6 +2,13 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.34.0
+- Dopo una curva su cui stai lavorando, il coach dice quanto manca all'obiettivo. Tace dopo un errore grosso, fuori pista o con le gomme fredde.
+- Corretto: «bravo, così» arrivava quasi a ogni curva. Ora lo senti solo quando inizia a riuscirti una cosa che ti ha chiesto.
+- In «In pista» scegli più argomenti insieme. In «Impostazioni» scegli quanto parla e su quante curve lavorare (1, 3 o 5).
+- Il riquadro «Muretto» si regola come gli altri: acceso o spento, opacità e posizione. La sua voce è una scelta a parte.
+- «Analisi»: accanto al perché di ogni curva leggi in quanti giri succede e dove se ne va il tempo.
+
 ## 0.33.0
 - HUD: cinque riquadri nuovi. Gomme con l'ottimale di LMU, benzina ed energia, storico giri, delta per settore, marcia e velocità. Li accendi in «Impostazioni».
 - Due profili, «Allenamento» e «Gara»: ognuno ricorda i suoi riquadri, le posizioni e l'opacità.

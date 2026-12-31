@@ -204,6 +204,32 @@ def test_settings_page_drives_boxes_profiles_and_corners(tmp_path, monkeypatch):
     o.close()
 
 
+def test_pit_wall_box_is_set_like_the_others_and_apart_from_the_voice(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    from coach_lmu.ui.overlay import Overlay, OverlaySettings
+    from coach_lmu.ui.pages import SettingsPage
+    _app = QApplication.instance() or QApplication([])
+    s = OverlaySettings()
+    page, o = SettingsPage(s), Overlay(s)
+    page.changed.connect(o.apply_settings)
+    o.set_locked(False)                                      # arranging the HUD, without a race
+    o.show()
+    wall = o.elements["wall"]
+    assert wall.isVisible()
+    page.element_opacity["wall"][0].setValue(50)
+    assert wall.windowOpacity() == pytest.approx(0.5, abs=0.01) and "wall" not in s.elements
+    wall.moved.emit("wall", 30, 40)
+    page.pit_wall.buttons["off"].click()                     # no voice, the box stays
+    assert wall.isVisible() and s.wall_on and s.positions["wall"] == [30, 40]
+    page.element_chips["wall"].click()
+    assert not wall.isVisible() and not s.wall_on
+    s.save(tmp_path / "o.json")
+    assert not OverlaySettings.load(tmp_path / "o.json", OverlaySettings()).wall_box
+    (tmp_path / "old.json").write_text('{"pit_wall": false}')
+    assert not OverlaySettings.load(tmp_path / "old.json", OverlaySettings()).wall_box
+    o.close()
+
+
 def test_live_beep_settings_reach_the_tracker():
     from PySide6.QtWidgets import QApplication
     from types import SimpleNamespace as N

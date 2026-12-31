@@ -41,7 +41,7 @@ Apri **Coach LMU** dal menu Start. A sinistra ci sono quattro pagine; in basso v
 
 ## Una sessione tipica
 1. Avvia LMU ed entra in pista (prova libera va benissimo).
-2. In «In pista» scegli **su cosa lavori oggi**: Automatico, Frenata, Velocità in curva, Uscita e gas, Costanza. La voce darà solo consigli su quel tema; se non ce ne sono, usa quelli automatici e te lo dice.
+2. In «In pista» scegli **su cosa lavori oggi**: Automatico, Frenata, Velocità in curva, Uscita e gas, Costanza. Puoi sceglierne più di uno. La voce darà solo consigli su quei temi; se non ce ne sono, usa quelli automatici e te lo dice. Vale anche con il coach acceso, dal giro dopo.
 3. Lascia aperto Coach LMU, anche ridotto a icona, e guida: **il coach parte da solo quando esci dai box**. Se preferisci, premi tu **«Avvia il coach»**.
 4. Guida. L'uscita dai box e i 4 giri dopo sono riscaldamento e non contano: il primo giro valido dopo diventa il riferimento. Se hai già guidato con quella auto su quella pista, delta e beep ci sono da subito.
 5. Torna ai box: dopo circa 20 secondi da fermo il coach salva la sessione da solo e apre la pagina **Ingegnere** con il consiglio. Alla prossima uscita riparte. In gara una sosta non lo ferma: si ferma quando lasci la macchina. Puoi sempre chiudere prima con **«Termina sessione e analizza»**, che apre l'analisi. Se chiudi la finestra mentre il coach è acceso, la sessione viene salvata lo stesso.
@@ -122,10 +122,16 @@ In **Impostazioni** regoli separatamente il **volume del beep** e il **volume de
 - Riguardano le curve dove perdi più tempo, una cosa alla volta e sempre con un numero, per esempio «Curva 4: più 3 all'apice» o «Curva 2: stacca 5 metri dopo».
 - La stessa curva viene ripetuta al massimo ogni 3 giri.
 - Dopo che hai sentito il consiglio completo di una curva, nei giri seguenti può arrivare un **promemoria di poche parole** poco prima della staccata, per esempio «più tardi». Finisce sempre prima del beep.
-- Quando raggiungi l'obiettivo di un consiglio, senti «Curva 4: bravo, così».
+- Dopo la curva, se l'obiettivo non è raggiunto, senti **quanto manca**, solo sulla cosa su cui stai lavorando: «Curva 11: gas ancora 5 metri tardi». Al massimo ogni 2 giri per la stessa curva. Dopo un errore grosso, fuori pista o nei primi 4 giri dopo i box il coach tace: lì l'errore non è un'abitudine da correggere.
+- Quando una cosa che ti ha chiesto comincia a riuscirti, senti «Curva 4: bravo, così». Non lo ripete a ogni giro.
 - Partono quando ci sono almeno 3 giri validi per quella auto e pista (anche di sessioni precedenti).
 
-In **Impostazioni → Consigli a voce** scegli «Frasi e parole brevi prima delle curve», «Solo sui rettilinei» (senza promemoria) o «Spenta». Se l'app dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
+In **Impostazioni → Voce** scegli:
+- **Prima delle curve:** «Frasi e parole brevi», «Solo parole brevi» («più tardi», «gas prima»), «Solo frasi» in rettilineo, oppure «Spenta».
+- **Dopo le curve:** quanto manca all'obiettivo, o solo «bravo».
+- **Curve su cui lavorare:** 1, 3 o 5 insieme. Con 1 impari una cosa per volta.
+
+ Se l'app dice «voce non disponibile», aggiungi la voce italiana in Windows (Impostazioni → Ora e lingua → Voce).
 
 ### Scegliere la voce
 La voce di serie è **Paola**, una voce naturale inclusa in Coach LMU: funziona senza internet e senza installare altro. In **Impostazioni → Voce** puoi scegliere anche le voci di Windows (Elsa, Cosimo), più sintetiche, e premere **«Prova la voce»** per sentirle. Se Paola non dovesse partire, Coach LMU passa da solo alla voce di Windows.
@@ -145,7 +151,7 @@ In gara l'app rifà il piano a ogni giro, con il consumo e il passo che stai ten
 - **Lico:** «Fai lico. Obiettivo 2,36 per cento a giro. Togli una sosta.» e poi «Basta lico. Puoi spingere.»
 - **Safety car:** ti dice se sei nella finestra in cui fermarti non aggiunge soste. Se la corsia box è aperta devi controllarlo tu.
 
-Il riquadro **Muretto** nell'HUD mostra il giro della sosta, cosa fare e il consumo da tenere. Nei primi giri usa i consumi del piano. I dettagli sono nella finestra dell'app. Si spegne in *Impostazioni → Voce → Muretto in gara*.
+Il riquadro **Muretto** nell'HUD mostra il giro della sosta, cosa fare e il consumo da tenere. Nei primi giri usa i consumi del piano. I dettagli sono nella finestra dell'app. Accendilo, regola l'opacità e spostalo in *Impostazioni → HUD in gioco*, come gli altri riquadri. Gli avvisi a voce si spengono in *Impostazioni → Voce → Muretto in gara*.
 
 Benzina e gomme le imposti sempre tu nel gioco.
 
@@ -307,6 +313,6 @@ In `%APPDATA%\CoachLMU`: `recordings\` (le registrazioni `.clmu`), `reports\` (i
 | «LMU in pausa o nei menu» | Normale: riprende da solo quando torni in pista. |
 | L'HUD non si vede in gioco | LMU è in schermo intero esclusivo: passa a «finestra senza bordi». |
 | Niente delta né beep | Manca ancora un riferimento: completa un giro valido. |
-| Nessun consiglio a voce | Servono 3 giri validi; controlla anche Impostazioni → Consigli a voce. |
+| Nessun consiglio a voce | Servono 3 giri validi; controlla anche Impostazioni → Voce. |
 | «voce non disponibile» | Reinstalla Coach LMU, oppure aggiungi la voce italiana in Windows; il beep funziona comunque. |
 | La voce suona robotica | In Impostazioni → Voce scegli «Automatica» o «Paola». |
