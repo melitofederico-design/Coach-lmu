@@ -31,7 +31,7 @@ def seconds(text: str) -> float | None:
     return int(m[1]) * 60 + float(f"{m[2]}.{m[3] or 0}") if int(m[2]) < 60 else None
 
 
-def _stops(n: int) -> str:
+def stops(n: int) -> str:
     return "nessuna sosta" if n == 0 else "1 sosta" if n == 1 else f"{n} soste"
 
 
@@ -47,18 +47,18 @@ def clock(seconds: float, start: str = "") -> str:
 
 
 def headline(r: Race, p: Plan) -> str:
-    return f"{p.laps} giri, {_stops(p.stops)}, stint fino a {r.stint_laps} giri ({num(r.stint_laps * r.lap_s / 60, 0)} minuti)"
+    return f"{p.laps} giri, {stops(p.stops)}, stint fino a {r.stint_laps} giri ({num(r.stint_laps * r.lap_s / 60, 0)} minuti)"
 
 
 def title(p: Plan, a: LicoAdvice) -> str:
     """The one thing to know."""
     if a.kind == "yes":
-        return f"Fai lico: {_stops(a.stops - 1)} invece di {a.stops}"
-    return f"{p.laps} giri, {_stops(p.stops)}"
+        return f"Fai lico: {stops(a.stops - 1)} invece di {a.stops}"
+    return f"{p.laps} giri, {stops(p.stops)}"
 
 
 def band(name: str, p: Plan) -> str:
-    return f"{name}: {p.laps} giri, {_stops(p.stops)}"
+    return f"{name}: {p.laps} giri, {stops(p.stops)}"
 
 
 def stint_text(r: Race) -> str:
@@ -197,7 +197,7 @@ def tyres_text(t: Tyres | None) -> str:
 def wet_text(dry: Plan, wet: Plan | None, r: Race) -> str:
     if wet is None:
         return ""
-    return (f"Se piove per tutta la gara (giri più lenti del {num(r.wet_pct, 0)}%): {wet.laps} giri, {_stops(wet.stops)}. "
+    return (f"Se piove per tutta la gara (giri più lenti del {num(r.wet_pct, 0)}%): {wet.laps} giri, {stops(wet.stops)}. "
             f"Ogni stint dura fino a {num(r.stint_laps * r.lap_s * (1 + r.wet_pct / 100) / 60, 0)} minuti.")
 
 
@@ -218,6 +218,29 @@ def rows(r: Race, p: Plan) -> list[tuple[str, ...]]:
 
 
 COLUMNS = ("Stint", "Pilota", "Orario", "Giri", "Prima dello stint", "Finestra sosta")
+
+
+DRIVER_COLUMNS = ("Pilota", "Guida", "Stint", "Benzina", "Energia", "Giro")
+
+
+def driver_rows(r: Race, p: Plan) -> list[tuple[str, ...]]:
+    out = []
+    for name, seconds in p.driven().items():
+        q = r.of(name)
+        out.append((name, clock(seconds), f"fino a {q.stint_laps} giri", f"{num(q.fuel_l, 2)} l",
+                    f"{num(q.energy_pct, 2)}%" if q.energy_pct > 0 else "-", laptime(q.lap_s)))
+    return out
+
+
+def stop_order(r: Race) -> str:
+    every = round(r.tyre_every)
+    if every < 1:
+        return "Soste: solo benzina, mai gomme nuove."
+    if every == 1:
+        return "Soste: benzina e gomme nuove ogni volta."
+    if every == 2:
+        return "Soste: una di sola benzina, una con anche le gomme, e così via."
+    return f"Soste: gomme nuove ogni {every}, le altre solo benzina."
 
 
 def shared(name: str, r: Race, p: Plan, wet: Plan | None, a: LicoAdvice, measured: bool, rain: str = "") -> str:

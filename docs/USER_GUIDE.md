@@ -65,7 +65,7 @@ La pagina **Strategia** prepara la gara: giri, soste, turni dei piloti e se conv
    - «Tempo perso per passare dai box»: rallentare, corsia e ripartenza, senza il rifornimento.
    - «Rifornimento da vuoto a pieno»: il piano ne conta solo la parte che serve a ogni sosta.
    - «Secondi in più se cambi le gomme» e «Gomme nuove ogni quante soste»: con 2 fai una sosta di sola benzina e una con benzina e gomme. Per misurarli fai una sosta di ognuno dei due tipi.
-4. Con **«Copia il piano»** mandi il piano ai compagni.
+4. Con **«Salva immagine o PDF»** o **«Copia come immagine»** mandi alla squadra il piano con turni, soste e dati di ogni pilota. «Copia come testo» serve se la chat non accetta immagini.
 
 **Quando conviene il lico.** Quando ti toglie una sosta e il tempo perso è meno di quello risparmiato ai box. Se il numero di soste resta uguale, no: spingi. La pagina ti dice quanto devi consumare a giro, in quanti giri farlo e sotto quale costo conviene.
 

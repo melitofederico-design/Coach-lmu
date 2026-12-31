@@ -148,3 +148,35 @@ def test_the_card_in_the_window(tmp_path):
     w._on_team(TeamView())
     assert page.team.isHidden() and "Muretto" not in w.live_state.text()
     w.close()
+
+
+def test_the_plan_is_exported_with_the_team(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication, QFileDialog, QLabel
+    from coach_lmu.ui.plan_sheet import PlanSheet
+    from test_gui import _window
+    from test_look import _cut
+    app = QApplication.instance() or QApplication([])
+    page = _window().strategy
+    page.race = replace(TEAM, rain_from=247.0, start="13.30", drivers="Anna Bianchi\nLuca Verdi\nZoe Neri\nUgo Rossi",
+                        each=(("Luca Verdi", 2.53, 2.50, 87.0),))
+    page._fill()
+    s = PlanSheet("Mustang · Indianapolis", page.race, page.plan, page._rain())
+    img = s.image()
+    assert img.width() == 2480 and img.height() > 1600
+    s.show()
+    assert _cut(s) == []
+    texts = [w.text() for w in s.findChildren(QLabel)]
+    for t in ("Anna Bianchi", "Ugo Rossi", "2,50%", "1:27,0", "fino a 39 giri"):
+        assert t in texts, t
+    assert any("13:30" in t for t in texts) and any("Pioggia prevista" in t for t in texts)
+    for name, kind, magic in (("a.png", "", b"\x89PNG"), ("b", "PDF (*.pdf)", b"%PDF"), ("c.txt", "", "PIANO".encode())):
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, n=name, k=kind: (str(tmp_path / n), k))
+        page.save_btn.click()
+        out = tmp_path / (name if "." in name else name + ".pdf")
+        assert out.read_bytes().startswith(magic) and out.name in page.said.text()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "gone" / "x.pdf"), ""))
+    page.save_btn.click()
+    assert "Non sono riuscito" in page.said.text()
+    page.image_btn.click()
+    assert not app.clipboard().image().isNull()

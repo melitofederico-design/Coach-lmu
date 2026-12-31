@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import fields, replace
+from pathlib import Path
 
 from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QValidator
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QValidator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -238,13 +239,15 @@ class StrategyPage(QWidget):
         self.stop_note = label("", "muted", wrap=True)
         cl.addWidget(self.stop_note)
         cl.addStretch(1)
-        self.copy_btn = QPushButton("Copia il piano")
-        self.copy_btn.setObjectName("primary")
-        self.copy_btn.clicked.connect(self._copy)
-        cl.addWidget(self.copy_btn)
-        self.save_btn = QPushButton("Salva come file")
+        self.save_btn = QPushButton("Salva immagine o PDF")
+        self.save_btn.setObjectName("primary")
         self.save_btn.clicked.connect(self._save_file)
-        cl.addWidget(self.save_btn)
+        self.image_btn = QPushButton("Copia come immagine")
+        self.image_btn.clicked.connect(self._copy_image)
+        self.copy_btn = QPushButton("Copia come testo")
+        self.copy_btn.clicked.connect(self._copy)
+        for w in (self.save_btn, self.image_btn, self.copy_btn):
+            cl.addWidget(w)
         self.said = label("", "muted", wrap=True)
         cl.addWidget(self.said)
         lay.addWidget(self.below)
@@ -496,13 +499,32 @@ class StrategyPage(QWidget):
         QApplication.clipboard().setText(self.text())
         self.said.setText("Copiato: incollalo nella chat.")
 
+    def sheet(self) -> QImage:
+        """The plan for the whole team, drivers included."""
+        from coach_lmu.ui.plan_sheet import PlanSheet
+        s = PlanSheet(self.key_box.currentText(), self.race, self.plan, self._rain() if self.race.rain_from >= 1 else "")
+        try:
+            return s.image()
+        finally:
+            s.deleteLater()
+
+    def _copy_image(self) -> None:
+        QApplication.clipboard().setImage(self.sheet())
+        self.said.setText("Copiata: incollala nella chat.")
+
     def _save_file(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Salva il piano", "piano-gara.txt", "Testo (*.txt)")
+        from coach_lmu.ui import plan_sheet
+        kinds = {"Immagine (*.png)": ".png", "PDF (*.pdf)": ".pdf", "Testo (*.txt)": ".txt"}
+        path, kind = QFileDialog.getSaveFileName(self, "Salva il piano", "piano-gara.png", ";;".join(kinds))
         if not path:
             return
+        if Path(path).suffix.lower() not in kinds.values():
+            path += kinds.get(kind, ".png")
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.text())
-            self.said.setText("Salvato.")
+            if path.lower().endswith(".txt"):
+                Path(path).write_text(self.text(), encoding="utf-8")
+            else:
+                plan_sheet.save(self.sheet(), path)
+            self.said.setText(f"Salvato: {Path(path).name}")
         except OSError as exc:
             self.said.setText(f"Non sono riuscito a salvarlo: {exc.strerror or exc}.")

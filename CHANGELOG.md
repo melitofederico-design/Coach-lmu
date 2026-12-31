@@ -2,6 +2,9 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.27.0
+- «Strategia»: il piano si esporta come immagine o PDF, con grafico, turni, soste e dati di ogni pilota. Puoi anche copiarlo come immagine e incollarlo nella chat della squadra.
+
 ## 0.26.2
 - «Strategia»: le caselle dei singoli piloti hanno l'intestazione, benzina, energia e tempo sul giro.
 
