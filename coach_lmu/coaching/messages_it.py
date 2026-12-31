@@ -176,14 +176,14 @@ def live_praise(name: str) -> str:
 
 
 def after_corner(kind: K, name: str, target: float | None, brake_point: float | None, brake_diff_m: float | None,
-                 brake_peak: float | None, vmin_kmh: float, throttle_on: float | None) -> str | None:
+                 brake_peak: float | None, vmin_kmh: float, throttle_on: float | None, min_miss: float = 2.0) -> str | None:
     """How the thing being worked on went, when its target was not met. None: nothing measured, or nothing to add."""
     def metres(x: float) -> str:
-        return "1 metro" if round(x) == 1 else f"{x:.0f} metri"
+        return f"{x:.0f} metri"
 
     miss = None
     if kind is K.BRAKE_CONSISTENCY:
-        if brake_diff_m is None or round(abs(brake_diff_m)) < 1:
+        if brake_diff_m is None or abs(brake_diff_m) < min_miss:
             return None
         return f"{name}: staccata {metres(abs(brake_diff_m))} {'prima' if brake_diff_m < 0 else 'dopo'}."
     if target is None:
@@ -192,11 +192,11 @@ def after_corner(kind: K, name: str, target: float | None, brake_point: float | 
         miss, words = (target - brake_point, "ancora {} presto") if kind is K.BRAKE_LATER else (brake_point - target, "ancora {} tardi")
     elif kind is K.THROTTLE_ON and throttle_on is not None:
         miss, words = throttle_on - target, "gas ancora {} tardi"
-    elif kind is K.VMIN and round(target - vmin_kmh) >= 1:
+    elif kind is K.VMIN and target - vmin_kmh >= min_miss:
         return f"{name}: mancano {target - vmin_kmh:.0f} all'apice."
     elif kind is K.BRAKE_PRESSURE and brake_peak is not None and brake_peak < target:
         return f"{name}: freno al {brake_peak * 100:.0f}, cerca {target * 100:.0f}."
-    if miss is None or round(miss) < 1:
+    if miss is None or miss < min_miss:
         return None
     return f"{name}: {words.format(metres(miss))}."
 

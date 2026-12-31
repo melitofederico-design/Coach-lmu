@@ -33,6 +33,7 @@ def _coach(reference, c, kind, target, **kw):  # noqa: F811
 
 def _after(co, result, **state):
     co.pending.clear()
+    co.commented.clear()
     co.windows = []                                          # nothing is said now: what is waiting is what we look at
     co.update(_state(**{"laps": WARM, "lap": 9, **state}), [result])
     return [(p.reason, p.text) for p in co.pending]
@@ -47,6 +48,28 @@ def test_after_a_corner_it_says_only_what_is_missing_on_the_thing_worked_on(refe
     assert _after(co, _result(other)) == []                  # not a corner being worked on
     co.after = False
     assert _after(co, _result(c)) == []
+
+
+def test_praise_only_when_something_asked_starts_to_work(reference):  # noqa: F811
+    c = next(c for c in reference.corners if c.brake_point is not None)
+    good, bad = _result(c, brake_point=c.brake_point + 5.0), _result(c)
+    co = _coach(reference, c, K.BRAKE_LATER, c.brake_point + 5.0)
+    assert _after(co, good) == []                            # never asked for
+    assert _after(co, bad)[0][0] == "after"
+    assert _after(co, good) == [("praise", f"{c.name}: bravo, così.")]
+    assert _after(co, good) == []                            # the second lap in a row says nothing new
+
+
+def test_the_same_corner_is_not_commented_every_lap(reference):  # noqa: F811
+    c = next(c for c in reference.corners if c.brake_point is not None)
+    co = _coach(reference, c, K.BRAKE_LATER, c.brake_point + 5.0)
+    heard = []
+    for lap in range(9, 15):
+        co.pending.clear()
+        co.windows = []
+        co.update(_state(laps=WARM, lap=lap), [_result(c)])
+        heard += [lap for p in co.pending if p.reason == "after"]
+    assert heard == [9, 11, 13]
 
 
 def test_no_comment_after_a_mistake_a_wide_moment_or_on_cold_tyres(reference):  # noqa: F811
@@ -67,7 +90,7 @@ def test_every_comment_is_short_and_names_its_corner():
     assert got == ["Curva 11: ancora 4 metri presto.", "Curva 11: ancora 5 metri tardi.", "Curva 11: staccata 6 metri prima.",
                    "Curva 11: freno al 82, cerca 95.", "Curva 11: mancano 4 all'apice.", "Curva 11: gas ancora 6 metri tardi."]
     assert max(map(len, got)) <= 40
-    assert say(K.BRAKE_LATER, 301.0) == "Curva 11: ancora 1 metro presto."
+    assert say(K.BRAKE_LATER, 301.5) is None                 # too little to talk about
     assert say(K.FULL_THROTTLE, 400.0) is None and say(K.VMIN, None) is None and say(K.THROTTLE_ON, 420.2) is None
 
 

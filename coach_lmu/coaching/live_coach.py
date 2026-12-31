@@ -5,7 +5,8 @@
 - Before a corner: its advice (only the top-priority ones), at most every
   ``voice_repeat_laps`` laps; on the straight before it, or the one before
   that if the sentence does not fit.
-- After a corner where you hit the advice target: a short praise.
+- After a corner where you hit the target of an advice you have heard: a short praise, when it starts to work and not
+  every lap.
 - Short cue (two or three words, optional): on the laps when the full advice of a corner
   is not spoken, just before its braking zone and never while cornering or braking.
 - While a trial of the engineer is under way (``radio``) the advice is silent: one thing at a time.
@@ -96,6 +97,9 @@ class LiveCoach:
         self.wall: list[str] = []                         # from the pit wall: first of all, and only for this lap
         self.busy_until = -1e9
         self.last_spoken_lap: dict[int, int] = {}
+        self.told: set[tuple[int, K]] = set()             # asked or commented: only then a praise makes sense
+        self.works: dict[tuple[int, K], bool] = {}        # how the last attempt went
+        self.commented: dict[int, int] = {}               # corner -> lap of the last comment
 
     def set_reference(self, ref: LiveReference | None, advice: list[LiveAdvice]) -> None:
         self.ref = ref
@@ -123,14 +127,21 @@ class LiveCoach:
         for e in events:
             if isinstance(e, CornerResult):
                 a = self.advice.get(e.corner)
-                if a is not None and target_met(a, e):
-                    self.pending = [p for p in self.pending if p.corner != e.corner]
-                    self.pending.append(Say(M.live_praise(e.name), "praise", e.corner))
-                    continue
+                if a is not None:
+                    met, key = target_met(a, e), (a.corner, a.kind)
+                    starts = met and key in self.told and not self.works.get(key, False)
+                    self.works[key] = met
+                    if met:
+                        self.pending = [p for p in self.pending if p.corner != e.corner]
+                    if starts:
+                        self.pending.append(Say(M.live_praise(e.name), "praise", e.corner))
+                        continue
                 text = self._after(a, e, state) if a is not None and self.after else None
                 if text is not None:                      # only the latest: an older one is no longer about now
                     self.pending = [p for p in self.pending if p.reason != "after"]
                     self.pending.append(Say(text, "after", e.corner))
+                    self.commented[e.corner] = state.lap
+                    self.told.add((a.corner, a.kind))
                 elif self.audio_only:
                     self.pending.append(Say(M.flash_speech(e.name, e.brake_diff_m, e.vmin_diff_kmh),
                                             "outcome", e.corner))
@@ -165,6 +176,7 @@ class LiveCoach:
                     self.pending.remove(say)
                 if say.reason == "advice":
                     self.last_spoken_lap[say.corner] = state.lap
+                    self.told.add((say.corner, self.advice[say.corner].kind))
                 self.busy_until = state.game_t + len(say.text) / self.hud["voice_chars_per_s"]
                 return [say]
         cue = self._cue(state, corners[i] if i is not None else None, i, v)
@@ -174,10 +186,13 @@ class LiveCoach:
         laps = state.laps
         if next((i for i, row in enumerate(laps) if row.pit), len(laps)) < self.warm_laps:
             return None                                  # cold tyres: braking early is right
+        if target_met(a, r) or state.lap - self.commented.get(r.corner, -99) < self.ccfg["after_repeat_laps"]:
+            return None
         if state.invalid or abs(r.brake_diff_m or 0.0) > self.ccfg["after_mistake_brake_m"] or abs(
                 r.vmin_diff_kmh) > self.ccfg["after_mistake_vmin_kmh"]:
             return None
-        return M.after_corner(a.kind, r.name, a.target, r.brake_point, r.brake_diff_m, r.brake_peak, r.vmin_kmh, r.throttle_on)
+        return M.after_corner(a.kind, r.name, a.target, r.brake_point, r.brake_diff_m, r.brake_peak, r.vmin_kmh, r.throttle_on,
+                              self.ccfg["after_min_miss"])
 
     def _wall(self, state: HudState) -> Say | None:
         """A stop must be known also without a reference: then at full throttle, which is not a corner."""
@@ -210,5 +225,6 @@ class LiveCoach:
         if not duration + self.hud["cue_gap_s"] <= left <= self.hud["cue_max_ahead_s"]:
             return None
         self.cued = (state.lap, c.number)
+        self.told.add((c.number, self.advice[c.number].kind))
         self.busy_until = state.game_t + duration
         return Say(text, "cue", c.number)
