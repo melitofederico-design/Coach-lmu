@@ -203,6 +203,11 @@ sure_laps = 2                    # laps in a row with the wrong tyres before it 
 unknown_tyre_s = 20.0            # guess for a tyre change, while the plan has none
 min_gain_s = 10.0                # a stop of its own must give back at least this
 
+[team]
+real_load_moves = 0.005          # a published load is trusted once it has changed by this share
+standing_ms = 0.5
+stop_least_s = 5.0               # standing in the pits for less is not a refuelling
+
 [pit_wall]
 pace_laps = 5                    # your pace: median of the last N laps under green and out of the pits
 average_laps = 10                # consumption: mean of the last N such laps ...

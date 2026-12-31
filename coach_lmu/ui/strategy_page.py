@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoub
                                QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from coach_lmu.coaching import strategy_it as T
-from coach_lmu.core.strategy import Plan, Race, in_the_wet, lico, plan, rain_plan, with_lico
+from coach_lmu.coaching import team_it as TE
+from coach_lmu.core.strategy import Plan, Race, in_the_wet, lico, parse_drivers, plan, rain_plan, team_average, with_lico
 from coach_lmu.ui.pages import item, table
+from coach_lmu.ui.team_card import TeamCard
 from coach_lmu.ui.theme import ACCENT, BG, LINE, MUTED, PANEL2, ROAD, SIDE, TEXT, WARN, px_font
 from coach_lmu.ui.widgets import card, chip, label, restyle
 
@@ -179,6 +181,8 @@ class StrategyPage(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
 
+        self.team = TeamCard()
+        lay.addWidget(self.team)
         self.headline = label("", "big", wrap=True)
         self.verdict = label("", "h2")
         self.why = label("", wrap=True)
@@ -212,6 +216,8 @@ class StrategyPage(QWidget):
             cl.addWidget(w)
         cl.addStretch(1)
         cl = column("Per la squadra")
+        self.each_note = label("", wrap=True)
+        cl.addWidget(self.each_note)
         self.stop_note = label("", "muted", wrap=True)
         cl.addWidget(self.stop_note)
         cl.addStretch(1)
@@ -271,6 +277,13 @@ class StrategyPage(QWidget):
         self.drivers.setFixedHeight(96)
         self.drivers.textChanged.connect(lambda: self._edited("drivers"))
         cl.addWidget(self.drivers)
+        cl.addWidget(label("Consumi e tempo sul giro di ogni pilota, come li leggi in LMU. Quello che lasci a 0 vale come sopra.",
+                           "muted", wrap=True))
+        self.each_grid = QGridLayout()
+        self.each_grid.setHorizontalSpacing(12)
+        self.each_grid.setVerticalSpacing(8)
+        self.each_boxes: dict[str, tuple[QDoubleSpinBox, ...]] = {}
+        cl.addLayout(self.each_grid)
         rr = QHBoxLayout()
         self.double = chip("Due stint di fila per pilota")
         self.double.toggled.connect(lambda _on: self._edited("double"))
@@ -346,13 +359,48 @@ class StrategyPage(QWidget):
     def _edited(self, key: str) -> None:
         if self._filling:
             return
+        if key == "drivers":
+            self._fill_each()
         values = {k: b.value() for k, b in self.boxes.items()}
+        each = tuple((n, *(b.value() for b in bs)) for n, bs in self.each_boxes.items() if any(b.value() for b in bs))
         self.race = replace(self.race, **values, drivers=self.drivers.toPlainText(), double=self.double.isChecked(),
-                            start=self.start.text())
+                            start=self.start.text(), each=each)
         if key in MEASURED:
             self.by_hand = self.view.key_id
         self._keep.start()
         self._show()
+
+    def _fill_each(self) -> None:
+        """A row for each driver; what was typed stays with the name."""
+        names = list(dict.fromkeys(d.name for d in parse_drivers(self.drivers.toPlainText())))
+        if names == list(self.each_boxes):
+            return
+        old = {n: v for n, *v in self.race.each}
+        while self.each_grid.count():
+            w = self.each_grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.each_boxes = {}
+        for i, n in enumerate(names):
+            self.each_grid.addWidget(label(n), i, 0)
+            row = []
+            for k, (hi, digits, unit) in enumerate(((30, 2, " l"), (50, 2, " %"), (900, 1, " s"))):
+                b = QDoubleSpinBox()
+                b.setLocale(QLocale(QLocale.Language.Italian))
+                b.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+                b.setRange(0, hi)
+                b.setDecimals(digits)
+                b.setSuffix(unit)
+                b.setKeyboardTracking(False)
+                b.setMinimumWidth(110)
+                b.setAccessibleName(f"{n}: {('benzina a giro', 'energia a giro', 'tempo sul giro')[k]}")
+                b.setValue(old[n][k] if n in old else 0.0)
+                b.valueChanged.connect(lambda _v: self._edited("each"))
+                self.each_grid.addWidget(b, i, k + 1)
+                row.append(b)
+            self.each_boxes[n] = tuple(row)
+        self.each_grid.setColumnStretch(0, 1)
 
     def _fill(self) -> None:
         self._filling = True
@@ -360,6 +408,7 @@ class StrategyPage(QWidget):
             if f.name in self.boxes:
                 self.boxes[f.name].setValue(getattr(self.race, f.name))
         self.drivers.setPlainText(self.race.drivers)
+        self._fill_each()
         self.double.setChecked(self.race.double)
         self.start.setText(self.race.start)
         self._filling = False
@@ -390,12 +439,17 @@ class StrategyPage(QWidget):
             self.rain.setText("")
             self._edit(True)
             return
-        self.advice = lico(r, p, self.cfg["strategy"]["min_gain_s"])
-        verdict, why = T.lico_text(r, self.advice, self.lico_measured)
-        self.headline.setText(T.title(p, self.advice))
-        self.limit.setText(f"{T.limit_text(r)} {T.stint_text(r)}")
-        self.loads.set_race(r)
-        saving = with_lico(r, self.advice)
+        mean = team_average(r, p)
+        self.each_note.setText(TE.each_text(r, p))
+        self.each_note.setVisible(bool(r.each))
+        self.advice = lico(mean, plan(mean) or p, self.cfg["strategy"]["min_gain_s"])
+        verdict, why = T.lico_text(mean, self.advice, self.lico_measured)
+        if r.each:
+            why += " Sono valori medi della squadra."
+        self.headline.setText(T.band("Il piano", p).split(": ", 1)[1] if r.each else T.title(p, self.advice))
+        self.limit.setText(f"{T.limit_text(mean)} " + ("Consumo medio della squadra." if r.each else T.stint_text(r)))
+        self.loads.set_race(mean)
+        saving = None if r.each else with_lico(r, self.advice)
         plain = T.band("Senza lico" if saving else "Il piano", p)
         self.chart.set_plans(r, [(T.band("Con il lico", saving), saving), (plain, p)] if saving else [(plain, p)])
         restyle(self.verdict, "midgain" if self.advice.kind == "yes" else "h2")

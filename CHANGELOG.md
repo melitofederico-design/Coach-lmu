@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.26.0
+- «Strategia»: ogni pilota può avere i suoi consumi e il suo tempo sul giro. Gli stint diventano lunghi quanto permette chi guida, e vedi quanto deve risparmiare chi ne fa di più corti.
+- Muretto squadra: in gara, quando guida un compagno, il tuo PC continua a seguire la vostra auto e ti dice quando chiamarlo ai box. I compagni non devono installare niente.
+- Se LMU non pubblica benzina ed energia della vostra auto, il muretto le stima dai giri fatti. Puoi correggerle in ogni momento.
+
 ## 0.25.0
 - «Strategia»: scrivi da quale giro prevedi la pioggia. Il piano rallenta i giri da lì in poi e ti dice a quale sosta montare le Wet, o quanto costa fermarsi apposta.
 - Confronto tra gomme da asciutto e Wet sui tuoi giri, in base all'acqua in pista. Servono almeno 3 giri validi per tipo con la stessa acqua.

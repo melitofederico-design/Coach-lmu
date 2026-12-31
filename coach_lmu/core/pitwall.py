@@ -93,6 +93,11 @@ class PitWall:
         names = self._planned[1]
         return names[self.stops:] or names[-1:] or [None]
 
+    def forget_pace(self) -> None:
+        self._used.clear(), self._pace.clear()
+        self._usual, self._saving, self._works = None, False, False
+        self._start, self._clean = None, False
+
     @property
     def at_the_wheel(self) -> str | None:
         return self.driver or self._order()[0]
@@ -241,7 +246,7 @@ class PitWall:
             self.reset()
             self._key = key
             self.stops = max(0, me.stops)                    # the coach may start in the middle of the race
-            self._name = self.at_the_wheel if self.r.each else None
+            self._name = self.at_the_wheel
         self._et = f.et
         load = max(f.fuel / f.fuel_capacity if f.fuel_capacity > 0 else 0.0, f.energy)
         if me.in_pits and not self._filled and load > self._load + self.cfg["fill_seen"]:
@@ -250,11 +255,12 @@ class PitWall:
         self._load = min(self._load, load) if me.in_pits and self._in_pits else load
         out = self._in_pits and not me.in_pits
         if out:
-            self._filled = False
-            name = self.at_the_wheel if self.r.each else None
-            if name != self._name:                           # somebody else's consumption and pace
-                self._used.clear(), self._pace.clear()
-                self._usual, self._saving, self._works = None, False, False
+            stopped, self._filled = self._filled, False
+            if stopped:
+                self.driver = None                           # said by hand, for the stint that has just ended
+            name = self.at_the_wheel
+            if self.r.each and name != self._name:                           # somebody else's consumption and pace
+                self.forget_pace()
             self._name = name
         self._in_pits = me.in_pits
         line = self._laps is not None and me.laps > self._laps

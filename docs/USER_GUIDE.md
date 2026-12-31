@@ -136,7 +136,15 @@ In gara l'app rifà il piano a ogni giro, con il consumo e il passo che stai ten
 
 Il riquadro **Muretto** nell'HUD mostra il giro della sosta, cosa fare e il consumo da tenere. Nei primi giri usa i consumi del piano. I dettagli sono nella finestra dell'app. Si spegne in *Impostazioni → Voce → Muretto in gara*.
 
-Benzina e gomme le imposti sempre tu nel gioco. Quando guida un compagno, serve il coach acceso sul suo PC con lo stesso piano.
+Benzina e gomme le imposti sempre tu nel gioco.
+
+### Quando guida un compagno
+Il muretto continua sul **tuo** PC, e ai compagni non serve l'app. Tu ascolti e riferisci in chat vocale.
+
+1. **Prima della gara**, in *Strategia → Modifica i dati della gara*, scrivi per ogni pilota benzina, energia e tempo sul giro medi, come li leggi in LMU. Mettili nell'ordine in cui guideranno.
+2. **In gara**, quando scendi, resta nella sessione e lascia aperto Coach LMU. In cima a *Strategia* compare **«Muretto squadra»** con il giro della sosta, cosa caricare e il carico a bordo.
+3. **Controlla il carico:** se c'è scritto «stima», ogni tanto confrontalo con LMU. Se è diverso scrivi il valore giusto e premi «Correggi».
+4. Se guida qualcuno che non è quello del piano, sceglilo in «Al volante».
 
 ### Pioggia: gomme da asciutto o Wet
 1. **Prima della gara, in prova libera:** con benzina simile e pioggia costante fai 4 giri di riscaldamento e almeno 3 validi con le Medium, poi lo stesso con le Wet. Ripeti con più pioggia. In **Strategia**, sotto «Gomme da asciutto o Wet», leggi quali sono più veloci e con quanta acqua.

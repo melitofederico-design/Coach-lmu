@@ -87,7 +87,8 @@ def run_gui(source: str = "lmu", selftest: bool = False, speed: float = 1.0) -> 
         win.find_lost()
         if source == "lmu" and sys.platform == "win32":
             from coach_lmu.sources.lmu_watch import LmuWatch
-            win.watch(LmuWatch())
+            from coach_lmu.sources.team_watch import TeamWatch
+            win.watch(LmuWatch(), TeamWatch())
     if settings.check_updates and not selftest and sys.platform == "win32" and getattr(sys, "frozen", False):
         win.check_updates()
     if selftest:

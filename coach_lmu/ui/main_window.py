@@ -39,6 +39,7 @@ NAV = ((HOME, "track", "In pista"), (ENGINEER, "engineer", "Ingegnere"), (STRATE
 class MainWindow(QMainWindow):
     analysis_ready = Signal(object, bool, bool)     # result | None | "empty", after_live, open it
     setup_ready = Signal(object)                    # SetupView | None
+    team_seen = Signal(object)                      # TeamView, once a second
     strategy_ready = Signal(object)                 # StrategyView | None
     engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
@@ -135,6 +136,11 @@ class MainWindow(QMainWindow):
         self.progress.key_requested.connect(self.load_progress)
         self.engineer.key_requested.connect(self.load_engineer)
         self.strategy.key_requested.connect(self.load_strategy)
+        self._team = self._team_coach = self._team_audio = self._team_watch = None
+        self.strategy.team.driver_chosen.connect(lambda n: self._team is not None and self._team.set_driver(n or None))
+        self.strategy.team.load_typed.connect(lambda x: self._team is not None and self._team.set_load(x))
+        self.strategy.team.car_chosen.connect(self._team_car)
+        self.team_seen.connect(self._on_team, queued)
         self.engineer.trial_requested.connect(self._start_trial)
         self.engineer.trial_stopped.connect(self._stop_trial)
         self.trials.key_requested.connect(self.load_setup)
@@ -474,16 +480,30 @@ class MainWindow(QMainWindow):
                 QApplication.instance().quit()
 
     # -- by itself ---------------------------------------------------------------
-    def watch(self, reader) -> None:
-        """Look at the game once a second (``reader.read()`` -> Presence) and start/stop the coach."""
+    def watch(self, reader, team=None) -> None:
+        """Look at the game once a second (``reader.read()`` -> Presence) and start/stop the coach.
+
+        ``team.read()`` -> TeamView: the team's car, for the pit wall while somebody else drives.
+        """
+        self._team_watch = team
         self._watching = True
         self._idle_text()
 
         def body() -> None:
+            nonlocal team
             import time
             while True:
                 try:
                     self.presence.emit(reader.read())
+                    if team is not None and self.settings.pit_wall:
+                        try:
+                            seen = team.read()
+                        except Exception:                    # the coach still has to start and stop by itself
+                            import traceback
+                            _log_error(traceback.format_exc())
+                            team, seen = None, None
+                        if seen is not None:
+                            self.team_seen.emit(seen)
                 except RuntimeError:                         # the window is gone
                     return
                 except Exception:
@@ -494,9 +514,56 @@ class MainWindow(QMainWindow):
 
         threading.Thread(target=body, name="autopilot", daemon=True).start()
 
+    # -- the team's car ----------------------------------------------------------
+    def _on_team(self, v) -> None:
+        from coach_lmu.coaching.pitwall_it import WallCoach
+        from coach_lmu.core.team import TeamWall
+        page = self.strategy
+        if v.frame is None and not v.cars or not self.settings.pit_wall:
+            page.team.hide()
+            self._idle_text()
+            return
+        if self._team is None:
+            cfg = self.load_config()
+            self._team, self._team_coach = TeamWall(page.race, cfg), WallCoach(cfg["pit_wall"])
+        self._team.set_race(page.race)
+        if page.view.tyres is not None:
+            self._team.rain.tyres = page.view.tyres
+        if v.frame is None:
+            page.team.show_state(None, page.race, v.cars)
+            return
+        hand = self._team.wall.driver
+        now, changed = self._team.update(v.frame, v.speed, v.water, v.compound, v.driving)
+        if self._team.wall.driver != hand:
+            page.team.driver_changed(self._team.wall.driver)
+        if changed:
+            says = self._team_coach.on_call(now.call, now.stops)
+            paths.append_wall_log(f"squadra guido={v.driving} letti: energia={v.frame.energy:.4f} benzina={v.frame.fuel:.2f}/"
+                                  f"{v.frame.fuel_capacity:.1f} gomme={v.compound!r} {now} {says}")
+            if says and not v.driving and self.run is None and self.settings.voice:
+                self._team_say(" ".join(says))
+        if v.driving or self.run is not None or v.frame.session < 10:
+            page.team.hide()
+        else:
+            page.team.show_state(now, page.race, v.cars)
+        self._idle_text()
+
+    def _team_say(self, text: str) -> None:
+        if self._team_audio is None:
+            from coach_lmu.ui.audio import QtAudio
+            self._team_audio = QtAudio(self.load_config()["hud"], paths.data_dir(), voice=True, voice_name=self.settings.voice_name)
+        self._team_audio.set_volumes(self.settings.beep_volume, self.settings.voice_volume)
+        self._team_audio.say(text)
+
+    def _team_car(self, name: str) -> None:
+        if self._team_watch is not None:
+            self._team_watch.wanted = name
+
     def _idle_text(self) -> None:
         auto = self._watching and self.settings.auto_start
-        if self.run is None:
+        if self.run is None and not self.strategy.team.isHidden():
+            self.live_state.setText("●  Muretto squadra attivo")
+        elif self.run is None:
             self.live_state.setText("○  Coach pronto: parte quando esci dai box" if auto else "○  Coach spento")
 
     def _on_presence(self, p) -> None:

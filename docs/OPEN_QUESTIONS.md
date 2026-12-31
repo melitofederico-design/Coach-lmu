@@ -48,3 +48,6 @@ Mai provato con LMU. Da verificare con `muretto.log`: se `mNumPitstops` conta an
 
 ## Q21 — Medium o Wet (aperta)
 Da quanta acqua in poi le Wet sono più veloci delle Medium con la Mustang a Indianapolis? Servono almeno 3 giri validi per mescola con la stessa acqua, su almeno due livelli. Verificare anche che `mAvgPathWetness` segua quello che si vede in pista e che il nome della mescola sia giusto (Q18).
+
+## Q22 — L'auto mentre guida un compagno (aperta)
+Che cosa pubblica LMU sul PC di chi è sceso: la riga della vostra auto resta? Energia e benzina si muovono? `mIsPlayer` resta sulla vostra auto o segue quella che si guarda? Si chiude con `muretto.log` di una sessione di squadra.
