@@ -72,7 +72,8 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
         v.best.raw = rows[v.best.session_id]["raw"]
     v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
     ref = RefKey.from_id(key_id)
-    v.car_class = f"{db.session(last)['vehicle_class']} {ref.vehicle}"
+    # the game leaves the class empty for some cars: the driver's setup files name it
+    v.car_class = f"{db.session(last)['vehicle_class'] or (mine[0].setup.car if mine else '')} {ref.vehicle}"
     if ref.conditions != "bagnato":
         v.window = carcass_window(v.car_class, cfg["setup"])
     laps = track.alike(sessions[-1][2], v.track, v.cfg)
@@ -452,7 +453,7 @@ class SetupPage(QWidget):
         for r, n in enumerate(rows):
             self.heat.setItem(r, 0, item(str(n + 1), False))
             for c, t in enumerate(stint[n], 1):
-                side = 0 if v.window is None else -1 if t < v.window[0] else 1 if t > v.window[1] else 0
+                side = 0 if v.window is None else -1 if round(t) < v.window[0] else 1 if round(t) > v.window[1] else 0
                 cell = item(f"{t:.0f} °C" + {-1: " ↓", 1: " ↑"}.get(side, ""), True)
                 if v.window:
                     cell.setForeground({-1: theme.REF, 0: theme.GAIN, 1: theme.LOSS}[side])

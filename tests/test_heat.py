@@ -72,3 +72,25 @@ def test_the_stint_is_kept_in_the_archive(tmp_path):
     assert db.heat(1) == REAL
     db.save_heat(1, ())
     assert db.heat(1) == ()
+
+
+def test_the_class_comes_from_the_setup_files_when_the_game_leaves_it_empty(tmp_path, monkeypatch):
+    from test_gui import _record
+    from test_setup import svm
+
+    from coach_lmu.cli import main
+    from coach_lmu.config import load_config as full
+    from coach_lmu.storage.paths import data_dir
+    from coach_lmu.ui.setup_page import load_view
+    monkeypatch.setenv("COACH_LMU_DATA_DIR", str(tmp_path / "data"))
+    folder = tmp_path / "game" / "Synthetic Ring"
+    folder.mkdir(parents=True)
+    (folder / "a.svm").write_bytes(svm(car="LMP2 Synthetic_GT3").encode("cp1252"))
+    monkeypatch.setenv("COACH_LMU_SETUPS_DIR", str(tmp_path / "game"))
+    _record(1, laps="4")
+    assert main(["analyze", "1"]) == 0
+    db = Database(next(data_dir().glob("*.db")))
+    with db.conn:
+        db.conn.execute("UPDATE sessions SET vehicle_class = ''")
+    v = load_view(db, full())
+    assert v.files and "LMP2" in v.car_class and v.window == (75, 90)

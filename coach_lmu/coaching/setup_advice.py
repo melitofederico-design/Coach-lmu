@@ -295,11 +295,12 @@ def carcass_text(behaviour: str, stint: tuple[tuple[float, ...], ...], window: t
     out = []
     if behaviour != "cold":
         top, w = max((t, i) for lap in stint for i, t in enumerate(lap))
+        shown = round(top)                               # 90.1 is not "90, above 90"
         rise = stint[-1][w] - stint[-2][w] if len(stint) > 1 and top == stint[-1][w] else 0.0
         text = f"Nello stint più lungo ({len(stint)} giri) la più calda è stata {_WHEELS[w]}: carcassa a {top:.0f} °C"
         if window:
-            text += (f", sopra la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if top > window[1] else
-                     f", sotto la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if top < window[0] else
+            text += (f", sopra la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if shown > window[1] else
+                     f", sotto la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if shown < window[0] else
                      f", dentro la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C")
         out.append(text + (f", e saliva ancora di {rise:.1f} °C a giro.".replace(".", ",", 1) if rise > _SMALL_RISE else "."))
     if behaviour != "hot" and window:

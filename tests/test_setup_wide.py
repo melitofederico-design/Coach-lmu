@@ -127,6 +127,8 @@ def test_hot_and_cold_are_read_from_the_carcass():
     assert "al giro 7 dello stint" in A.carcass_text("cold", REAL, gt3)
     assert "non sono arrivate tutte" in A.carcass_text("cold", REAL[:5], gt3) and "l'anteriore destra ha finito a 62 °C" in A.carcass_text("cold", REAL[:5], gt3)
     assert "sopra la finestra" in A.carcass_text("hot", REAL, (70.0, 85.0)) and "sotto la finestra" in A.carcass_text("hot", REAL[:3], gt3)
+    just = (*REAL, (90.1, 79.0, 84.0, 77.9))
+    assert "a 90 °C, dentro la finestra" in A.carcass_text("hot", just, gt3)
     for b in ("hot", "cold", ""):
         assert "non ho una temperatura" in A.carcass_text(b, REAL, None)
         assert A.carcass_text(b, REAL[:1], gt3)
