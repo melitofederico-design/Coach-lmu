@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.33.0
+- HUD: cinque riquadri nuovi. Gomme con l'ottimale di LMU, benzina ed energia, storico giri, delta per settore, marcia e velocità. Li accendi in «Impostazioni».
+- Due profili, «Allenamento» e «Gara»: ognuno ricorda i suoi riquadri, le posizioni e l'opacità.
+- Beep per il ritorno sul gas, spento finché non lo accendi, e scelta delle curve in cui suonano i beep.
+
 ## 0.32.0
 - «Assetto»: le temperature delle gomme si confrontano con l'ottimale pubblicato da LMU per quella mescola, anche sul bagnato. Prima l'app diceva, sbagliando, che LMU non lo pubblica.
 - Le uscite salvate con la mescola sbagliata vengono corrette. Al primo avvio l'app ricalcola l'archivio, dopo averne fatto una copia.

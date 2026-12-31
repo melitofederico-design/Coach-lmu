@@ -277,11 +277,11 @@ class MainWindow(QMainWindow):
             self._test_audio.say(SAMPLE_TEXT)
         self.setup.show_voice(f"Voce: {self._test_audio.voice_status}")
 
-    def test_beep(self) -> None:
+    def test_beep(self, kind: str = "brake") -> None:
         from coach_lmu.ui.audio import QtAudio
         self._test_beep = QtAudio(self.load_config()["hud"], paths.data_dir(), voice=False,
                                   beep_volume=self.settings.beep_volume)
-        self._test_beep.beep()
+        self._test_beep.beep(kind)
 
     def arrange_hud(self, on: bool) -> None:
         """Show the HUD unlocked, without the game, to drag its elements where they are wanted."""
@@ -371,6 +371,8 @@ class MainWindow(QMainWindow):
             if ids and sid == ids[0]:
                 self.home_result = res
                 self.home.show_session(ka, coachings[ka.key.as_id()])
+                from coach_lmu.core.analysis import track_id
+                self.setup.set_corners(track_id(ka.key), ka.key.track, [(c.number, c.name) for c in ka.corners])
         if after_live or show:
             self._notice = ""
         self.status.setText(self._notice or f"Sessione #{sid} analizzata. In «Ingegnere» trovi su cosa lavorare.")

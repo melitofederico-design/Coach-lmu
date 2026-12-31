@@ -100,6 +100,7 @@ class KeyAnalysis:
     own_lighter: LapTrace | None = None    # the driver's own faster lap, set with clearly less fuel than now
     lighter: LapTrace | None = None        # a faster lap not followed: that car had clearly less fuel
     targets: list[tuple[float | None, float | None]] | None = None   # per corner: braking point and Vmin to aim at
+    gas_targets: list[float | None] | None = None   # per corner: return to the throttle, never far from the driver's own
 
     @property
     def valid_laps(self) -> list[LapResult]:
@@ -285,11 +286,13 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     prior_metrics = [lap_metrics(tr, corners, mcfg, ccfg["smoothing_m"]) for tr in prior]
 
     own_metrics = (lap_metrics(own_best, corners, mcfg, ccfg["smoothing_m"]) if rival is not None else ref_metrics)
-    targets = None
+    targets = gas_targets = None
     if rival is not None:
         own = prior_metrics + [lap.metrics for lap in valid if lap.metrics]
         targets = [step_targets(rm, [m[i] for m in own], cfg["rivals"], cfg["braking_margin"]["max_shift_m"])
                    for i, rm in enumerate(ref_metrics)]
+        gas_targets = [_gas_target(rm.throttle_on, [m[i].throttle_on for m in own], cfg["braking_margin"]["max_shift_m"])
+                       for i, rm in enumerate(ref_metrics)]
 
     bounds = corner_bounds(corners, ref)
     pool = [candidates[i] for i in comparable]
@@ -345,7 +348,13 @@ def _analyze_key(key: RefKey, laps: list[LapResult], cfg: dict, prior: list[LapT
     comparison = min(compare, key=lambda lap: lap.trace.lap_time) if compare else None
     return KeyAnalysis(key, laps, ref, ref_source, corners, ideal, ideal_labels, summaries, traj,
                        len(valid), n_valid_total, enough, top, comparison, len(prior),
-                       own_best, rival is not None, own_lighter, choice.lighter, targets)
+                       own_best, rival is not None, own_lighter, choice.lighter, targets, gas_targets)
+
+
+def _gas_target(rival: float | None, own: list[float | None], step_m: float) -> float | None:
+    """The other driver's point, at most ``step_m`` before the mean of the driver's laps."""
+    mine = _mean(own)
+    return None if rival is None or mine is None else max(rival, mine - step_m)
 
 
 def _mean(values: list[float | None]) -> float | None:

@@ -18,7 +18,7 @@ from coach_lmu.storage import paths
 from coach_lmu.ui.charts import (BrakeRuler, Charts, Compared, CornerRow, EmptyCard, EmptyState, HeroMap, LapBars, LineView,
                                  TrackMap, TrendChart, fmt_lap, signed)
 from coach_lmu.ui.live_panel import LivePanel
-from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, OverlaySettings
+from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, PROFILES, OverlaySettings
 from coach_lmu.ui.theme import GAIN, LOSS
 from coach_lmu.ui.widgets import ChipChoice, card, chip, clear, label, restyle
 
@@ -872,7 +872,7 @@ class SessionsPage(QWidget):
 class SettingsPage(QWidget):
     changed = Signal()
     voice_test_requested = Signal()
-    beep_test_requested = Signal()
+    beep_test_requested = Signal(str)
     update_check_requested = Signal()
     update_requested = Signal()
     arrange_toggled = Signal(bool)
@@ -907,18 +907,38 @@ class SettingsPage(QWidget):
         self._row(g, "", self.voice_note)
         self.fill_voices()
 
-        g = self._section(lay, "Segnale di staccata")
+        g = self._section(lay, "Segnali acustici")
+        self.beep_brake, self.beep_gas = chip("Frenata", settings.beep_brake), chip("Ritorno sul gas", settings.beep_gas)
+        for b in (self.beep_brake, self.beep_gas):
+            b.toggled.connect(self._changed)
+        self._row(g, "Suona per", self.beep_brake, self.beep_gas)
+        self.beep_where = ChipChoice([("all", "Tutte le curve"), ("worst", "Le 5 dove perdi di più"),
+                                      ("custom", "Le scelgo io")], settings.beep_where, self._beep_where)
+        self._row(g, "In quali curve", self.beep_where)
+        self.track, self.corner_chips = "", {}
+        self.corner_box = QWidget()
+        self.corner_grid = QGridLayout(self.corner_box)
+        self.corner_grid.setContentsMargins(0, 0, 0, 0)
+        self.corner_grid.setSpacing(8)
+        self.corner_note = label("", "muted", wrap=True)
+        self._row(g, "", self.corner_note)
+        self._row(g, "", self.corner_box)
         self.beep_volume, self.beep_volume_text = self._slider(0, 100)
-        self.beep_test = QPushButton("▶  Prova il beep")
-        self.beep_test.clicked.connect(self.beep_test_requested.emit)
-        self._row(g, "Volume del beep", self.beep_volume, self.beep_volume_text, self.beep_test)
+        self.beep_test, self.gas_test = QPushButton("▶  Frenata"), QPushButton("▶  Gas")
+        self.beep_test.clicked.connect(lambda: self.beep_test_requested.emit("brake"))
+        self.gas_test.clicked.connect(lambda: self.beep_test_requested.emit("gas"))
+        self._row(g, "Volume dei beep", self.beep_volume, self.beep_volume_text, self.beep_test, self.gas_test)
         self.reaction, self.reaction_text = self._slider(0, 60)
         self._row(g, "Anticipo (tempo di reazione)", self.reaction, self.reaction_text)
-        self._row(g, "", label("Il beep e «FRENA» arrivano questo tempo prima del punto di staccata del riferimento.",
-                               "muted", wrap=True))
+        self._row(g, "", label("I beep arrivano questo tempo prima del punto del riferimento. Quello del gas è più acuto e breve, "
+                               "e tace se stai già accelerando.", "muted", wrap=True))
 
         g = self._section(lay, "HUD in gioco")
-        self.element_chips = {}
+        self.profile = ChipChoice(list(PROFILES.items()), settings.profile, self._profile)
+        self._row(g, "Profilo", self.profile)
+        self._row(g, "", label("Ogni profilo ricorda i suoi riquadri, le posizioni e l'opacità. Puoi cambiarlo anche con il coach acceso.",
+                               "muted", wrap=True))
+        self.element_chips, self.element_opacity = {}, {}
         box = QWidget()
         bl = QGridLayout(box)
         bl.setContentsMargins(0, 0, 0, 0)
@@ -927,10 +947,18 @@ class SettingsPage(QWidget):
             b = chip(cls.label, key in settings.elements)
             b.toggled.connect(self._changed)
             self.element_chips[key] = b
-            bl.addWidget(b, i // 3, i % 3)
-        self._row(g, "Elementi", box)
+            s, t = self._slider(20, 100)
+            s.setAccessibleName(f"Opacità di {cls.label}")
+            s.valueChanged.connect(self._changed)
+            self.element_opacity[key] = (s, t)
+            bl.addWidget(b, i, 0)
+            bl.addWidget(s, i, 1)
+            bl.addWidget(t, i, 2)
+        bl.setColumnStretch(1, 1)
+        box.setProperty("wide", True)
+        self._row(g, "Riquadri e opacità", box)
         self.opacity, self.opacity_text = self._slider(20, 100)
-        self._row(g, "Opacità", self.opacity, self.opacity_text)
+        self._row(g, "Opacità di tutti", self.opacity, self.opacity_text)
         self.scale, self.scale_text = self._slider(60, 200)
         self._row(g, "Dimensione", self.scale, self.scale_text)
         self.audio_only = chip("Solo audio, per la VR (niente HUD)", settings.audio_only)
@@ -962,7 +990,8 @@ class SettingsPage(QWidget):
         lay.addStretch(1)
         self.sync()
         self.voice_combo.currentIndexChanged.connect(self._changed)
-        for s in (self.reaction, self.opacity, self.scale, self.beep_volume, self.voice_volume):
+        self.opacity.valueChanged.connect(self._all_opacity)
+        for s in (self.reaction, self.scale, self.beep_volume, self.voice_volume):
             s.valueChanged.connect(self._changed)
 
     def _update_clicked(self) -> None:
@@ -998,7 +1027,7 @@ class SettingsPage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         for i, w in enumerate(widgets):
-            grows = isinstance(w, (QSlider, QComboBox, ChipChoice)) or (not text and i == 0)
+            grows = isinstance(w, (QSlider, QComboBox, ChipChoice)) or w.property("wide") or (not text and i == 0)
             row.addWidget(w, 1 if grows else 0)
         if not any(row.stretch(i) for i in range(row.count())):
             row.addStretch(1)
@@ -1033,6 +1062,10 @@ class SettingsPage(QWidget):
         self.scale_text.setText(f"{self.scale.value()}%")
         for w, t in ((self.beep_volume, self.beep_volume_text), (self.voice_volume, self.voice_volume_text)):
             t.setText(f"{w.value()}%" if w.value() else "muto")
+        for key, (w, t) in self.element_opacity.items():
+            t.setText(f"{w.value()}%")
+            for x in (w, t):
+                x.setVisible(self.element_chips[key].isChecked())
 
     def sync(self) -> None:
         """Show the settings (they also change from the home page and while driving)."""
@@ -1043,15 +1076,63 @@ class SettingsPage(QWidget):
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
                  (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
                  (self.voice_volume, round(s.voice_volume * 100))]
+        pairs += [(w, round(s.opacity_of(k) * 100)) for k, (w, _t) in self.element_opacity.items()]
         for w, v in pairs:
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
-        for w, on in [(self.audio_only, s.audio_only)] + [(b, k in s.elements) for k, b in self.element_chips.items()]:
+        self.profile.set_value(s.profile)
+        self.beep_where.set_value(s.beep_where)
+        self._show_corners()
+        for w, on in [(self.audio_only, s.audio_only), (self.beep_brake, s.beep_brake), (self.beep_gas, s.beep_gas)] + [(b, k in s.elements) for k, b in self.element_chips.items()]:
             w.blockSignals(True)
             w.setChecked(on)
             w.blockSignals(False)
         self._texts()
+
+    def _profile(self, key: str) -> None:
+        self.settings.use_profile(key)
+        self.sync()
+        self.changed.emit()
+
+    def _all_opacity(self, *_a) -> None:
+        self.settings.opacity = self.opacity.value() / 100
+        self.settings.opacities.clear()
+        self.sync()
+        self.changed.emit()
+
+    def _beep_where(self, key: str) -> None:
+        self.settings.beep_where = key
+        self._show_corners()
+        self.changed.emit()
+
+    def set_corners(self, track: str, name: str, corners: list[tuple[int, str]]) -> None:
+        """The corners to choose from: those of the last session."""
+        self.track = track
+        while self.corner_grid.count():
+            self.corner_grid.takeAt(0).widget().deleteLater()
+        self.corner_chips = {}
+        for i, (number, text) in enumerate(corners):
+            b = chip(text, number in self.settings.beep_corners.get(track, []))
+            b.toggled.connect(self._corner_toggled)
+            self.corner_chips[number] = b
+            self.corner_grid.addWidget(b, i // 5, i % 5)
+        self._track_name = name
+        self._show_corners()
+
+    def _show_corners(self) -> None:
+        custom = self.settings.beep_where == "custom"
+        self.corner_box.setVisible(custom and bool(self.corner_chips))
+        self.corner_note.setVisible(self.settings.beep_where != "all")
+        none = "Finché non ne scegli nessuna, suona in tutte."
+        self.corner_note.setText(
+            "Cambiano da sole a ogni giro. All'inizio, senza giri da confrontare, suona in tutte." if not custom else
+            f"{self._track_name}, la pista dell'ultima sessione. {none}" if self.corner_chips else
+            "Le curve da scegliere compaiono dopo la prima sessione analizzata. Fino ad allora suona in tutte.")
+
+    def _corner_toggled(self, *_a) -> None:
+        self.settings.beep_corners[self.track] = [n for n, b in self.corner_chips.items() if b.isChecked()]
+        self.changed.emit()
 
     def _traffic(self, key: str) -> None:
         self.settings.traffic = key
@@ -1073,7 +1154,10 @@ class SettingsPage(QWidget):
     def _changed(self, *_a) -> None:
         s = self.settings
         s.reaction_time_s = self.reaction.value() / 100
-        s.opacity, s.scale = self.opacity.value() / 100, self.scale.value() / 100
+        s.scale = self.scale.value() / 100
+        s.opacities = {k: w.value() / 100 for k, (w, _t) in self.element_opacity.items()
+                       if w.value() != self.opacity.value()}
+        s.beep_brake, s.beep_gas = self.beep_brake.isChecked(), self.beep_gas.isChecked()
         s.beep_volume, s.voice_volume = self.beep_volume.value() / 100, self.voice_volume.value() / 100
         s.audio_only = self.audio_only.isChecked()
         s.voice_name = self.voice_combo.currentData() or ""

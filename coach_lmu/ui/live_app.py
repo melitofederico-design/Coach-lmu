@@ -65,8 +65,8 @@ class LiveController(QObject):
                 self.panel.status.setText(u.alert)
         if self._ended:
             return                                       # late updates: the HUD may already be closed
-        for _ in u.beeps:
-            self.audio.beep()
+        for b in u.beeps:
+            self.audio.beep(b.kind)
             self.beeps += 1
         if self.settings.voice:
             for say in u.says:
@@ -82,6 +82,8 @@ class LiveController(QObject):
             self.overlay.set_status(self._where())
         if u.live_ref is not None and self.overlay is not None:
             self.overlay.set_reference(u.live_ref)
+        if u.tyres is not None and self.overlay is not None:
+            self.overlay.set_tyres(u.tyres)
         if u.race is not None and self.overlay is not None:
             self.overlay.set_race(u.race)
         if u.race is not None and u.wall != self._wall:
@@ -138,6 +140,9 @@ class LiveController(QObject):
         if self.panel is not None:
             self.panel.set_wall(self._wall if s.pit_wall else None)
         self.session.worker.tracker.hud["reaction_time_s"] = s.reaction_time_s
+        tracker = self.session.worker.tracker
+        tracker.beep_kinds = frozenset(k for k, on in (("brake", s.beep_brake), ("gas", s.beep_gas)) if on)
+        tracker.beep_where, tracker.beep_custom = s.beep_where, dict(s.beep_corners)
         self.save_settings()
 
     def save_settings(self) -> None:

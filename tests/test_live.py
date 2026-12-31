@@ -289,7 +289,7 @@ def test_replay_pipeline_gives_the_same_beeps_as_the_pure_tracker(tmp_path, refe
     assert sess.acq.dropped[0] == 0
 
 
-@pytest.mark.parametrize("elements", [["delta", "next", "count"], ["delta", "next", "count", "map", "pedals", "inputs"]])
+@pytest.mark.parametrize("elements", [["delta", "next", "count"], ["delta", "next", "count", "map", "pedals", "inputs", "tyres", "fuel", "laps", "sectors", "speed"]])
 def test_latency_sample_to_hud_under_50_ms_in_replay_at_100_hz(tmp_path, reference, other_session, elements):
     """Brief acceptance: replay at real time (100 Hz) through threads and the Qt GUI thread."""
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")

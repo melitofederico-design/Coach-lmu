@@ -97,11 +97,22 @@ Ogni elemento è una piccola finestra a sé, che accendi, spegni e sposti dove v
 | **Minimappa** | Dove sei e i tratti in cui stai guadagnando (verde) o perdendo (rosso). |
 | **Pedali** | Il tuo gas e il tuo freno; la tacca azzurra è il riferimento nello stesso punto. |
 | **Tracce gas e freno** | Gli ultimi secondi dei tuoi pedali sopra quelli del riferimento. |
+| **Gomme** | Temperatura della carcassa e battistrada rimasto. Verde: entro 10 °C dall'ottimale pubblicato da LMU per quella mescola; azzurro: più fredda; rosso: più calda. Senza colore: LMU non pubblica un ottimale credibile. |
+| **Benzina ed energia** | Quanti giri ti restano, contando quella che finisce prima, e il consumo medio a giro. |
+| **Storico giri** | Gli ultimi 5 giri, con il distacco dal migliore di questa uscita. |
+| **Delta per settore** | Quanto guadagni o perdi in ogni settore rispetto al riferimento. I settori sbiaditi sono quelli del giro prima. |
+| **Marcia e velocità** | Marcia inserita e velocità. |
+
+**Profili.** «Allenamento» e «Gara» ricordano ognuno i propri riquadri, le posizioni e l'opacità. Li cambi in **Impostazioni → HUD in gioco**, anche con il coach acceso. Ogni riquadro acceso ha la sua opacità; «Opacità di tutti» le rimette uguali.
 
 L'HUD ignora i clic, così non disturba il gioco. Per spostare gli elementi: **Impostazioni → «Sposta gli elementi…»** (anche senza il gioco), trascinali e premi «Fatto». «Rimetti al loro posto» torna alla disposizione iniziale.
 
-## Il segnale acustico
+## I segnali acustici
 Un beep suona **prima** del tuo punto di staccata di riferimento, in anticipo del tuo tempo di reazione (0,2 s di default, convertiti in metri alla velocità del momento). Così, se freni quando lo senti, inizi a frenare proprio nel punto di riferimento.
+
+In **Impostazioni → Segnali acustici** puoi accendere anche il beep per il **ritorno sul gas**: è più acuto e breve, e tace se stai già accelerando. Se il riferimento è un altro pilota, suona al massimo 5 m prima di dove riprendi il gas tu di solito.
+
+Scegli anche **in quali curve** suonano: tutte, le 5 dove perdi di più, o quelle che indichi tu. Dove il beep è spento, «3 · 2 · 1 · FRENA» sull'HUD resta.
 
 ## I volumi
 In **Impostazioni** regoli separatamente il **volume del beep** e il **volume della voce**, da 0 (muto) a 100%. «Prova il beep» e «Prova la voce» te li fanno sentire. I cursori funzionano anche mentre il coach è acceso e non toccano il volume del gioco. Se al 100% sono ancora coperti dal gioco, abbassa il volume di LMU.

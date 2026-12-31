@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from coach_lmu.core.corners import CornerDef
+from coach_lmu.core.lapbook import LapBook, LapRow
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.core.metrics import CornerMetrics
 from coach_lmu.sources.base import ScoringSample, SessionInfo, TelemetrySample
@@ -37,6 +38,8 @@ class LiveCorner:
     seg_start: float
     seg_end: float
     exit_d: float                  # where the post-corner flash is shown
+    throttle_on: float | None = None    # back to the throttle, for its beep
+    loss: float | None = None      # mean time lost here against the reference (s)
 
     @property
     def target_d(self) -> float:
@@ -56,6 +59,7 @@ class LiveReference:
     corners: list[LiveCorner]
     throttle: np.ndarray | None = None
     brake: np.ndarray | None = None
+    track: str = ""                # id of the corner map, for the corners chosen by the driver
 
     @property
     def length(self) -> float:
@@ -64,17 +68,23 @@ class LiveReference:
     @staticmethod
     def build(key_id: str, trace: LapTrace, corners: list[CornerDef], metrics: list[CornerMetrics],
               exit_distance_m: float,
-              targets: list[tuple[float | None, float | None]] | None = None) -> "LiveReference":
-        """``targets``: braking point and Vmin to aim at now, when the trace is another driver's lap."""
+              targets: list[tuple[float | None, float | None]] | None = None,
+              gas: list[float | None] | None = None, losses: list[float | None] | None = None,
+              track: str = "") -> "LiveReference":
+        """``targets``: braking point and Vmin to aim at now, when the trace is another driver's lap;
+        ``gas``: the same for the return to the throttle."""
         live = []
         for i, (c, m) in enumerate(zip(corners, metrics)):
             brake, vmin = targets[i] if targets is not None else (m.brake_point, m.vmin_kmh)
             apex = m.apex if m.apex is not None else c.apex_d
             exit_d = max(m.full_throttle or 0.0, apex + exit_distance_m)
+            on = m.throttle_on if gas is None else gas[i]
+            if on is not None and brake is not None and on <= brake:
+                on = None
             live.append(LiveCorner(c.number, c.name, brake, apex, vmin or 0.0, m.min_gear,
-                                   c.seg_start, c.seg_end, min(exit_d, c.seg_end)))
+                                   c.seg_start, c.seg_end, min(exit_d, c.seg_end), on, losses[i] if losses else None))
         return LiveReference(key_id, trace.label, trace.lap_time, trace.d.copy(), trace.t.copy(),
-                             trace.x.copy(), trace.z.copy(), live, trace.throttle.copy(), trace.brake.copy())
+                             trace.x.copy(), trace.z.copy(), live, trace.throttle.copy(), trace.brake.copy(), track)
 
 
 # --------------------------------------------------------------------------- outputs
@@ -109,14 +119,20 @@ class HudState:
     ref_throttle: float | None = None   # the reference pedals at this point of the lap
     ref_brake: float | None = None
     invalid: bool = False                # the car went wide: the game is judging the lap, or has cancelled it
+    gear: int = 0
+    laps: tuple[LapRow, ...] = ()        # the last ones, newest first
+    best_lap: float | None = None
+    sector: int | None = None            # 0, 1, 2
+    sectors: tuple[float | None, ...] = (None, None, None)     # s vs reference; after ``sector``: last lap's
 
 
 @dataclass(frozen=True)
 class Beep:
     corner: int
     d: float                       # live distance when it fired
-    trigger_d: float               # braking point minus the reaction distance
+    trigger_d: float               # the point minus the reaction distance
     host_ns: int
+    kind: str = "brake"            # "brake" | "gas"
 
 
 @dataclass(frozen=True)
@@ -181,6 +197,7 @@ class _CornerLive:
     peak: float = 0.0
     vmin: float = math.inf
     beeped: bool = False
+    gas_beeped: bool = False
     done: bool = False
 
 
@@ -208,6 +225,11 @@ class LiveTracker:
         self._flag_wide = False                # the game is judging, or has cancelled, this lap: the car went wide
         self._far = 0                          # scoring rows in a row that contradict the live distance
         self._max_d = 0.0                      # farthest point of this lap
+        self.beep_kinds = frozenset({"brake"})  # what beeps ...
+        self.beep_where = "all"                # ... and where: "all", "worst" or "custom"
+        self.beep_custom: dict[str, list[int]] = {}     # track -> corner numbers
+        self._loud: tuple | None = None        # (what it was made from, the corners that beep)
+        self.book = LapBook(hud_cfg["lap_history"])
         self.sure = False                      # near the reference line and in agreement with the game
         self.set_reference(reference)
 
@@ -216,7 +238,7 @@ class LiveTracker:
         """Swap the reference (between samples). If the corners are the same ones (same numbers),
         the state of the current lap is kept, so a corner being driven is not measured twice."""
         old = [c.number for c in self.ref.corners] if self.ref is not None else None
-        self.ref = ref
+        self.ref, self._loud = ref, None
         if ref is not None:
             self.track_length = ref.length
         if ref is None or old != [c.number for c in ref.corners]:
@@ -230,12 +252,14 @@ class LiveTracker:
         self._flag_wide, self._far, self.sure = False, 0, False
         self.flash = None
         self._go_until = -1.0
+        self.book.reset()
 
     def on_scoring(self, s: ScoringSample) -> None:
         self._flag_wide = s.count_lap_flag != 2 and not s.in_pits
         if s.track_length > 0 and self.ref is None:
             self.track_length = s.track_length
         self._scoring = s
+        self.book.on_scoring(s)
 
     def _reset_corners(self) -> None:
         m = self.mcfg
@@ -322,6 +346,8 @@ class LiveTracker:
             for c, st in zip(ref_corners(self.ref), self._corners):
                 if c.brake_point is not None and c.brake_point > self.d:
                     st.beeped = False
+                if c.throttle_on is not None and c.throttle_on > self.d:
+                    st.gas_beeped = False
         v = s.speed
         if new_lap:
             self.lap_t0 = s.elapsed_time - self.d / max(v, 1.0)
@@ -333,7 +359,7 @@ class LiveTracker:
         if ref is not None:
             if self.sure and 0.0 <= self.d <= ref.length:
                 delta = (t - self.lap_t0) - float(np.interp(self.d, ref.d, ref.t))
-            events += self._corners_update(s)
+            events += self._corners_update(s)      # it also lights "FRENA"
             nxt = self._next_corner()
             if nxt is not None:
                 corner, dist = nxt
@@ -346,17 +372,17 @@ class LiveTracker:
             if ref.throttle is not None and ref.brake is not None:
                 ref_thr = float(np.interp(self.d, ref.d, ref.throttle))
                 ref_brk = float(np.interp(self.d, ref.d, ref.brake))
-            if any(isinstance(e, Beep) for e in events):
-                self._go_until = t + self.hud["count_go_s"]
             if t < self._go_until:
                 count = 0
         if self.flash is not None and t > self.flash.until_t:
             self.flash = None
+        invalid = s.lap_invalidated or self._flag_wide
+        self.book.on_sample(t, self.lap, s.current_sector, delta, invalid, ref)
         self.prev_t = t
         self.prev_brake, self.prev_throttle = s.brake, s.throttle
         state = HudState(s.host_ns, t, self.lap, self.d, v * 3.6, delta, next_name, to_brake, countdown,
                          vmin_t, gear_t, self.flash, ref is not None, count, s.throttle, s.brake, ref_thr, ref_brk,
-                         s.lap_invalidated or self._flag_wide)
+                         invalid, s.gear, self.book.laps, self.book.best, self.book.sector, self.book.sectors)
         return state, events
 
     def _count(self, corner: LiveCorner, dist: float, v: float) -> int | None:
@@ -379,6 +405,23 @@ class LiveTracker:
         first = corners[0]
         return first, self.ref.length - self.d + first.target_d
 
+    def _beeps_at(self, corner: LiveCorner, kind: str) -> bool:
+        return kind in self.beep_kinds and corner.number in self._loud_corners()
+
+    def _loud_corners(self) -> frozenset[int]:
+        """Every corner until there is something to choose from: a missing beep would be a surprise."""
+        ref, chosen = self.ref, self.beep_custom.get(self.ref.track)
+        made_from = (self.beep_where, tuple(chosen or ()))
+        if self._loud is None or self._loud[0] != made_from:
+            numbers = [c.number for c in ref.corners]
+            if self.beep_where == "worst":
+                slow = sorted((c for c in ref.corners if (c.loss or 0.0) > 0.0), key=lambda c: -c.loss)
+                numbers = [c.number for c in slow[:self.hud["beep_worst_corners"]]] or numbers
+            elif self.beep_where == "custom":
+                numbers = [n for n in numbers if n in (chosen or ())] or numbers
+            self._loud = (made_from, frozenset(numbers))
+        return self._loud[1]
+
     def _corners_update(self, s: TelemetrySample) -> list:
         events = []
         d, prev_d, t = self.d, self.prev_d, s.elapsed_time
@@ -391,9 +434,20 @@ class LiveTracker:
                 if prev_d < trigger <= d:
                     st.beeped = True
                     if self.sure:                      # better none than one in the wrong place
-                        events.append(Beep(c.number, d, trigger, s.host_ns))
+                        self._go_until = t + self.hud["count_go_s"]
+                        if self._beeps_at(c, "brake"):
+                            events.append(Beep(c.number, d, trigger, s.host_ns))
                 elif d > c.brake_point:
                     st.beeped = True               # joined the lap too late for this one
+            if c.throttle_on is not None and not st.gas_beeped:
+                trigger = c.throttle_on - reaction
+                if prev_d < trigger <= d:
+                    st.gas_beeped = True
+                    late = s.throttle <= self.mcfg["throttle_on_threshold"]      # already on it: nothing to say
+                    if self.sure and late and self._beeps_at(c, "gas"):
+                        events.append(Beep(c.number, d, trigger, s.host_ns, "gas"))
+                elif d > c.throttle_on:
+                    st.gas_beeped = True
             if c.seg_start <= d <= c.seg_end:
                 st.brake.update(s.brake, d, t, self.prev_brake, prev_d)
                 if st.brake.confirmed is not None:

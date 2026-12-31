@@ -114,7 +114,7 @@ class NullAudio:
     """Test double / silent mode: records what would have been played."""
 
     def __init__(self) -> None:
-        self.beeps: list[int] = []
+        self.beeps: list[str] = []
         self.spoken: list[str] = []
         self.voice_available = True
         self.voice_status = "voce finta (test)"
@@ -123,8 +123,8 @@ class NullAudio:
     def set_volumes(self, beep: float, voice: float) -> None:
         self.volumes = (beep, voice)
 
-    def beep(self) -> None:
-        self.beeps.append(1)
+    def beep(self, kind: str = "brake") -> None:
+        self.beeps.append(kind)
 
     def say(self, text: str) -> None:
         self.spoken.append(text)
@@ -136,12 +136,15 @@ class QtAudio:
         from PySide6.QtCore import QUrl
         from PySide6.QtMultimedia import QSoundEffect
         h = hud_cfg
-        name = f"beep-{int(h['beep_frequency_hz'])}-{int(h['beep_duration_s'] * 1000)}.wav"
-        wav = wav_dir / name
-        if not wav.exists():
-            write_beep_wav(wav, h["beep_frequency_hz"], h["beep_duration_s"], 1.0)
-        self._beep = QSoundEffect()
-        self._beep.setSource(QUrl.fromLocalFile(str(wav)))
+        self._beeps: dict[str, QSoundEffect] = {}
+        for kind, freq, length in (("brake", h["beep_frequency_hz"], h["beep_duration_s"]),
+                                   ("gas", h["gas_beep_frequency_hz"], h["gas_beep_duration_s"])):
+            wav = wav_dir / f"beep-{int(freq)}-{int(length * 1000)}.wav"
+            if not wav.exists():
+                write_beep_wav(wav, freq, length, 1.0)
+            self._beeps[kind] = QSoundEffect()
+            self._beeps[kind].setSource(QUrl.fromLocalFile(str(wav)))
+        self._beep = self._beeps["brake"]
         self._voice_volume = 1.0
         self.tts = None
         self.neural: NeuralPlayer | None = None
@@ -161,7 +164,8 @@ class QtAudio:
 
     def set_volumes(self, beep: float, voice: float) -> None:
         """0..1 each; also changes what is playing now."""
-        self._beep.setVolume(float(beep))
+        for b in self._beeps.values():
+            b.setVolume(float(beep))
         self._voice_volume = float(voice)
         if self.neural is not None:
             self.neural.set_volume(self._voice_volume)
@@ -200,8 +204,8 @@ class QtAudio:
         self._use_system(pick_voice(system_voices(), ""))
         self.say(text)
 
-    def beep(self) -> None:
-        self._beep.play()
+    def beep(self, kind: str = "brake") -> None:
+        self._beeps[kind].play()
 
     def say(self, text: str) -> None:                    # replaces anything still being spoken
         if self.neural is not None:

@@ -23,7 +23,9 @@ from PySide6.QtWidgets import QWidget
 from coach_lmu.core.live import Flash, HudState, LiveReference
 from coach_lmu.coaching.pitwall_it import detail, pace_line, stop_line
 from coach_lmu.core.pitwall import Call
+from coach_lmu.core.lapbook import LapRow
 from coach_lmu.core.race import Neighbour, RaceInfo, Stock
+from coach_lmu.core.tyres_now import TyreNow
 from coach_lmu.ui.charts import fit_wide
 from coach_lmu.ui.theme import ACCENT, GAIN, KERB, LOSS, MUTED, ON_ACCENT, REF, ROAD, TEXT, WARN
 from coach_lmu.ui.theme import px_font as _font
@@ -35,6 +37,8 @@ FULLSCREEN_NOTE = ("L'HUD si vede solo con LMU in «finestra senza bordi»: "
 PLATE = QColor(8, 24, 32, 245)       # nearly solid: it must be readable against a bright sky too
 WELL = QColor("#2a4a5a")
 DEFAULT_ELEMENTS = ["delta", "next", "count"]
+PROFILES = {"training": "Allenamento", "race": "Gara"}
+RACE_ELEMENTS = ["delta", "race", "tyres", "laps"]         # until the driver chooses: less coaching, more car
 
 
 @dataclass
@@ -56,6 +60,33 @@ class OverlaySettings:
     focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
+    opacities: dict = field(default_factory=dict)       # element id -> 0.2..1; missing: ``opacity``
+    profile: str = "training"        # whose elements, positions and opacities are the ones above
+    profiles: dict = field(default_factory=dict)        # the same three things of the other profiles
+    beep_brake: bool = True
+    beep_gas: bool = False
+    beep_where: str = "all"          # "all" corners, the "worst" ones, or "custom"
+    beep_corners: dict = field(default_factory=dict)    # track id -> corner numbers, for "custom"
+
+    def use_profile(self, name: str) -> None:
+        if name == self.profile or name not in PROFILES:
+            return
+        self.profiles[self.profile] = {"elements": list(self.elements), "positions": dict(self.positions),
+                                       "opacities": dict(self.opacities)}
+        new = self.profiles.pop(name, None) or {"elements": list(RACE_ELEMENTS if name == "race" else DEFAULT_ELEMENTS),
+                                                "positions": dict(self.positions), "opacities": dict(self.opacities)}
+        self.profile = name
+        self.elements, self.positions, self.opacities = new["elements"], new["positions"], new["opacities"]
+
+    def opacity_of(self, element: str) -> float:
+        return max(0.2, min(1.0, self.opacities.get(element, self.opacity)))
+
+    @staticmethod
+    def _hud(d: dict) -> dict:
+        """The elements, positions and opacities of a saved profile that still make sense."""
+        return {"elements": [e for e in d.get("elements", []) if e in ELEMENTS],
+                "positions": {k: [int(p[0]), int(p[1])] for k, p in d.get("positions", {}).items() if k in ELEMENTS},
+                "opacities": {k: float(v) for k, v in d.get("opacities", {}).items() if k in ELEMENTS}}
 
     @staticmethod
     def load(path: Path, defaults: "OverlaySettings") -> "OverlaySettings":
@@ -64,8 +95,11 @@ class OverlaySettings:
             s = OverlaySettings(**{**asdict(defaults), **{k: type(getattr(defaults, k))(v) for k, v in data.items()
                                                           if hasattr(defaults, k)}})
             s.beep_volume, s.voice_volume = (min(1.0, max(0.0, v)) for v in (s.beep_volume, s.voice_volume))
-            s.elements = [e for e in s.elements if e in ELEMENTS]
-            s.positions = {k: [int(p[0]), int(p[1])] for k, p in s.positions.items() if k in ELEMENTS}
+            mine = OverlaySettings._hud(asdict(s))
+            s.elements, s.positions, s.opacities = mine["elements"], mine["positions"], mine["opacities"]
+            s.profile = s.profile if s.profile in PROFILES else "training"
+            s.profiles = {k: OverlaySettings._hud(v) for k, v in s.profiles.items() if k in PROFILES and k != s.profile}
+            s.beep_corners = {str(k): [int(n) for n in v] for k, v in s.beep_corners.items()}
             return s
         except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
             return defaults
@@ -126,7 +160,7 @@ class HudElement(QWidget):
 
     def apply_settings(self) -> None:
         s = self.settings
-        self.setWindowOpacity(max(0.2, min(1.0, s.opacity)))
+        self.setWindowOpacity(s.opacity_of(self.id))
         w, h = int(self.base[0] * s.scale), int(self.base[1] * s.scale)
         self.resize(w, h)
         self.move(self._place(w, h))
@@ -185,6 +219,9 @@ class HudElement(QWidget):
         pass
 
     def set_wall(self, call: Call | None) -> None:
+        pass
+
+    def set_tyres(self, tyres: tuple[TyreNow, ...]) -> None:
         pass
 
     def paintEvent(self, _event) -> None:
@@ -534,9 +571,162 @@ class WallElement(HudElement):
         self.text(p, QRectF(16, 82, w - 32, 30), pace_line(c), 20, WARN if c.lico is not None else GAIN)
 
 
+class TyresElement(HudElement):
+    """Carcass temperature of the four tyres against LMU's optimum, and the tread left."""
+
+    id, label, base, anchor = "tyres", "Gomme", (250, 200), (1.0, 0.42)
+    COLD = QColor("#7fc4ff")
+
+    def __init__(self, settings: OverlaySettings) -> None:
+        super().__init__(settings)
+        self.tyres: tuple[TyreNow, ...] | None = None
+
+    def key(self, st):
+        return None                                          # changes only with set_tyres
+
+    def set_tyres(self, tyres: tuple[TyreNow, ...]) -> None:
+        self.tyres = tyres
+        self.update()
+
+    def draw(self, p, w, h):
+        self.plate(p, w, h)
+        best = self.tyres[0].optimal_c if self.tyres else None
+        self.text(p, QRectF(16, 6, w - 32, 24), "Gomme" if best is None else f"Gomme, ottimale {best}°", 16, MUTED, 400)
+        for i in range(4):
+            t = self.tyres[i] if self.tyres else None
+            box = QRectF(14 + (i % 2) * 114, 36 + (i // 2) * 80, 108, 74)
+            color = MUTED if t is None or t.optimal_c is None else {-1: self.COLD, 0: GAIN, 1: LOSS}[t.level]
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(WELL)
+            p.drawRoundedRect(box, 6, 6)
+            p.fillRect(QRectF(box.x() + (0 if i % 2 == 0 else box.width() - 6), box.y() + 6, 6, box.height() - 12), color)
+            inner = box.adjusted(12, 4, -12, -4)
+            self.text(p, QRectF(inner.x(), inner.y(), inner.width(), 38), "–" if t is None else f"{t.temp_c}°", 30,
+                      TEXT if t is None or t.optimal_c is None else color, side=Qt.AlignmentFlag.AlignHCenter)
+            self.text(p, QRectF(inner.x(), inner.y() + 40, inner.width(), 22), "" if t is None else f"resta {t.left}%", 15,
+                      TEXT, 400, Qt.AlignmentFlag.AlignHCenter)
+
+
+class FuelElement(HudElement):
+    """How many laps are left in the car: the smaller of fuel and energy."""
+
+    id, label, base, anchor = "fuel", "Benzina ed energia", (290, 128), (1.0, 0.2)
+
+    def __init__(self, settings: OverlaySettings) -> None:
+        super().__init__(settings)
+        self.info: RaceInfo | None = None
+
+    def key(self, st):
+        return None                                          # changes only with set_race
+
+    def set_race(self, info: RaceInfo) -> None:
+        if self.info is None or (info.fuel, info.energy) != (self.info.fuel, self.info.energy):
+            self.info = info
+            self.update()
+
+    @staticmethod
+    def _line(s: Stock, unit: str) -> str:
+        return f"{_num(s.left)}{unit}" + (f" · {_num(s.per_lap, 2)}/giro" if s.per_lap is not None else "")
+
+    def draw(self, p, w, h):
+        self.plate(p, w, h)
+        i = self.info
+        laps = i.limit.laps if i else None
+        self.text(p, QRectF(16, 6, 130, 46), "–" if laps is None else _num(laps), 38, WARN if i and i.limit.tight else TEXT)
+        self.text(p, QRectF(150, 14, w - 166, 34), "giri rimasti", 16, MUTED, 400, Qt.AlignmentFlag.AlignRight)
+        rows = [("Benzina", self._line(i.fuel, " l") if i else "–")]
+        if i is None or i.energy is not None:
+            rows.append(("Energia", self._line(i.energy, "%") if i else "–"))
+        for k, (name, text) in enumerate(rows):
+            y = 58 + k * 32
+            self.text(p, QRectF(16, y, 80, 26), name, 15, MUTED, 400)
+            self.text(p, QRectF(92, y, w - 108, 26), text, 17, side=Qt.AlignmentFlag.AlignRight)
+
+
+def lap_text(seconds: float) -> str:
+    ms = round(seconds * 1000)
+    return f"{ms // 60000}:{ms % 60000 // 1000:02d},{ms % 1000:03d}"
+
+
+class LapsElement(HudElement):
+    """The last laps: time, and how far from the best of the session."""
+
+    id, label, base, anchor = "laps", "Storico giri", (300, 186), (0.0, 0.235)
+
+    def key(self, st):
+        return st.laps, st.best_lap
+
+    @staticmethod
+    def note(r: LapRow, best: float | None) -> tuple[str, QColor]:
+        if r.pit:
+            return "box", MUTED
+        if not r.valid:
+            return "non valido", LOSS
+        if best is None or r.time_s <= best:
+            return "migliore", GAIN
+        return f"+{r.time_s - best:.2f}".replace(".", ","), TEXT
+
+    def draw(self, p, w, h):
+        self.plate(p, w, h)
+        self.text(p, QRectF(16, 6, w - 32, 22), "Ultimi giri", 16, MUTED, 400)
+        laps = self.state.laps if self.state else ()
+        if not laps:
+            self.text(p, QRectF(16, 34, w - 32, 28), "Dal primo giro completo", 17, MUTED, 400)
+        for i, r in enumerate(laps[:5]):
+            y = 32 + i * 30
+            note, color = self.note(r, self.state.best_lap)
+            counts = r.valid and not r.pit
+            self.text(p, QRectF(16, y, 130, 28), lap_text(r.time_s), 20, TEXT if counts else MUTED, 600 if i == 0 else 500)
+            self.text(p, QRectF(150, y, w - 166, 28), note, 17, color, 500, Qt.AlignmentFlag.AlignRight)
+
+
+class SectorsElement(HudElement):
+    """Time won or lost in each sector; the ones still to come show the last lap, dimmed."""
+
+    id, label, base, anchor = "sectors", "Delta per settore", (420, 82), (0.5, 0.135)
+    min_interval_s = 0.1
+
+    def key(self, st):
+        return st.sector, tuple(None if v is None else round(v, 2) for v in st.sectors)
+
+    def draw(self, p, w, h):
+        self.plate(p, w, h)
+        st = self.state
+        now = st.sector if st else None
+        for i in range(3):
+            v = st.sectors[i] if st else None
+            box = QRectF(10 + i * 135, 8, 130, h - 16)
+            if i == now:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(WELL)
+                p.drawRoundedRect(box, 6, 6)
+            old = now is not None and i > now
+            color = TEXT if v is None or abs(v) < 0.005 else (LOSS if v > 0 else GAIN)
+            p.setOpacity(0.45 if old else 1.0)
+            self.text(p, QRectF(box.x(), 10, box.width(), 20), f"Settore {i + 1}", 15, MUTED, 400, Qt.AlignmentFlag.AlignHCenter)
+            self.text(p, QRectF(box.x(), 32, box.width(), 36), fmt_delta(v), 28, color, side=Qt.AlignmentFlag.AlignHCenter)
+            p.setOpacity(1.0)
+
+
+class SpeedElement(HudElement):
+    id, label, base, anchor = "speed", "Marcia e velocità", (190, 106), (1.0, 0.8)
+    min_interval_s = 1 / 30
+
+    def key(self, st):
+        return st.gear, round(st.speed_kmh)
+
+    def draw(self, p, w, h):
+        self.plate(p, w, h)
+        st = self.state
+        gear = "–" if st is None else {-1: "R", 0: "N"}.get(st.gear, str(st.gear))
+        self.text(p, QRectF(14, 8, 62, h - 16), gear, 64, ACCENT, 700, Qt.AlignmentFlag.AlignHCenter)
+        self.text(p, QRectF(76, 20, w - 92, 44), "–" if st is None else f"{st.speed_kmh:.0f}", 38, side=Qt.AlignmentFlag.AlignRight)
+        self.text(p, QRectF(76, 66, w - 92, 22), "km/h", 15, MUTED, 400, Qt.AlignmentFlag.AlignRight)
+
+
 ELEMENTS: dict[str, type[HudElement]] = {
     c.id: c for c in (DeltaElement, NextCornerElement, CountElement, MapElement, PedalsElement, InputsElement,
-                    RaceElement, WallElement)}
+                    RaceElement, TyresElement, FuelElement, LapsElement, SectorsElement, SpeedElement, WallElement)}
 
 
 # --------------------------------------------------------------------------- the whole HUD
@@ -612,6 +802,9 @@ class Overlay(QObject):
     def set_race(self, info: RaceInfo) -> None:
         for e in self.elements.values():
             e.set_race(info)
+
+    def set_tyres(self, tyres: tuple[TyreNow, ...]) -> None:
+        self.elements["tyres"].set_tyres(tyres)
 
     def set_wall(self, call: Call | None) -> None:
         self.elements["wall"].set_wall(call)
