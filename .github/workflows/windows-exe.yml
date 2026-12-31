@@ -32,10 +32,13 @@ jobs:
       - name: Fetch the Italian voice (pinned, checksum verified)
         run: python packaging/fetch_voice.py
 
+      - name: Tests in real time (Windows), in a process of their own
+        run: python -m pytest tests/test_live.py
+
       - name: Tests (Windows)
         env:
           COACH_LMU_SHOTS: ${{ github.workspace }}/shots
-        run: python -m pytest
+        run: python -m pytest --ignore=tests/test_live.py
 
       - name: Pictures of the pages with the fonts of Windows
         if: always()

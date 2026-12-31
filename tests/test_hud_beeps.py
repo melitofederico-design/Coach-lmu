@@ -7,7 +7,9 @@ from dataclasses import replace
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from test_gui import app  # noqa: F401
 from test_live import CFG, HUD, MCFG, _drive, _state, other_session, reference  # noqa: F401
+from test_look import themed  # noqa: F401
 
 from coach_lmu.core.analysis import _gas_target
 from coach_lmu.core.lapbook import LapRow
@@ -120,7 +122,7 @@ def _hud(elements=None, **kw):
     return o
 
 
-def test_new_elements_show_their_numbers_without_cutting_them(monkeypatch):
+def test_new_elements_show_their_numbers_without_cutting_them(themed, monkeypatch):  # noqa: F811
     from coach_lmu.ui.overlay import HudElement
     from PySide6.QtCore import Qt
     seen, cut, real = [], [], HudElement.text
