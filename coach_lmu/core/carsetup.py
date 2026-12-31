@@ -47,7 +47,7 @@ NAMES = {
 }
 _FIXED = re.compile(r"^(n/?[ad]|non-adjustable|non regolabile|fixed|fiss[oa]|linked|collegat[oa])$", re.I)
 _LOW = re.compile(r"\((soft|morbid[oa]|lowest)\)", re.I)
-_HIGH = re.compile(r"\((hard|dur[oa]|highest)\)", re.I)
+_HIGH = re.compile(r"\((hard|dur[oa]|highest|100%)\)", re.I)
 _LINE = re.compile(r"^(\w+?)Setting=(-?\d+)//(.*)$")
 
 

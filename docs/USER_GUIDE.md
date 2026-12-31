@@ -180,11 +180,14 @@ Mentre c'è una prova aperta, l'ingegnere ti parla in cuffia: «Curva 11, gas un
 L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modifiche le fai tu nel gioco.
 
 1. In **Assetto** controlla il file indicato come usato nell'ultima sessione. LMU non dice quale è caricato: se non è quello, scegli quello giusto.
-2. **Cosa vedo nei tuoi giri** elenca i problemi misurati, con le curve. Se un problema è peggiorato premi «Lavora su questo»; se è uguale a prima, premi «Lo sento anch'io» solo se lo senti davvero. Oppure scegli in **Cosa senti tu?** quello che senti guidando.
+2. **Cosa vedo nei tuoi giri** elenca i problemi misurati, con le curve. Se un problema è peggiorato premi «Lavora su questo»; se è uguale a prima, premi «Lo sento anch'io» solo se lo senti davvero. Oppure scegli in **Cosa senti tu?** prima il tema (come curva, frenata, trazione, cordoli e fondo, gomme e gara), poi il problema.
 3. L'app confronta quello che senti con i tuoi giri:
    - lo vede **in quasi tutte le curve**: propone una modifica;
    - **solo in una o due curve**, o non lo vede: ti consiglia di non toccare l'assetto;
-   - **non misurabile** (bagnato, pochi giri, bloccaggi, cordoli): si fida di te e te lo dice.
+   - **non misurabile** (pochi giri, cordoli, cambi di direzione): si fida di te e te lo dice.
+   - Per frenata, trazione e gomme ti mostra cosa hanno registrato i sensori: interventi di ABS e controllo di trazione, usura, temperature, altezza minima. LMU non dice quali valori sono giusti: servono a confrontare prima e dopo.
+
+   Per ogni modifica leggi perché aiuta, **cosa può peggiorare** e da dove viene il consiglio. Sotto trovi le alternative, nell'ordine in cui provarle: una alla volta, altrimenti non sai quale ha funzionato.
 4. Fai la modifica nel gioco e **salva l'assetto**: se non lo salvi, l'app non la vede.
 5. Ferma e riavvia il coach, poi guida almeno 3 giri validi con benzina simile a prima. In **Ha funzionato?** trovi il tempo e se il problema è diminuito.
 
@@ -198,7 +201,7 @@ L'app legge gli assetti che hai salvato in LMU. **Non li modifica mai**: le modi
 
 Come misura: impara quanto sterzo serve alla tua auto quando curvi piano, poi guarda quanto ne usi in più al limite. Un po' di sterzo in più è normale per ogni auto, e può dipendere anche da come guidi: da solo non dice che l'assetto è sbagliato. Per questo lo confronta con la sessione del tuo giro migliore, sulle stesse curve. Sotto i 15 punti di differenza è rumore.
 
-La direzione dei consigli è una regola generale, non un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.
+La direzione dei consigli viene da guide o da regole generali, non da un calcolo sulla tua auto. Anche pista gommata, gomme usate e confidenza con la pista incidono sui tempi: più giri fai, più il confronto è affidabile.
 
 ## Guida in VR: modalità solo audio
 In VR l'HUD non si vede: nella pagina «In pista» scegli **«Solo audio (VR)»**. Senti il beep di staccata, i consigli e, sul rettilineo dopo ogni curva, l'esito a voce («Curva 3, staccata 7 metri prima, velocità meno 4»).

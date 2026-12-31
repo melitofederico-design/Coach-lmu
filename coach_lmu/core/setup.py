@@ -11,7 +11,7 @@ import numpy as np
 
 from coach_lmu.core import track
 from coach_lmu.core.laps import LapTrace
-from coach_lmu.sources.base import WHEEL_FIELDS, CarState, Event, TelemetrySample
+from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState, Event, TelemetrySample
 
 WHEELS = ("Anteriore sinistra", "Anteriore destra", "Posteriore sinistra", "Posteriore destra")
 
@@ -26,18 +26,61 @@ class Tyre:
     wear_per_lap: float | None   # share of the tyre
 
 
+@dataclass(frozen=True)
+class Facts:
+    """What the car's own sensors say about the last session. None: not published, or not plausible."""
+
+    abs_share: float | None = None                   # of the time under hard braking
+    tc_share: float | None = None                    # of the time on the throttle at low speed
+    wear: tuple[float, float] | None = None          # share of a tyre per lap, front and rear
+    temps: tuple[float, float] | None = None         # Celsius, tread, front and rear
+    lowest: tuple[float, float] | None = None        # metres, front and rear
+
+
 def tyres(events: Iterable[Event], cfg: dict) -> list[Tyre]:
-    """Means over the full laps of the recording (first and last lap left out); implausible values become None."""
-    lap, states = None, {}
+    return car_data(events, cfg)[0]
+
+
+def car_data(events: Iterable[Event], cfg: dict) -> tuple[list[Tyre], Facts | None]:
+    """Over the full laps of the recording (first and last lap left out)."""
+    last, states = None, {}
     for e in events:
         if isinstance(e, TelemetrySample):
-            lap = e.lap_number
-        elif isinstance(e, CarState) and lap is not None:
-            states.setdefault(lap, array("f")).extend(e.wheels)      # 32 bits, as recorded
+            last = e
+        elif isinstance(e, CarState) and last is not None:
+            row = states.setdefault(last.lap_number, array("f"))      # 32 bits, as recorded
+            row.extend((last.brake, last.throttle, last.speed))
+            row.extend(e.car)
+            row.extend(e.wheels)
     laps = sorted(states)[1:-1]
     if not laps:
-        return []
-    data = [np.array(states[n], dtype=float).reshape(-1, 4, len(WHEEL_FIELDS)) for n in laps]
+        return [], None
+    head = 3 + len(CAR_FIELDS)
+    rows = [np.array(states[n], dtype=float).reshape(-1, head + 4 * len(WHEEL_FIELDS)) for n in laps]
+    wheels = _tyres([r[:, head:].reshape(-1, 4, len(WHEEL_FIELDS)) for r in rows], cfg)
+    return wheels, _facts(np.concatenate([r[:, :head] for r in rows]), wheels, cfg)
+
+
+def _facts(rows: np.ndarray, wheels: list[Tyre], cfg: dict) -> Facts:
+    brake, gas, speed = rows[:, 0], rows[:, 1], rows[:, 2]
+    car = lambda name: rows[:, 3 + CAR_FIELDS.index(name)]
+    moving = speed > cfg["moving_speed"]
+
+    def share(active: str, level: str, when: np.ndarray) -> float | None:
+        when = when & moving & (car(level) > 0)              # level 0: off, or a car without it
+        return float(np.mean(car(active)[when] > 0)) if when.sum() >= cfg["min_states"] else None
+
+    def pair(values: list[float | None]) -> tuple[float, float] | None:
+        return None if None in values else (float(np.mean(values[:2])), float(np.mean(values[2:])))
+
+    low = tuple(float(car(k)[moving].min()) if moving.any() else 0.0 for k in ("front_ride_height", "rear_ride_height"))
+    return Facts(share("abs_active", "abs", brake > cfg["hard_brake"]),
+                 share("tc_active", "tc", (gas > cfg["traction_throttle"]) & (speed < cfg["traction_max_speed"])),
+                 pair([t.wear_per_lap for t in wheels]), pair([t.middle for t in wheels]), low if any(low) else None)
+
+
+def _tyres(data: list[np.ndarray], cfg: dict) -> list[Tyre]:
+    """One array per lap: samples x 4 wheels x fields. Implausible means become None."""
     all_ = np.concatenate(data)
     col = WHEEL_FIELDS.index
 

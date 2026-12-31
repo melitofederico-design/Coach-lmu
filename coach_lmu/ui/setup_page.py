@@ -12,7 +12,7 @@ from coach_lmu.core import balance as B
 from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
-from coach_lmu.core.setup import Tyre, tyres
+from coach_lmu.core.setup import Facts, Tyre, car_data
 from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.charts import EmptyState
@@ -30,6 +30,7 @@ class SetupView:
     used: CarSetup | None = None
     trials: list[Trial] = field(default_factory=list)            # oldest first
     tyres: list[Tyre] = field(default_factory=list)
+    facts: Facts | None = None                                   # ABS, traction control, wear, heights
     measured: bool = False                                       # the laps of that session follow the formula
     seen: list[B.Finding] = field(default_factory=list)          # the problems in them, the car's own first
     small_effect: float = 0.0
@@ -81,7 +82,7 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
         return v
     try:
         with RecordingReader(Path(db.session(last)["recording_path"])) as events:
-            v.tyres = tyres(events, cfg["setup"])
+            v.tyres, v.facts = car_data(events, cfg["setup"])
     except (OSError, RecordingError):
         pass                                             # the recording was moved or deleted
     return v
@@ -182,9 +183,14 @@ class SetupPage(QWidget):
 
         self.ask_card, al = card("panel", (24, 18, 24, 20))
         al.addWidget(label("Cosa senti tu?", "h2"))
-        self.behaviour = ChipChoice(list(A.BEHAVIOURS), "under", self._asked, columns=3)
+        self.theme = ChipChoice([(k, text) for k, text, _ in A.THEMES], "balance", self._asked)
+        self.symptoms = {k: ChipChoice(list(group), group[0][0], self._asked, columns=2) for k, _, group in A.THEMES}
         self.phase = ChipChoice(list(A.PHASES), "entry", self._asked)
-        al.addWidget(self.behaviour)
+        al.addWidget(self.theme)
+        al.addSpacing(4)
+        for w in self.symptoms.values():
+            al.addWidget(w)
+        al.addSpacing(4)
         al.addWidget(self.phase)
         self.judge = label("", wrap=True)
         self.title = label("", "mid", wrap=True)
@@ -194,7 +200,11 @@ class SetupPage(QWidget):
         al.addSpacing(4)
         al.addWidget(self.title)
         al.addWidget(self.why)
-        self.note = label("Il valore è quello del tuo file; la direzione è una regola generale. Cambia solo questo, salva "
+        self.risk = label("", wrap=True)
+        self.source = label("", "muted", wrap=True)
+        al.addWidget(self.risk)
+        al.addWidget(self.source)
+        self.note = label("Il valore è quello del tuo file. Cambia solo questo, salva "
                            "l'assetto e guida almeno 3 giri validi: decidono i tuoi tempi. Se nel gioco la regolazione è già al massimo, "
                            "passa alla prossima.", "muted", wrap=True)
         al.addWidget(self.note)
@@ -207,6 +217,12 @@ class SetupPage(QWidget):
         row.addWidget(self.anyway_btn)
         row.addStretch(1)
         al.addLayout(row)
+        self.more_title = label("Se non basta, nell'ordine", "h2")
+        self.more = QVBoxLayout()
+        self.more.setSpacing(2)
+        al.addSpacing(8)
+        al.addWidget(self.more_title)
+        al.addLayout(self.more)
         todo.addWidget(self.ask_card)
 
         self.trial_card, tl = card()
@@ -222,7 +238,7 @@ class SetupPage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setMinimumHeight(190)
         yl.addWidget(self.table)
-        yl.addWidget(label("Valori letti da LMU, ancora da verificare in pista: per ora non cambiano il consiglio.",
+        yl.addWidget(label("Valori letti da LMU. L'app li usa per controllare quello che senti: non conosce la temperatura giusta di ogni gomma.",
                            "muted", wrap=True))
         lay.addWidget(self.tyre_card)
         lay.addStretch(1)
@@ -386,19 +402,26 @@ class SetupPage(QWidget):
             self.seen_rows.addWidget(label("Nessun problema che si ripete: l'assetto non è la prima cosa da toccare.", wrap=True))
 
     def _work_on(self, f: B.Finding) -> None:
-        self.behaviour.buttons[f.behaviour].click()
+        self.theme.buttons["balance"].click()
+        self.symptoms["balance"].buttons[f.behaviour].click()
         self.phase.buttons[f.phase].click()
 
     def _force(self) -> None:
         self.anyway = True
         self._offer()
 
+    def symptom(self) -> str:
+        return self.symptoms[self.theme.value()].value()
+
     def _offer(self) -> None:
-        b, ph = self.behaviour.value(), self.phase.value()
+        b, ph, theme = self.symptom(), self.phase.value(), self.theme.value()
+        for k, w in self.symptoms.items():
+            w.setVisible(k == theme)
         self.phase.setVisible(A.needs_phase(b))
         v = self.view
         self.offer = None
-        said, sensible = A.judgement(b, ph, v.measured, v.seen)
+        others: list[A.Change] = []
+        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0))
         waiting = bool(v.trials) and v.trials[-1].verdict.kind == "waiting"
         go = waiting or sensible or self.anyway
         self.judge.setText(said)
@@ -413,7 +436,7 @@ class SetupPage(QWidget):
                       if len(t.changes) == 1 and t.verdict.kind in ("worse", "unclear")}
             labels = {(f, x.index): x.label for s in v.files if s.setup.car == v.used.car
                       for f, x in s.setup.values.items() if x.index == x.right}
-            self.offer = A.suggest(v.used, b, ph, failed | self.skipped, labels, v.seen)
+            self.offer, *others = A.suggestions(v.used, b, ph, failed | self.skipped, labels, v.seen) or [None]
             if self.offer is None:
                 self.title.setText("Non ho altre modifiche da proporre per questo problema")
                 self.why.setText("Quelle che la tua auto permette le hai già provate o scartate, oppure peggiorerebbero un altro "
@@ -421,6 +444,15 @@ class SetupPage(QWidget):
             else:
                 self.title.setText(self.offer.text)
                 self.why.setText(" ".join(x for x in (self.offer.why, self.offer.caution) if x))
+                self.risk.setText(f"Può peggiorare: {self.offer.risk}.")
+                self.source.setText(A.SOURCES[self.offer.source])
+        for w in (self.risk, self.source):
+            w.setVisible(self.offer is not None)
+        clear(self.more)
+        for n, c in enumerate(others[:2], 2):
+            self.more.addWidget(label(f"{n}. {c.text}", wrap=True))
+            self.more.addWidget(label(f"{c.why} Può peggiorare: {c.risk}.", "muted", wrap=True))
+        self.more_title.setVisible(bool(others))
         self.skip_btn.setEnabled(self.offer is not None)
 
     def _asked(self, _key: str) -> None:

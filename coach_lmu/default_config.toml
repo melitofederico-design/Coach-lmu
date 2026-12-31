@@ -235,6 +235,12 @@ max_wetness_difference = 0.05    # share, average on the racing line
 max_rain_difference = 0.05
 tyre_temp_range_c = [0.0, 200.0] # means outside these are not shown: the field is not what we think
 tyre_pressure_range_kpa = [80.0, 350.0]
+moving_speed = 15.0              # m/s: slower samples are left out of ABS, traction control and ride height
+hard_brake = 0.3                 # pedal beyond which ABS time is counted
+traction_throttle = 0.3          # throttle beyond which, below the next speed, traction control time is counted
+traction_max_speed = 55.0        # m/s
+min_states = 50                  # readings (10 per second) needed for a share
+small_wear = 0.1                 # front and rear wear closer than this are the same
 
 [balance]
 fit_min_speed = 15.0             # m/s

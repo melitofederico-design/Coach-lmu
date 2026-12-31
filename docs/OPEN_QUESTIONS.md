@@ -32,7 +32,9 @@ Con che frequenza e fedeltà LMU aggiorna gas, freno e posizione delle auto **re
 `mTrackGripLevel` vale 0 verde, 1 basso, 2 medio, 3 alto, 4 saturo secondo due lettori open source (pyLMUSharedMemory, lmu-pitwall). Sul PC dell'utente si sono visti 0 e 3. Da verificare: che corrisponda a quello mostrato nel gioco e che cambi durante la sessione. Un valore oltre 4 è trattato come sconosciuto.
 
 ## Q16 — Regolazioni senza una fonte certa (aperta)
-Per LMU non abbiamo trovato fonti sull'effetto di convergenza posteriore, ammortizzatori lenti e ala; sul precarico del differenziale le fonti si contraddicono. L'ingegnere non le propone (ADR-0022). Si chiude con una fonte ufficiale o con prove in pista registrate nel diario.
+Per LMU non abbiamo trovato fonti sull'effetto di convergenza posteriore, ammortizzatori lenti e ala; sul precarico del differenziale le fonti si contraddicono. L'ingegnere non le propone (ADR-0022).
+
+Aggiornamento 31/12/2026: la guida ufficiale per le LMP3 dà una direzione per convergenza, precarico, molle, barre, spessori e prese dei freni. La pagina «Assetto» le propone indicando la fonte (ADR-0034); l'ingegnere ancora no, perché per le GT3 non è confermato. Si chiude con una fonte ufficiale o con prove in pista registrate nel diario.
 
 ## Q17 — Soste ai box (aperta)
 Quanto dura una sosta in LMU, come cresce il tempo di rifornimento con benzina ed energia, e se il cambio gomme avviene insieme al rifornimento? Fino ad allora la pagina «Strategia» usa valori scritti dall'utente, indicati come esempi. Si chiude con una sosta completa registrata.

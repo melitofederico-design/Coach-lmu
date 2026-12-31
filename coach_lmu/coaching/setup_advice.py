@@ -11,45 +11,104 @@ from dataclasses import dataclass
 from coach_lmu.core import track
 from coach_lmu.core.balance import Finding
 from coach_lmu.core.carsetup import NAMES, CarSetup, Difference
+from coach_lmu.core.setup import Facts
 
-BEHAVIOURS = (("under", "Sottosterza (non gira)"), ("over", "Sovrasterza (scappa dietro)"),
-              ("lock_front", "Blocca davanti"), ("lock_rear", "Blocca dietro"), ("kerbs", "Salta sui cordoli"))
+# what the driver can feel, by theme
+THEMES = (
+    ("balance", "Come curva", (("under", "Sottosterza (non gira)"), ("over", "Sovrasterza (scappa dietro)"),
+                               ("lazy", "Lenta nei cambi di direzione"), ("nervous", "Nervosa sul dritto"))),
+    ("brakes", "Frenata", (("lock_front", "Blocca davanti"), ("lock_rear", "Blocca dietro"), ("lock_inner", "Blocca la ruota interna"),
+                           ("unstable", "Si scompone appena freni"), ("long", "Frena poco"))),
+    ("traction", "Trazione", (("spin", "Pattina in uscita"), ("tc_cuts", "Il controllo di trazione taglia troppo"))),
+    ("bumps", "Cordoli e fondo", (("kerbs", "Salta sui cordoli"), ("bottoms", "Tocca sotto"))),
+    ("tyres", "Gomme e gara", (("hot", "Gomme troppo calde"), ("cold", "Gomme fredde"), ("wear_front", "Consuma davanti"),
+                               ("wear_rear", "Consuma dietro"), ("late_under", "A fine stint non gira"),
+                               ("late_over", "A fine stint scappa dietro"), ("wet", "Difficile sul bagnato"))),
+)
+BEHAVIOURS = tuple(b for _, _, group in THEMES for b in group)
 PHASES = (("entry", "In ingresso"), ("mid", "A centro curva"), ("exit", "In uscita"), ("fast", "Nelle curve veloci"))
 
 BIAS, PRESSURE, ABS = "CONTROLS.RearBrake", "CONTROLS.BrakePressure", "CONTROLS.AntilockBrakeSystemMap"
 TC, CUT, SLIP = "CONTROLS.TractionControlMap", "CONTROLS.TCPowerCutMap", "CONTROLS.TCSlipAngleMap"
-ARB_F, ARB_R, TOE_R = "SUSPENSION.FrontAntiSway", "SUSPENSION.RearAntiSway", "SUSPENSION.RearToeIn"
+ARB_F, ARB_R = "SUSPENSION.FrontAntiSway", "SUSPENSION.RearAntiSway"
+TOE_F, TOE_R = "SUSPENSION.FrontToeIn", "SUSPENSION.RearToeIn"
 WING, PRELOAD = "REARWING.RW", "DRIVELINE.DiffPreload"
+DUCT_F, DUCT_R = "BODYAERO.BrakeDuct", "BODYAERO.BrakeDuctRear"
+SPRING_F, SPRING_R, HEIGHT_F, HEIGHT_R = "FRONT.Spring", "REAR.Spring", "FRONT.RideHeight", "REAR.RideHeight"
+PACK_F, PACK_R, PACK3_F = "FRONT.Packer", "REAR.Packer", "SUSPENSION.Front3rdPacker"
+FAST_F, FAST_R, REB_R, FREB_R = "FRONT.FastBump", "REAR.FastBump", "REAR.SlowRebound", "REAR.FastRebound"
+TYRE_F, TYRE_R = "FRONT.Pressure", "REAR.Pressure"
 
-# (field, direction): the direction in words and why. Steps are positions in the garage menu.
-_MOVES: dict[tuple[str, int], tuple[str, str]] = {
-    (BIAS, +1): ("un passo verso il posteriore", "Le ruote davanti frenano un po' meno e tengono aderenza per girare."),
-    (BIAS, -1): ("un passo verso l'anteriore", "Il posteriore frena un po' meno e resta più stabile."),
-    (PRESSURE, -1): ("un passo in meno", "A pedale premuto a fondo le ruote arrivano meno facilmente al bloccaggio."),
-    (ABS, -1): ("un passo in meno", "LMU indica la mappa più alta come la più sottosterzante."),
-    (ABS, +1): ("un passo in più", "LMU indica la mappa più alta come la più sottosterzante: l'ingresso è più stabile."),
-    (TC, +1): ("un passo in più", "Interviene prima quando le ruote slittano."),
-    (TC, -1): ("un passo in meno", "Lascia slittare di più il posteriore e aiuta a chiudere la curva."),
-    (CUT, +1): ("un passo in più", "Quando interviene toglie più potenza."),
-    (CUT, -1): ("un passo in meno", "Quando interviene toglie meno potenza."),
-    (SLIP, +1): ("un passo in più", "Interviene prima quando il posteriore va di traverso."),
-    (SLIP, -1): ("un passo in meno", "Lascia ruotare di più l'auto con il gas."),
-    (ARB_F, -1): ("un passo più morbida", "L'anteriore guadagna aderenza in appoggio."),
-    (ARB_F, +1): ("un passo più dura", "Sposta aderenza dall'anteriore al posteriore."),
-    (ARB_R, -1): ("un passo più morbida", "Il posteriore guadagna aderenza in appoggio."),
-    (ARB_R, +1): ("un passo più dura", "Sposta aderenza dal posteriore all'anteriore."),
-    (TOE_R, +1): ("un passo in più", "Il posteriore è più stabile; scalda un po' di più le gomme."),
-    (WING, +1): ("un passo in più", "Più carico dietro nelle curve veloci, un po' meno velocità in rettilineo."),
-    (WING, -1): ("un passo in meno", "Sposta il bilanciamento in avanti nelle curve veloci e guadagni in rettilineo."),
-    (PRELOAD, +1): ("un passo in più", "L'auto è più stabile quando lasci il gas. Non tutti lo trovano efficace in LMU."),
-    (PRELOAD, -1): ("un passo in meno", "L'auto gira più liberamente quando lasci il gas. Non tutti lo trovano efficace in LMU."),
-    ("FRONT.Spring", -1): ("un passo più morbide", "L'anteriore guadagna aderenza; controlla che non tocchi sotto."),
-    ("REAR.Spring", -1): ("un passo più morbide", "Il posteriore guadagna aderenza e trazione."),
-    ("REAR.RideHeight", +1): ("un passo più alta", "Sposta il bilanciamento aerodinamico in avanti."),
-    ("REAR.RideHeight", -1): ("un passo più bassa", "Sposta il bilanciamento aerodinamico verso il posteriore."),
-    ("FRONT.SlowBump", -1): ("un passo più morbida", "Il peso arriva sull'anteriore in modo più graduale quando freni e inserisci."),
-    ("FRONT.FastBump", -1): ("un passo più morbida", "La sospensione anteriore assorbe meglio il colpo."),
-    ("REAR.FastBump", -1): ("un passo più morbida", "La sospensione posteriore assorbe meglio il colpo."),
+# how sure the direction is (ADR-0034)
+LMU, GUIDE, FORUM, RULE = "lmu", "guide", "forum", "rule"
+SOURCES = {LMU: "Fonte: LMU, nel gioco o nella sua guida ufficiale per le LMP3.",
+           GUIDE: "Fonte: guide di piloti per LMU.",
+           FORUM: "Fonte: un pilota sul forum di LMU. Meno sicura delle altre.",
+           RULE: "Regola generale: per LMU non ho trovato una fonte."}
+
+# (field, direction): the direction in words, why, what it can make worse, how sure. Steps are positions in the garage menu.
+_MOVES: dict[tuple[str, int], tuple[str, str, str, str]] = {
+    (BIAS, +1): ("un passo verso il posteriore", "Le ruote davanti frenano un po' meno e tengono aderenza per girare.",
+                 "il posteriore può bloccarsi, soprattutto a gomme finite", GUIDE),
+    (BIAS, -1): ("un passo verso l'anteriore", "Il posteriore frena un po' meno e resta più stabile.",
+                 "un po' più di sottosterzo in ingresso", GUIDE),
+    (PRESSURE, -1): ("un passo in meno", "A pedale premuto a fondo le ruote arrivano meno facilmente al bloccaggio.",
+                     "la frenata si allunga", FORUM),
+    (PRESSURE, +1): ("un passo in più", "A pedale premuto a fondo hai più forza frenante.", "le ruote bloccano prima", FORUM),
+    (ABS, -1): ("un passo in meno", "LMU indica la mappa più alta come la più sottosterzante.", "meno protezione dal bloccaggio", LMU),
+    (ABS, +1): ("un passo in più", "Interviene di più; LMU indica la mappa più alta come la più sottosterzante, quindi stabile.",
+                "l'auto gira meno mentre freni", LMU),
+    (TC, +1): ("un passo in più", "Interviene prima quando le ruote slittano.", "meno spinta in uscita", GUIDE),
+    (TC, -1): ("un passo in meno", "Lascia slittare di più il posteriore e aiuta a chiudere la curva.",
+               "il posteriore perdona meno e si consuma di più", GUIDE),
+    (CUT, +1): ("un passo in più", "Quando interviene toglie più potenza.", "meno spinta in uscita", GUIDE),
+    (CUT, -1): ("un passo in meno", "Quando interviene toglie meno potenza.", "il posteriore perdona meno", GUIDE),
+    (SLIP, +1): ("un passo in più", "Interviene prima quando il posteriore va di traverso.", "l'auto ruota meno con il gas", GUIDE),
+    (SLIP, -1): ("un passo in meno", "Lascia ruotare di più l'auto con il gas.", "il posteriore perdona meno", GUIDE),
+    (ARB_F, -1): ("un passo più morbida", "L'anteriore guadagna aderenza in appoggio.", "auto un po' meno stabile", LMU),
+    (ARB_F, +1): ("un passo più dura", "Sposta aderenza dall'anteriore al posteriore.", "più sottosterzo", LMU),
+    (ARB_R, -1): ("un passo più morbida", "Il posteriore guadagna aderenza in appoggio e quando acceleri.",
+                  "più sottosterzo, risposta più lenta", LMU),
+    (ARB_R, +1): ("un passo più dura", "Sposta aderenza dal posteriore all'anteriore.", "posteriore più nervoso con il gas e sui cordoli", LMU),
+    (TOE_F, +1): ("un passo in più verso l'interno", "L'auto è più stabile alle alte velocità.",
+                  "inserimento più lento, gomme davanti che scaldano di più", LMU),
+    (TOE_F, -1): ("un passo in meno", "L'inserimento è più pronto e le gomme davanti strisciano meno.", "meno stabile sul dritto", LMU),
+    (TOE_R, +1): ("un passo in più", "Il posteriore è più stabile quando entri in curva.",
+                  "l'auto ruota meno, gomme dietro che scaldano di più", LMU),
+    (TOE_R, -1): ("un passo in meno", "Aiuta la rotazione a centro curva.", "posteriore meno stabile", LMU),
+    (WING, +1): ("un passo in più", "Più carico dietro nelle curve veloci.", "meno velocità in rettilineo, gira un po' meno nel veloce", GUIDE),
+    (WING, -1): ("un passo in meno", "Sposta il bilanciamento in avanti nelle curve veloci e guadagni in rettilineo.",
+                 "posteriore più leggero nel veloce", GUIDE),
+    (PRELOAD, +1): ("un passo in più", "L'auto è più stabile quando lasci il gas. Non tutti lo trovano efficace in LMU.",
+                    "più sottosterzo in ingresso", LMU),
+    (PRELOAD, -1): ("un passo in meno", "L'auto gira più liberamente quando lasci il gas. Non tutti lo trovano efficace in LMU.",
+                    "posteriore meno stabile quando lasci il gas", LMU),
+    (SPRING_F, -1): ("un passo più morbide", "L'anteriore guadagna aderenza.", "l'auto si abbassa di più e può toccare sotto", LMU),
+    (SPRING_F, +1): ("un passo più dure", "I cambi di direzione sono più pronti.", "più sottosterzo, peggio sui cordoli", GUIDE),
+    (SPRING_R, -1): ("un passo più morbide", "Il posteriore guadagna aderenza e trazione.", "cambi di direzione più lenti, più sottosterzo", LMU),
+    (SPRING_R, +1): ("un passo più dure", "L'auto ruota di più quando acceleri.", "meno trazione in uscita", LMU),
+    (HEIGHT_F, +1): ("un passo più alta", "Il fondo si allontana dalla pista.", "meno carico davanti, più sottosterzo nel veloce", GUIDE),
+    (HEIGHT_R, +1): ("un passo più alta", "Sposta il bilanciamento aerodinamico in avanti: l'anteriore è più incisivo in ingresso.",
+                     "posteriore più leggero in ingresso e nel veloce", LMU),
+    (HEIGHT_R, -1): ("un passo più bassa", "Sposta il bilanciamento aerodinamico verso il posteriore.",
+                     "più sottosterzo, e può toccare sotto", LMU),
+    (PACK_F, +1): ("un passo in più", "Ferma prima la sospensione, così il fondo non tocca, senza alzare l'auto.",
+                   "quando la sospensione ci arriva l'anteriore diventa rigido e gira meno", LMU),
+    (PACK_R, +1): ("un passo in più", "Ferma prima la sospensione, così il fondo non tocca, senza alzare l'auto.",
+                   "quando la sospensione ci arriva il posteriore può scappare", LMU),
+    (PACK3_F, +1): ("un passo in più", "Limita quanto l'anteriore si abbassa in velocità.", "anteriore più rigido nel veloce", LMU),
+    (FAST_F, -1): ("un passo più morbida", "La sospensione anteriore assorbe meglio il colpo.", "auto meno precisa", GUIDE),
+    (FAST_R, -1): ("un passo più morbida", "La sospensione posteriore assorbe meglio il colpo.", "auto meno precisa", GUIDE),
+    (REB_R, -1): ("un passo più morbida", "Il posteriore resta più appoggiato quando freni e inserisci.", "risposta un po' più lenta", FORUM),
+    (REB_R, +1): ("un passo più dura", "Il posteriore si alleggerisce prima e l'auto ruota di più in inserimento.",
+                  "posteriore meno stabile in ingresso e in uscita", FORUM),
+    (FREB_R, -1): ("un passo più morbida", "Dopo il cordolo la ruota dietro torna a terra prima.", "auto meno precisa", FORUM),
+    (DUCT_F, -1): ("un passo più aperte", "Raffreddano di più freni e gomme davanti.", "più tempo per scaldarle a inizio stint", LMU),
+    (DUCT_F, +1): ("un passo più chiuse", "Tengono più calore in freni e gomme davanti.", "i freni possono scaldarsi troppo", LMU),
+    (DUCT_R, -1): ("un passo più aperte", "Raffreddano di più freni e gomme dietro.", "più tempo per scaldarle a inizio stint", LMU),
+    (DUCT_R, +1): ("un passo più chiuse", "Tengono più calore in freni e gomme dietro.", "i freni possono scaldarsi troppo", LMU),
+    (TYRE_F, -1): ("un passo in meno", "LMU consiglia di partire dalla pressione minima.", "risposta più lenta a gomma fredda", LMU),
+    (TYRE_R, -1): ("un passo in meno", "LMU consiglia di partire dalla pressione minima.", "risposta più lenta a gomma fredda", LMU),
 }
 
 # more (+1) or less (-1) rotation, and where: a change must not feed another problem seen in the laps
@@ -62,31 +121,53 @@ _EFFECT: dict[tuple[str, int], tuple[int, tuple[str, ...]]] = {
     (SLIP, -1): (+1, ("exit",)), (SLIP, +1): (-1, ("exit",)),
     (ARB_F, -1): (+1, _ALL), (ARB_F, +1): (-1, _ALL),
     (ARB_R, +1): (+1, _ALL), (ARB_R, -1): (-1, _ALL),
-    (TOE_R, +1): (-1, _ALL),
+    (TOE_R, +1): (-1, _ALL), (TOE_R, -1): (+1, _ALL),
+    (TOE_F, +1): (-1, ("entry",)), (TOE_F, -1): (+1, ("entry",)),
     (WING, -1): (+1, ("fast",)), (WING, +1): (-1, ("fast",)),
     (PRELOAD, -1): (+1, ("entry",)), (PRELOAD, +1): (-1, ("entry",)),
-    ("FRONT.Spring", -1): (+1, ("mid", "fast")), ("REAR.Spring", -1): (-1, ("mid", "exit", "fast")),
-    ("REAR.RideHeight", +1): (+1, ("entry", "fast")), ("REAR.RideHeight", -1): (-1, ("entry", "fast")),
-    ("FRONT.SlowBump", -1): (+1, ("entry",)),
+    (SPRING_F, -1): (+1, ("mid", "fast")), (SPRING_F, +1): (-1, ("mid", "fast")),
+    (SPRING_R, -1): (-1, ("mid", "exit", "fast")), (SPRING_R, +1): (+1, ("mid", "exit", "fast")),
+    (HEIGHT_R, +1): (+1, ("entry", "fast")), (HEIGHT_R, -1): (-1, ("entry", "fast")),
+    (HEIGHT_F, +1): (-1, ("entry", "fast")),
+    (PACK_F, +1): (-1, ("fast",)), (PACK3_F, +1): (-1, ("fast",)), (PACK_R, +1): (+1, ("fast",)),
+    (REB_R, -1): (-1, ("entry", "exit")), (REB_R, +1): (+1, ("entry", "exit")),
 }
 
 # Direction confirmed by a source on LMU, or by the game's own text (ADR-0022). The engineer proposes only these.
-CONFIRMED = frozenset(m for m in _MOVES if m[0] in (BIAS, ABS, TC, CUT, SLIP, ARB_F, ARB_R, "REAR.RideHeight"))
+CONFIRMED = frozenset(m for m in _MOVES if m[0] in (BIAS, ABS, TC, CUT, SLIP, ARB_F, ARB_R, HEIGHT_R))
 
 # the easiest to undo first
 _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
-    ("under", "entry"): ((BIAS, +1), (ABS, -1), (ARB_F, -1), ("FRONT.SlowBump", -1), (PRELOAD, -1)),
-    ("under", "mid"): ((ARB_F, -1), (ARB_R, +1), ("FRONT.Spring", -1), ("REAR.RideHeight", +1)),
-    ("under", "exit"): ((SLIP, -1), (TC, -1), (ARB_R, +1), (ARB_F, -1)),
-    ("under", "fast"): (("REAR.RideHeight", +1), (WING, -1), (ARB_F, -1)),
-    ("over", "entry"): ((BIAS, -1), (ABS, +1), (TOE_R, +1), (PRELOAD, +1), (ARB_R, -1)),
-    ("over", "mid"): ((ARB_R, -1), (ARB_F, +1), ("REAR.Spring", -1), ("REAR.RideHeight", -1)),
-    ("over", "exit"): ((CUT, +1), (SLIP, +1), (TC, +1), (ARB_R, -1), ("REAR.Spring", -1), (TOE_R, +1)),
-    ("over", "fast"): ((WING, +1), ("REAR.RideHeight", -1), (ARB_R, -1)),
-    ("lock_front", ""): ((BIAS, +1), (PRESSURE, -1)),
-    ("lock_rear", ""): ((BIAS, -1), (PRESSURE, -1)),
-    ("kerbs", ""): (("REAR.FastBump", -1), ("FRONT.FastBump", -1)),
+    ("under", "entry"): ((BIAS, +1), (ABS, -1), (ARB_F, -1), (TOE_F, -1), (PRELOAD, -1), (HEIGHT_R, +1), (REB_R, +1)),
+    ("under", "mid"): ((ARB_F, -1), (ARB_R, +1), (SPRING_F, -1), (TOE_R, -1), (HEIGHT_R, +1)),
+    ("under", "exit"): ((SLIP, -1), (TC, -1), (ARB_R, +1), (ARB_F, -1), (SPRING_R, +1)),
+    ("under", "fast"): ((HEIGHT_R, +1), (WING, -1), (ARB_F, -1), (SPRING_F, -1)),
+    ("over", "entry"): ((BIAS, -1), (ABS, +1), (TOE_R, +1), (PRELOAD, +1), (ARB_R, -1), (HEIGHT_R, -1), (REB_R, -1)),
+    ("over", "mid"): ((ARB_R, -1), (ARB_F, +1), (TOE_R, +1), (SPRING_R, -1), (HEIGHT_R, -1)),
+    ("over", "exit"): ((CUT, +1), (SLIP, +1), (TC, +1), (ARB_R, -1), (SPRING_R, -1), (TOE_R, +1)),
+    ("over", "fast"): ((WING, +1), (HEIGHT_R, -1), (ARB_R, -1), (TOE_R, +1)),
+    ("lazy", ""): ((TOE_F, -1), (ARB_R, +1), (SPRING_R, +1), (SPRING_F, +1), (ARB_F, +1)),
+    ("nervous", ""): ((TOE_F, +1), (TOE_R, +1), (WING, +1)),
+    ("lock_front", ""): ((BIAS, +1), (ABS, +1), (PRESSURE, -1)),
+    ("lock_rear", ""): ((BIAS, -1), (ABS, +1), (PRESSURE, -1)),
+    ("lock_inner", ""): ((ARB_F, -1), (BIAS, +1), (ABS, +1), (PRESSURE, -1)),
+    ("unstable", ""): ((BIAS, -1), (ABS, +1), (TOE_R, +1), (PRELOAD, +1), (HEIGHT_R, -1), (REB_R, -1)),
+    ("long", ""): ((PRESSURE, +1), (BIAS, +1), (WING, +1)),
+    ("spin", ""): ((TC, +1), (CUT, +1), (ARB_R, -1), (SPRING_R, -1)),
+    ("tc_cuts", ""): ((CUT, -1), (SLIP, -1), (TC, -1)),
+    ("kerbs", ""): ((FAST_R, -1), (FAST_F, -1), (FREB_R, -1), (ARB_R, -1)),
+    ("bottoms", ""): ((PACK_F, +1), (PACK3_F, +1), (HEIGHT_F, +1), (PACK_R, +1), (HEIGHT_R, +1)),
+    ("hot", ""): ((TYRE_F, -1), (TYRE_R, -1), (DUCT_F, -1), (DUCT_R, -1), (TOE_F, -1)),
+    ("cold", ""): ((DUCT_F, +1), (DUCT_R, +1), (TOE_F, +1)),
+    ("wear_front", ""): ((TYRE_F, -1), (TOE_F, -1), (ARB_F, -1), (BIAS, +1)),
+    ("wear_rear", ""): ((TYRE_R, -1), (TC, +1), (CUT, +1), (ARB_R, -1), (BIAS, -1)),
+    ("late_under", ""): ((BIAS, +1), (ARB_F, -1), (TOE_F, -1)),
+    ("late_over", ""): ((BIAS, -1), (TC, +1), (ARB_R, -1), (PRELOAD, +1), (TOE_R, +1)),
+    ("wet", ""): ((TC, +1), (CUT, +1), (ARB_R, -1), (ARB_F, -1), (WING, +1), (HEIGHT_F, +1)),
 }
+# known for the dry, or for another effect of the same setting: for these problems it is only a rule of thumb
+_LOOSE = {"wet": None, "long": {(WING, +1), (BIAS, +1)}, "wear_front": {(ARB_F, -1), (BIAS, +1)},
+          "wear_rear": {(TC, +1), (CUT, +1), (ARB_R, -1), (BIAS, -1)}}
 
 
 @dataclass(frozen=True)
@@ -96,6 +177,8 @@ class Change:
     text: str
     why: str
     caution: str = ""             # another problem, in few corners, that this change could feed
+    risk: str = ""                # what it can make worse
+    source: str = RULE
 
     @property
     def id(self) -> tuple[str, int]:
@@ -111,10 +194,10 @@ def _big(setup: CarSetup, field: str, step: int) -> bool:
     return field in (ARB_F, ARB_R) and 0 in (setup.values[field].index, setup.values[field].index + step)
 
 
-def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
-            labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = (),
-            allowed: frozenset[tuple[str, int]] | None = None) -> Change | None:
-    """The first change for this symptom that this car can make and that was not already tried in vain or skipped.
+def suggestions(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[str, int]],
+                labels: dict[tuple[str, int], str] | None = None, seen: list[Finding] = (),
+                allowed: frozenset[tuple[str, int]] | None = None) -> list[Change]:
+    """The changes for this symptom that this car can make and that were not already tried in vain or skipped, best first.
 
     ``seen``: the problems measured in the laps. A change that feeds an opposite, general one is left out
     when it is a sliding rear or got worse; otherwise the change comes with a warning.
@@ -123,22 +206,30 @@ def suggest(setup: CarSetup, behaviour: str, phase: str, discarded: set[tuple[st
     """
     moves = [m for m in _RULES[(behaviour, phase if needs_phase(behaviour) else "")]
              if m not in discarded and (allowed is None or m in allowed) and setup.can_move(*m)]
+    loose = _LOOSE.get(behaviour, frozenset())
+    out = []
     for field, step in sorted(moves, key=lambda m: _big(setup, *m)):           # large steps last
         turn, where = _EFFECT.get((field, step), (0, ()))
         against = [f for f in seen if f.phase in where and f.behaviour == {1: "over", -1: "under"}.get(turn)]
         # extra steering that did not get worse is normal at the limit: it warns, it does not forbid
         if any(f.general and (f.behaviour == "over" or f.worse) for f in against):
             continue
-        how, why = _MOVES[field, step]
+        how, why, risk, source = _MOVES[field, step]
         if _big(setup, field, step):
             why += " Attaccare o staccare la barra è un cambio grande: provalo prima in prova libera."
         v = setup.values[field]
         target = (labels or {}).get((field, v.index + step)) if v.index == v.right else None
         now = f"da {v.label} a {target}" if target else f"ora {v.label}"
-        return Change(field, step, f"{NAMES[field]}: {how} ({now})", why,
-                      f"Attenzione: {finding_title(against[0]).lower()} ({_corners(against[0].corners[:3])}). "
-                      "Se peggiora lì, torna indietro." if against else "")
-    return None
+        out.append(Change(field, step, f"{NAMES[field]}: {how} ({now})", why,
+                          f"Attenzione: {finding_title(against[0]).lower()} ({_corners(against[0].corners[:3])}). "
+                          "Se peggiora lì, torna indietro." if against else "",
+                          risk, RULE if loose is None or (field, step) in loose else source))
+    return out
+
+
+def suggest(*args, **kw) -> Change | None:
+    """The first of ``suggestions``."""
+    return next(iter(suggestions(*args, **kw)), None)
 
 
 _PHASE = {"entry": "in ingresso", "mid": "a centro curva", "exit": "in uscita", "fast": "nelle curve veloci"}
@@ -179,10 +270,40 @@ def finding_meaning(f: Finding) -> str:
     return "Da solo non indica un problema: conta se lo senti anche tu."
 
 
-def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding]) -> tuple[str, bool]:
+def _pct(x: float, digits: int = 0) -> str:
+    return f"{100 * x:.{digits}f}%".replace(".", ",")
+
+
+def _facts(behaviour: str, f: Facts | None, small_wear: float) -> tuple[str, bool]:
+    trust = "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
+    if f is None:
+        return trust
+    again = " Da solo non dice se è troppo: riguardalo dopo la modifica."
+    if behaviour in ("lock_front", "lock_rear", "lock_inner", "unstable", "long") and f.abs_share is not None:
+        return f"Nell'ultima sessione l'ABS è intervenuto nel {_pct(f.abs_share)} del tempo in cui frenavi forte.{again}", True
+    if behaviour in ("spin", "tc_cuts") and f.tc_share is not None:
+        return f"Nell'ultima sessione il controllo di trazione è intervenuto nel {_pct(f.tc_share)} del tempo in cui acceleravi nel lento.{again}", True
+    if behaviour in ("hot", "cold") and f.temps is not None:
+        return (f"Nell'ultima sessione, in media: davanti {f.temps[0]:.0f} °C, dietro {f.temps[1]:.0f} °C. "
+                "Non conosco la temperatura giusta per queste gomme: LMU non la pubblica, quindi mi fido di quello che senti."), True
+    if behaviour in ("wear_front", "wear_rear") and f.wear is not None:
+        front, rear = f.wear
+        text = f"Nell'ultima sessione hai consumato a giro {_pct(front, 2)} davanti e {_pct(rear, 2)} dietro."
+        a, b = (front, rear) if behaviour == "wear_front" else (rear, front)
+        if b > a * (1 + small_wear):
+            return text + " È il contrario di quello che senti: non cambierei l'assetto per questo.", False
+        return text + ("" if a > b * (1 + small_wear) else " Sono quasi uguali."), True
+    if behaviour == "bottoms" and f.lowest is not None:
+        return (f"Nell'ultima sessione l'auto è scesa al minimo a {1000 * f.lowest[0]:.0f} mm davanti e {1000 * f.lowest[1]:.0f} mm dietro. "
+                "Se senti il colpo solo su un cordolo, prova prima a evitarlo."), True
+    return trust
+
+
+def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding], facts: Facts | None = None,
+              small_wear: float = 0.1) -> tuple[str, bool]:
     """(what the laps say about this symptom, whether a setup change makes sense)."""
     if not needs_phase(behaviour):
-        return "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
+        return _facts(behaviour, facts, small_wear)
     if not measured:
         return ("Nei giri dell'ultima sessione non riesco a misurarlo (pochi giri, o pista bagnata): "
                 "mi fido di quello che senti."), True
