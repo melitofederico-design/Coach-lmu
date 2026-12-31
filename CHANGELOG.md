@@ -2,6 +2,9 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.26.1
+- «Strategia»: i tempi sul giro si leggono e si scrivono con i minuti, per esempio 1:26,3. Puoi ancora scrivere i secondi, 86,3.
+
 ## 0.26.0
 - «Strategia»: ogni pilota può avere i suoi consumi e il suo tempo sul giro. Gli stint diventano lunghi quanto permette chi guida, e vedi quanto deve risparmiare chi ne fa di più corti.
 - Muretto squadra: in gara, quando guida un compagno, il tuo PC continua a seguire la vostra auto e ti dice quando chiamarlo ai box. I compagni non devono installare niente.

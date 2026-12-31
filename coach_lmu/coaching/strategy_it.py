@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from coach_lmu.core.lico import Measured
 from coach_lmu.core.pitstop import Stops
 from coach_lmu.core.rain import Tyres
@@ -13,7 +15,20 @@ def num(v: float, digits: int = 1) -> str:
 
 
 def laptime(s: float) -> str:
+    s = round(s, 1)                                          # 119.96 is 2:00,0 and not 1:60,0
     return f"{int(s // 60)}:{s % 60:04.1f}".replace(".", ",")
+
+
+def seconds(text: str) -> float | None:
+    """"1:26,3", "1.26.3" or "86,3" -> 86.3; None: not a lap time."""
+    m = re.fullmatch(r"\s*(?:(\d{1,2})\s*[:.,]\s*(\d{1,2})(?:[.,](\d{1,3}))?|(\d{1,3})(?:[.,](\d{1,3}))?)\s*s?\s*", text)
+    if m is None:
+        return None
+    if m[4] is not None:
+        return float(f"{m[4]}.{m[5] or 0}")
+    if ":" not in text and m[3] is None:                     # "86,3" is seconds, not 86 minutes
+        return float(f"{m[1]}.{m[2]}")
+    return int(m[1]) * 60 + float(f"{m[2]}.{m[3] or 0}") if int(m[2]) < 60 else None
 
 
 def _stops(n: int) -> str:

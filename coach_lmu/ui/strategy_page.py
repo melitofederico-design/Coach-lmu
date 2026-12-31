@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QValidator
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -19,7 +19,7 @@ from coach_lmu.ui.widgets import card, chip, label, restyle
 
 #        field           text                                       lo     hi   decimals unit
 FIELDS = (("hours", "Durata della gara", 0.2, 48, 1, " ore"),
-          ("lap_s", "Tempo sul giro in gara", 20, 900, 1, " s"),
+          ("lap_s", "Tempo sul giro in gara", 20, 900, 1, ""),
           ("fuel_l", "Benzina a giro", 0.1, 30, 2, " l"),
           ("energy_pct", "Energia virtuale a giro (0 = non c'è)", 0, 50, 2, " %"),
           ("tank_l", "Benzina a bordo con il pieno", 5, 200, 1, " l"),
@@ -37,6 +37,23 @@ MEASURED = {"lap_s", "fuel_l", "energy_pct", "tank_l", "stop_s", "refuel_s", "ty
 
 #: One colour per driver, only to follow a name along the race: the name is always written.
 DRIVERS = [QColor(c) for c in ("#2a6b8a", "#5b62a6", "#7d5a85", "#3a7068", "#6f6a3c", "#7a5650")]
+
+
+class LapTimeBox(QDoubleSpinBox):
+    """Minutes and seconds, "1:26,3"; plain seconds can be typed too."""
+
+    def textFromValue(self, v: float) -> str:
+        return T.laptime(v)
+
+    def valueFromText(self, text: str) -> float:
+        v = T.seconds(text)
+        return self.value() if v is None else v
+
+    def validate(self, text: str, pos: int):
+        if T.seconds(text) is not None:
+            return QValidator.State.Acceptable, text, pos
+        ok = all(c in "0123456789:., s" for c in text)
+        return QValidator.State.Intermediate if ok else QValidator.State.Invalid, text, pos
 
 
 class StintChart(QWidget):
@@ -247,7 +264,7 @@ class StrategyPage(QWidget):
         self.boxes: dict[str, QDoubleSpinBox] = {}
         half = (len(FIELDS) + 1) // 2
         for i, (key, text, lo, hi, digits, unit) in enumerate(FIELDS):
-            b = QDoubleSpinBox()
+            b = LapTimeBox() if key == "lap_s" else QDoubleSpinBox()
             b.setLocale(QLocale(QLocale.Language.Italian))
             b.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
             b.setRange(lo, hi)
@@ -385,8 +402,8 @@ class StrategyPage(QWidget):
         for i, n in enumerate(names):
             self.each_grid.addWidget(label(n), i, 0)
             row = []
-            for k, (hi, digits, unit) in enumerate(((30, 2, " l"), (50, 2, " %"), (900, 1, " s"))):
-                b = QDoubleSpinBox()
+            for k, (hi, digits, unit) in enumerate(((30, 2, " l"), (50, 2, " %"), (900, 1, ""))):
+                b = LapTimeBox() if k == 2 else QDoubleSpinBox()
                 b.setLocale(QLocale(QLocale.Language.Italian))
                 b.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
                 b.setRange(0, hi)

@@ -247,3 +247,20 @@ def test_the_page_from_recording_to_plan(app, outing):
     db = Database(paths.database_path())
     assert E.load(db, CFG).report.laps == 4                                  # the engineer looks at the other laps
     db.close()
+
+
+def test_lap_times_are_read_and_written_with_minutes(app):
+    assert [T.seconds(x) for x in ("1:26,3", "1:26.3", "1.26.3", "86,3", "86.3", "86", "1:26", "1:5,2")] == [
+        86.3, 86.3, 86.3, 86.3, 86.3, 86.0, 86.0, 65.2]
+    assert [T.seconds(x) for x in ("", "1:", "1:75", "abc")] == [None] * 4
+    assert (T.laptime(86.3), T.laptime(119.96), T.laptime(0)) == ("1:26,3", "2:00,0", "0:00,0")
+    s = _window().strategy
+    box = s.boxes["lap_s"]
+    for typed, shown, value in (("1:27,5", "1:27,5", 87.5), ("88,2", "1:28,2", 88.2), ("1:", "1:28,2", 88.2)):
+        box.lineEdit().setText(typed)
+        box.interpretText()
+        assert box.value() == pytest.approx(value) and s.race.lap_s == pytest.approx(value)
+        assert box.textFromValue(box.value()) == shown
+    each = next(iter(s.each_boxes.values()))[2]
+    each.setValue(87.0)
+    assert each.text() == "1:27,0"
