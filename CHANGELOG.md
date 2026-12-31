@@ -2,6 +2,10 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.32.0
+- «Assetto»: le temperature delle gomme si confrontano con l'ottimale pubblicato da LMU per quella mescola, anche sul bagnato. Prima l'app diceva, sbagliando, che LMU non lo pubblica.
+- Le uscite salvate con la mescola sbagliata vengono corrette. Al primo avvio l'app ricalcola l'archivio, dopo averne fatto una copia.
+
 ## 0.31.0
 - «Assetto»: equilibrio delle temperature tra davanti e dietro e tra sinistra e destra, con una stima di dove si ferma la gomma più calda.
 - Se un asse è troppo più caldo dell'altro, «Lavora su questo» ti propone cosa cambiare.

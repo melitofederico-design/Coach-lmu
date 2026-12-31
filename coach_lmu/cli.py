@@ -242,6 +242,7 @@ def follows_fastest() -> bool:
 def _analyze_session(ref: str):
     from coach_lmu.coaching.session_plan import coach
     from coach_lmu.core.analysis import analyze, track_id
+    from coach_lmu.core.fitted import corrected
     config = safe_config(paths.user_config_path())
     db = Database(paths.database_path())
     try:
@@ -251,7 +252,7 @@ def _analyze_session(ref: str):
         sid, path = opened
         try:
             with RecordingReader(path) as events:
-                analysis = analyze(events, config, prior=lambda key_id: db.prior_traces(key_id, sid),
+                analysis = analyze(corrected(events, db.compounds()), config, prior=lambda key_id: db.prior_traces(key_id, sid),
                                    stored_corners=db.corner_map, rivals=lambda key_id: db.prior_rivals(key_id, sid),
                                    follow_fastest=follows_fastest())
         except (OSError, RecordingError) as exc:

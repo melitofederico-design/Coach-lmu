@@ -3,7 +3,7 @@
 **Stato:** accettata, 31/12/2026.
 
 ## Contesto
-LMU pubblica la temperatura della carcassa ma non quella giusta: il campo dell'ottimale vale sempre -181 °C. Il pilota ha fornito una tabella per categoria, senza fonti, e ha chiesto di usarne solo le temperature.
+LMU pubblica la temperatura della carcassa ma non quella giusta: il campo dell'ottimale vale sempre -181 °C. *(Sbagliato: era un nostro errore di unità, vedi ADR-0038.)* Il pilota ha fornito una tabella per categoria, senza fonti, e ha chiesto di usarne solo le temperature.
 
 ## Decisione
 - **Finestre in configurazione:** Hypercar 80-90 °C, LMP2 75-90, GT3 70-90, GTE 75-90. Le altre categorie non ne hanno una. Ogni testo le chiama «indicative».

@@ -288,6 +288,7 @@ def _pct(x: float, digits: int = 0) -> str:
 _WHEELS = ("l'anteriore sinistra", "l'anteriore destra", "la posteriore sinistra", "la posteriore destra")
 _SHORT = ("anteriore sinistra", "anteriore destra", "posteriore sinistra", "posteriore destra")
 _SMALL_RISE = 0.5                # Celsius per lap: below it the temperature has settled
+_IN_LINE = 2                     # Celsius
 
 
 def carcass_text(behaviour: str, stint: tuple[tuple[float, ...], ...], window: tuple[float, float] | None) -> str:
@@ -313,6 +314,25 @@ def carcass_text(behaviour: str, stint: tuple[tuple[float, ...], ...], window: t
         out.append(f"A fine stint ({len(stint)} giri) la più fredda era {_WHEELS[w]}: carcassa a {last:.0f} °C.")
     if not window:
         out.append("Per questa categoria, o sul bagnato, non ho una temperatura di riferimento.")
+    return " ".join(out)
+
+
+def optimal_text(behaviour: str, stint: tuple[tuple[float, ...], ...], best: tuple[float, ...], band: float) -> str:
+    """The carcass against the optimal temperature LMU publishes for these tyres ("" for both hot and cold)."""
+    said = lambda t, w: f"{t:.0f} °C, " + (
+        "in linea con l'ottimale" if abs(round(t) - round(best[w])) <= _IN_LINE else
+        f"{abs(round(t) - round(best[w]))} °C {'sopra' if t > best[w] else 'sotto'} l'ottimale")
+    values = " davanti e ".join(f"{x:.0f}" for x in (best[0], best[2])) + " dietro" if best[0] != best[2] else f"{best[0]:.0f}"
+    out = [f"Temperatura ottimale di queste gomme secondo LMU: {values} °C."]
+    if behaviour != "cold":
+        _, t, w = max((t - best[i], t, i) for lap in stint for i, t in enumerate(lap))
+        rise = stint[-1][w] - stint[-2][w] if len(stint) > 1 and t == stint[-1][w] else 0.0
+        out.append(f"Nello stint più lungo ({len(stint)} giri) la più calda è stata {_WHEELS[w]}: carcassa a {said(t, w)}"
+                   + (f", e saliva ancora di {rise:.1f} °C a giro.".replace(".", ",", 1) if rise > _SMALL_RISE else "."))
+    if behaviour != "hot":
+        gap, t, w = min((t - best[i], t, i) for i, t in enumerate(stint[-1]))
+        out.append(f"A fine stint la più fredda era {_WHEELS[w]}: {said(t, w)}." if gap < -band else
+                   f"A fine stint nessuna era più di {band:.0f} °C sotto l'ottimale.")
     return " ".join(out)
 
 
@@ -350,7 +370,7 @@ def _span(lo: float, hi: float) -> str:
     return f"{lo:.0f} °C" if round(lo) == round(hi) else f"{lo:.0f}-{hi:.0f} °C"
 
 
-def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[float, float] | None, axle_c: float) -> tuple[str, bool]:
+def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[float, float] | None, axle_c: float, band: float) -> tuple[str, bool]:
     trust = "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
     if f is None:
         return trust
@@ -360,7 +380,7 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[flo
     if behaviour in ("spin", "tc_cuts") and f.tc_share is not None:
         return f"Nell'ultima sessione il controllo di trazione è intervenuto nel {_pct(f.tc_share)} del tempo in cui acceleravi nel lento.{again}", True
     if behaviour in ("hot", "cold") and f.carcass:
-        return carcass_text(behaviour, f.carcass, window) + (" " + own_text(f.own) if f.own else ""), True          # the window is indicative: it informs, it does not forbid
+        return (optimal_text(behaviour, f.carcass, f.optimal, band) if f.optimal else carcass_text(behaviour, f.carcass, window)) + (" " + own_text(f.own) if f.own else ""), True          # the window is indicative: it informs, it does not forbid
     if behaviour in ("front_hotter", "rear_hotter") and f.balance is not None:
         d = (f.balance.front - f.balance.rear) * (1 if behaviour == "front_hotter" else -1)
         text = f"Nell'ultimo giro dello stint più lungo: davanti {f.balance.front:.0f} °C, dietro {f.balance.rear:.0f} °C. "
@@ -382,10 +402,10 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[flo
 
 def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding], facts: Facts | None = None,
               small_wear: float = 0.1, window: tuple[float, float] | None = None,
-              axle_c: float = 8.0) -> tuple[str, bool]:
+              axle_c: float = 8.0, band: float = 10.0) -> tuple[str, bool]:
     """(what the laps say about this symptom, whether a setup change makes sense)."""
     if not needs_phase(behaviour):
-        return _facts(behaviour, facts, small_wear, window, axle_c)
+        return _facts(behaviour, facts, small_wear, window, axle_c, band)
     if not measured:
         return ("Nei giri dell'ultima sessione non riesco a misurarlo (pochi giri, o pista bagnata): "
                 "mi fido di quello che senti."), True

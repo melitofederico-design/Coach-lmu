@@ -57,6 +57,7 @@ class Facts:
     lowest: tuple[float, float] | None = None        # metres, front and rear
     by_lap: dict[int, tuple[float, ...]] = field(default_factory=dict)       # lap number -> carcass per wheel
     balance: heat.HeatBalance | None = None
+    optimal: tuple[float, ...] | None = None         # Celsius per wheel, as published for the tyres of that stint
     own: OwnWindow | None = None                     # filled in by who knows the lap times
 
 
@@ -86,7 +87,16 @@ def car_data(events: Iterable[Event], cfg: dict) -> tuple[list[Tyre], Facts | No
     warm = [(n, _carcass(shaped(n), head, cfg)) for n in sorted(states)[:-1]]       # the first lap warms the tyres up: it counts
     warm = [x for x in warm if x[1] is not None]
     stint = longest_stint(warm, cfg["new_tyres_drop_c"])
-    return wheels, replace(facts, by_lap=dict(warm), carcass=stint, balance=heat.balance(stint, cfg))
+    on_them = [n for n, t in warm if any(t is x for x in stint)]
+    best = _optimal(np.concatenate([shaped(n) for n in on_them]), head, cfg) if on_them else None
+    return wheels, replace(facts, by_lap=dict(warm), carcass=stint, balance=heat.balance(stint, cfg), optimal=best)
+
+
+def _optimal(rows: np.ndarray, head: int, cfg: dict) -> tuple[float, ...] | None:
+    """Already in Celsius, unlike the other temperatures."""
+    t = np.median(rows[:, head:].reshape(-1, 4, len(WHEEL_FIELDS))[:, :, WHEEL_FIELDS.index("optimal")], axis=0)
+    lo, hi = cfg["optimal_range_c"]
+    return tuple(float(x) for x in t) if np.all((lo <= t) & (t <= hi)) else None
 
 
 def _carcass(rows: np.ndarray, head: int, cfg: dict) -> tuple[float, ...] | None:

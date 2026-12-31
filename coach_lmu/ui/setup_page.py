@@ -442,20 +442,24 @@ class SetupPage(QWidget):
         self.heat_btn.setVisible(bool(bal and v.used and abs(bal.front - bal.rear) >= v.cfg["heat_axle_c"]))
         if not stint:
             return
-        said = [A.carcass_text("", stint, v.window), A.balance_text(bal, v.cfg["heat_axle_c"]) if bal else "",
+        best, band = v.facts.optimal, v.cfg["optimal_band_c"]
+        said = [A.optimal_text("", stint, best, band) if best else A.carcass_text("", stint, v.window), A.balance_text(bal, v.cfg["heat_axle_c"]) if bal else "",
                 A.own_text(v.facts.own) if v.facts.own else ""]
         self.heat_text.setText("\n".join(x for x in said if x))
         self.heat_note.setText("È la carcassa, l'interno della gomma. Il giro 1 è quello di uscita." + (
-            " Blu ↓: sotto la finestra. Verde: dentro. Rosso ↑: sopra. La finestra è indicativa, LMU non la pubblica." if v.window else ""))
+            f" Verde: entro {band:.0f} °C dall'ottimale di LMU. Blu ↓: più fredda. Rosso ↑: più calda. I {band:.0f} °C sono un margine scelto dall'app, e LMU "
+            "non dice se l'ottimale vale per la carcassa o per la superficie." if best else
+            " Blu ↓: sotto la finestra. Verde: dentro. Rosso ↑: sopra. La finestra è indicativa: LMU non ha pubblicato l'ottimale." if v.window else ""))
         most = v.cfg["carcass_rows"]
         rows = range(len(stint)) if len(stint) <= most else sorted({round(i * (len(stint) - 1) / (most - 1)) for i in range(most)})
         self.heat.setRowCount(len(rows))
         for r, n in enumerate(rows):
             self.heat.setItem(r, 0, item(str(n + 1), False))
             for c, t in enumerate(stint[n], 1):
-                side = 0 if v.window is None else -1 if round(t) < v.window[0] else 1 if round(t) > v.window[1] else 0
+                lo, hi = (best[c - 1] - band, best[c - 1] + band) if best else v.window or (t, t)
+                side = -1 if round(t) < round(lo) else 1 if round(t) > round(hi) else 0
                 cell = item(f"{t:.0f} °C" + {-1: " ↓", 1: " ↑"}.get(side, ""), True)
-                if v.window:
+                if best or v.window:
                     cell.setForeground({-1: theme.REF, 0: theme.GAIN, 1: theme.LOSS}[side])
                 self.heat.setItem(r, c, cell)
         self.heat.setFixedHeight(self.heat.horizontalHeader().sizeHint().height() + 36 * len(rows) + 4)
@@ -503,7 +507,8 @@ class SetupPage(QWidget):
         v = self.view
         self.offer = None
         others: list[A.Change] = []
-        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0), v.window, v.cfg.get("heat_axle_c", 8.0))
+        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0), v.window, v.cfg.get("heat_axle_c", 8.0),
+                                     v.cfg.get("optimal_band_c", 10.0))
         waiting = bool(v.trials) and v.trials[-1].verdict.kind == "waiting"
         go = waiting or sensible or self.anyway
         self.judge.setText(said)

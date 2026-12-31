@@ -180,9 +180,18 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE sessions ADD COLUMN stops TEXT;",
     # v16: carcass temperature of the longest stint (JSON, core/heat.py); NULL: the recording was not read for it yet
     "ALTER TABLE sessions ADD COLUMN heat TEXT;",
+    # v17: the optimal temperature the game gives each compound, learned from the recordings (core/fitted.py)
+    """
+    CREATE TABLE compounds (
+        vehicle TEXT NOT NULL,
+        name TEXT NOT NULL,
+        optimal_c INTEGER NOT NULL,
+        PRIMARY KEY (vehicle, name)
+    );
+    """,
 ]
 
-RULES = 1                # raise it when other laps count as valid: the saved sessions are analysed again (refresh.py)
+RULES = 2                # raise it when other laps count as valid: the saved sessions are analysed again (refresh.py)
 
 
 def trace_to_blob(trace: LapTrace) -> bytes:
@@ -428,6 +437,30 @@ class Database:
         with self.conn:
             self.conn.execute("UPDATE session_setups SET raw = ? WHERE session_id = ? AND key_id = ? AND raw IS NULL",
                               (raw, session_id, key_id))
+
+    def compounds(self) -> dict[tuple[str, str], int]:
+        return {(r["vehicle"], r["name"]): r["optimal_c"] for r in self.conn.execute("SELECT * FROM compounds")}
+
+    def save_compounds(self, known: dict[tuple[str, str], int]) -> None:
+        with self.conn:
+            self.conn.executemany("INSERT OR REPLACE INTO compounds (vehicle, name, optimal_c) VALUES (?,?,?)",
+                                  [(*k, v) for k, v in known.items()])
+
+    def rename_compound(self, session_id: int, keys: set[str], name: str) -> None:
+        """After an analysis that found other tyres: the setup, the diary and the advice of this session follow its laps."""
+        base = lambda key: key.rpartition("|")[0]
+        with self.conn:
+            self.conn.execute("UPDATE sessions SET compound = ? WHERE id = ?", (name, session_id))
+            for table in ("session_setups", "trials", "advice_history"):
+                for (old,) in self.conn.execute(f"SELECT DISTINCT key_id FROM {table} WHERE session_id = ?", (session_id,)).fetchall():
+                    new = [k for k in keys if base(k) == base(old)]
+                    if old in keys or len(new) != 1:
+                        continue
+                    if table != "trials" and self.conn.execute(
+                            f"SELECT 1 FROM {table} WHERE session_id = ? AND key_id = ?", (session_id, new[0])).fetchone():
+                        self.conn.execute(f"DELETE FROM {table} WHERE session_id = ? AND key_id = ?", (session_id, old))
+                    else:
+                        self.conn.execute(f"UPDATE {table} SET key_id = ? WHERE session_id = ? AND key_id = ?", (new[0], session_id, old))
 
     def save_heat(self, session_id: int, stint) -> None:
         with self.conn:
