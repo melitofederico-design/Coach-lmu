@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.30.0
+- «Assetto»: vedi le temperature della carcassa nei tuoi giri più veloci, gomma per gomma. Valgono per la tua auto, non per tutte.
+- Ogni consiglio dice se la fonte parla di un'altra categoria. I consigli per il bagnato ora vengono da una guida per LMU.
+- Tolti due consigli su cui le fonti si contraddicono: angolo di deriva del controllo di trazione ed estensione lenta posteriore.
+
 ## 0.29.0
 - «Assetto»: temperatura della carcassa delle quattro gomme, giro per giro, con la finestra indicativa della tua categoria.
 - «Gomme troppo calde» e «Gomme fredde» ora guardano la carcassa: quale gomma è la più calda, se sale ancora e dopo quanti giri sono pronte.

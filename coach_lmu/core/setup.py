@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from array import array
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -27,6 +27,26 @@ class Tyre:
 
 
 @dataclass(frozen=True)
+class OwnWindow:
+    """Lowest and highest carcass temperature of each wheel in the driver's fastest laps."""
+
+    laps: int
+    wheels: tuple[tuple[float, float], ...]
+
+
+def own_window(times: dict[int, float], by_lap: dict[int, tuple[float, ...]], cfg: dict) -> OwnWindow | None:
+    """No table holds for every car, track and tyre: this one is measured. None with too few laps."""
+    known = {n: t for n, t in times.items() if n in by_lap}
+    if not known:
+        return None
+    limit = min(known.values()) * (1 + cfg["own_window_share"])
+    fast = [by_lap[n] for n, t in known.items() if t <= limit]
+    if len(fast) < cfg["min_laps"]:
+        return None
+    return OwnWindow(len(fast), tuple((min(w), max(w)) for w in zip(*fast)))
+
+
+@dataclass(frozen=True)
 class Facts:
     """What the car's own sensors say about the last session. None: not published, or not plausible."""
 
@@ -35,6 +55,8 @@ class Facts:
     wear: tuple[float, float] | None = None          # share of a tyre per lap, front and rear
     carcass: tuple[tuple[float, ...], ...] = ()      # Celsius, mean of each lap of the longest stint, per wheel
     lowest: tuple[float, float] | None = None        # metres, front and rear
+    by_lap: dict[int, tuple[float, ...]] = field(default_factory=dict)       # lap number -> carcass per wheel
+    own: OwnWindow | None = None                     # filled in by who knows the lap times
 
 
 def tyres(events: Iterable[Event], cfg: dict) -> list[Tyre]:
@@ -61,7 +83,8 @@ def car_data(events: Iterable[Event], cfg: dict) -> tuple[list[Tyre], Facts | No
     wheels = _tyres([r[:, head:].reshape(-1, 4, len(WHEEL_FIELDS)) for r in rows], cfg)
     facts = _facts(np.concatenate([r[:, :head] for r in rows]), wheels, cfg)
     heat = [(n, _carcass(shaped(n), head, cfg)) for n in sorted(states)[:-1]]       # the first lap warms the tyres up: it counts
-    return wheels, replace(facts, carcass=longest_stint([x for x in heat if x[1] is not None], cfg["new_tyres_drop_c"]))
+    heat = [x for x in heat if x[1] is not None]
+    return wheels, replace(facts, by_lap=dict(heat), carcass=longest_stint(heat, cfg["new_tyres_drop_c"]))
 
 
 def _carcass(rows: np.ndarray, head: int, cfg: dict) -> tuple[float, ...] | None:

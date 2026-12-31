@@ -242,6 +242,7 @@ traction_max_speed = 55.0        # m/s
 min_states = 50                  # readings (10 per second) needed for a share
 small_wear = 0.1                 # front and rear wear closer than this are the same
 new_tyres_drop_c = 10.0          # a lap colder than the one before by this much is on other tyres
+own_window_share = 0.005         # laps within this share of the best one tell the driver's own window
 carcass_rows = 10                # laps of the stint shown at most
 
 [setup.carcass_window_c]         # indicative, given by the driver: LMU publishes none (ADR-0035)

@@ -7,7 +7,7 @@ from test_setup import svm
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.config import load_config
 from coach_lmu.core.carsetup import NAMES, parse
-from coach_lmu.core.setup import Facts, car_data, carcass_window, longest_stint
+from coach_lmu.core.setup import Facts, car_data, carcass_window, longest_stint, own_window, OwnWindow
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState
 
 CFG = load_config()["setup"]
@@ -16,7 +16,7 @@ CFG = load_config()["setup"]
 def test_every_problem_has_answers_with_a_price_and_a_source():
     for b, _ in A.BEHAVIOURS:
         for ph in ([p for p, _ in A.PHASES] if A.needs_phase(b) else [""]):
-            assert len(A._RULES[(b, ph)]) >= 3, (b, ph)
+            assert len(A._RULES[(b, ph)]) >= 2, (b, ph)
     assert {k for k, _ in A._RULES} == {b for b, _ in A.BEHAVIOURS}
     assert set(A._LOOSE) <= {b for b, _ in A.BEHAVIOURS}
     for (f, step), (how, why, risk, source) in A._MOVES.items():
@@ -39,9 +39,33 @@ def test_alternatives_come_in_order_and_only_if_the_car_allows_them():
     assert found[0].id not in {c.id for c in A.suggestions(s, "under", "mid", {found[0].id})}
 
 
-def test_dry_knowledge_is_only_a_rule_of_thumb_in_the_wet():
+def test_wet_advice_names_the_wet_source():
     s = parse(svm())
-    assert {c.source for c in A.suggestions(s, "wet", "", set())} == {A.RULE}
+    found = A.suggestions(s, "wet", "", set())
+    assert {c.source for c in found} <= {A.WET, A.RULE} and any(c.source == A.WET for c in found)
+
+
+def test_a_source_about_other_classes_says_so():
+    warns = lambda source, car: "Non parla della categoria" in A.source_text(source, car)
+    assert not warns(A.LMU, "LMP3 Ligier") and warns(A.LMU, "GT3 Ford Mustang LMGT3")
+    assert not warns(A.GUIDE, "GT3 Ford Mustang LMGT3") and warns(A.GUIDE, "LMP2 Oreca 07")
+    assert not any(warns(s, "LMP2 Oreca 07") for s in (A.GAME, A.FORUM, A.RULE))
+
+
+def test_settings_whose_direction_is_disputed_are_never_offered():
+    fields = {f for f, _ in A._MOVES}
+    assert not fields & {"CONTROLS.TCSlipAngleMap", "REAR.SlowRebound", "FRONT.SlowRebound", "FRONT.Camber", "REAR.Camber"}
+
+
+def test_the_drivers_own_window_comes_from_the_fastest_laps():
+    times = {5: 85.62, 6: 85.54, 7: 87.38, 8: 86.36, 10: 85.92, 99: 80.0}      # lap 99 has no temperatures
+    by_lap = dict(enumerate(REAL, 1))
+    own = own_window(times, by_lap, CFG)
+    assert own.laps == 3 and own.wheels[0] == (73.6, 89.1) and own.wheels[1] == (62.3, 76.9)
+    assert own_window({5: 85.62, 6: 85.54}, by_lap, CFG) is None and own_window({}, by_lap, CFG) is None
+    text = A.own_text(own)
+    assert "Nei tuoi 3 giri più veloci" in text and "anteriore sinistra 74-89 °C" in text
+    assert "62 °C," in A.own_text(OwnWindow(3, ((62.0, 62.2),) * 4))
 
 
 def _state(t, **car):

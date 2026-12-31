@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
@@ -12,7 +12,7 @@ from coach_lmu.core import balance as B
 from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
-from coach_lmu.core.setup import Facts, Tyre, car_data, carcass_window
+from coach_lmu.core.setup import Facts, Tyre, car_data, carcass_window, own_window
 from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.charts import EmptyState
@@ -31,6 +31,7 @@ class SetupView:
     trials: list[Trial] = field(default_factory=list)            # oldest first
     tyres: list[Tyre] = field(default_factory=list)
     facts: Facts | None = None                                   # ABS, traction control, wear, carcass, heights
+    car_class: str = ""
     window: tuple[float, float] | None = None                    # indicative carcass temperature, dry only
     measured: bool = False                                       # the laps of that session follow the formula
     seen: list[B.Finding] = field(default_factory=list)          # the problems in them, the car's own first
@@ -68,8 +69,9 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
         v.best.raw = rows[v.best.session_id]["raw"]
     v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
     ref = RefKey.from_id(key_id)
+    v.car_class = f"{db.session(last)['vehicle_class']} {ref.vehicle}"
     if ref.conditions != "bagnato":
-        v.window = carcass_window(f"{db.session(last)['vehicle_class']} {ref.vehicle}", cfg["setup"])
+        v.window = carcass_window(v.car_class, cfg["setup"])
     laps = track.alike(sessions[-1][2], v.track, v.cfg)
     v.laps_used = len(laps), len(sessions[-1][2])
     laps = counted(laps)
@@ -87,6 +89,9 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     try:
         with RecordingReader(Path(db.session(last)["recording_path"])) as events:
             v.tyres, v.facts = car_data(events, cfg["setup"])
+        if v.facts:
+            times = {t.meta["lap_number"]: t.lap_time for t in sessions[-1][2]}
+            v.facts = replace(v.facts, own=own_window(times, v.facts.by_lap, cfg["setup"]))
     except (OSError, RecordingError):
         pass                                             # the recording was moved or deleted
     return v
@@ -407,7 +412,7 @@ class SetupPage(QWidget):
             w.setVisible(bool(stint))
         if not stint:
             return
-        self.heat_text.setText(A.carcass_text("", stint, v.window))
+        self.heat_text.setText(A.carcass_text("", stint, v.window) + (" " + A.own_text(v.facts.own) if v.facts.own else ""))
         self.heat_note.setText("È la carcassa, l'interno della gomma. Il giro 1 è quello di uscita." + (
             " Blu ↓: sotto la finestra. Verde: dentro. Rosso ↑: sopra. La finestra è indicativa, LMU non la pubblica." if v.window else ""))
         most = v.cfg["carcass_rows"]
@@ -485,7 +490,7 @@ class SetupPage(QWidget):
                 self.title.setText(self.offer.text)
                 self.why.setText(" ".join(x for x in (self.offer.why, self.offer.caution) if x))
                 self.risk.setText(f"Può peggiorare: {self.offer.risk}.")
-                self.source.setText(A.SOURCES[self.offer.source])
+                self.source.setText(A.source_text(self.offer.source, v.car_class))
         for w in (self.risk, self.source):
             w.setVisible(self.offer is not None)
         clear(self.more)

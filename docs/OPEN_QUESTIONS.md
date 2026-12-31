@@ -53,3 +53,6 @@ Da quanta acqua in poi le Wet sono più veloci delle Medium con la Mustang a Ind
 
 ## Q22 — L'auto mentre guida un compagno (aperta)
 Che cosa pubblica LMU sul PC di chi è sceso: la riga della vostra auto resta? Energia e benzina si muovono? `mIsPlayer` resta sulla vostra auto o segue quella che si guarda? Si chiude con `muretto.log` di una sessione di squadra.
+
+## Q23 — Controllo di trazione, angolo di deriva: più alto interviene prima o dopo? (aperta)
+Patagonia Sim Racing: un numero più alto lascia slittare di più. SimRacingCockpit e Random Callsign, letti solo nei risultati di ricerca: il contrario. La regolazione è fuori dai consigli. Si chiude in pista: due uscite di 5 giri con tutto uguale e l'angolo spostato di 3 passi, confrontando in «Assetto → Trazione» quanto interviene il controllo di trazione.

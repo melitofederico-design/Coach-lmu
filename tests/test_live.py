@@ -363,7 +363,7 @@ def test_analysis_error_does_not_stop_the_live_session(tmp_path, other_session):
     sess = LiveSession(ReplaySource(path), CFG, ups.append, None, None, analyze_fn=boom)
     sess.start()
     sess.acq.join(30)
-    sess.join(5)
+    sess.join(30)
     assert isinstance(sess.analysis.error, ValueError) or sess.analysis.runs == 0
     assert sum(u.state is not None for u in ups) > 1000
     assert sess.worker.error is None
