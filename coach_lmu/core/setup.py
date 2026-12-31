@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from array import array
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -33,7 +33,7 @@ class Facts:
     abs_share: float | None = None                   # of the time under hard braking
     tc_share: float | None = None                    # of the time on the throttle at low speed
     wear: tuple[float, float] | None = None          # share of a tyre per lap, front and rear
-    temps: tuple[float, float] | None = None         # Celsius, tread, front and rear
+    carcass: tuple[tuple[float, ...], ...] = ()      # Celsius, mean of each lap of the longest stint, per wheel
     lowest: tuple[float, float] | None = None        # metres, front and rear
 
 
@@ -56,9 +56,39 @@ def car_data(events: Iterable[Event], cfg: dict) -> tuple[list[Tyre], Facts | No
     if not laps:
         return [], None
     head = 3 + len(CAR_FIELDS)
-    rows = [np.array(states[n], dtype=float).reshape(-1, head + 4 * len(WHEEL_FIELDS)) for n in laps]
+    shaped = lambda n: np.array(states[n], dtype=float).reshape(-1, head + 4 * len(WHEEL_FIELDS))
+    rows = [shaped(n) for n in laps]
     wheels = _tyres([r[:, head:].reshape(-1, 4, len(WHEEL_FIELDS)) for r in rows], cfg)
-    return wheels, _facts(np.concatenate([r[:, :head] for r in rows]), wheels, cfg)
+    facts = _facts(np.concatenate([r[:, :head] for r in rows]), wheels, cfg)
+    heat = [(n, _carcass(shaped(n), head, cfg)) for n in sorted(states)[:-1]]       # the first lap warms the tyres up: it counts
+    return wheels, replace(facts, carcass=longest_stint([x for x in heat if x[1] is not None], cfg["new_tyres_drop_c"]))
+
+
+def _carcass(rows: np.ndarray, head: int, cfg: dict) -> tuple[float, ...] | None:
+    rows = rows[rows[:, 2] > cfg["moving_speed"]]
+    if len(rows) < cfg["min_states"]:
+        return None
+    t = rows[:, head:].reshape(-1, 4, len(WHEEL_FIELDS))[:, :, WHEEL_FIELDS.index("carcass")].mean(axis=0) - 273.15
+    lo, hi = cfg["tyre_temp_range_c"]
+    return tuple(float(x) for x in t) if np.all((lo <= t) & (t <= hi)) else None
+
+
+def longest_stint(laps: list[tuple[int, tuple[float, ...]]], drop: float) -> tuple[tuple[float, ...], ...]:
+    """The most laps in a row on the same tyres: colder by ``drop`` than the lap before, they are other tyres."""
+    best, now, before = [], [], None
+    for n, t in laps:
+        if before is not None and (n != before[0] + 1 or sum(t) / 4 < sum(before[1]) / 4 - drop):
+            now = []
+        now.append(t)
+        before = n, t
+        if len(now) >= len(best):                        # of two as long, the later
+            best = list(now)
+    return tuple(best)
+
+
+def carcass_window(car: str, cfg: dict) -> tuple[float, float] | None:
+    """The indicative window for the class named in ``car``; None for a class without one."""
+    return next((tuple(w) for name, w in cfg["carcass_window_c"].items() if name.lower() in car.lower()), None)
 
 
 def _facts(rows: np.ndarray, wheels: list[Tyre], cfg: dict) -> Facts:
@@ -76,7 +106,7 @@ def _facts(rows: np.ndarray, wheels: list[Tyre], cfg: dict) -> Facts:
     low = tuple(float(car(k)[moving].min()) if moving.any() else 0.0 for k in ("front_ride_height", "rear_ride_height"))
     return Facts(share("abs_active", "abs", brake > cfg["hard_brake"]),
                  share("tc_active", "tc", (gas > cfg["traction_throttle"]) & (speed < cfg["traction_max_speed"])),
-                 pair([t.wear_per_lap for t in wheels]), pair([t.middle for t in wheels]), low if any(low) else None)
+                 pair([t.wear_per_lap for t in wheels]), lowest=low if any(low) else None)
 
 
 def _tyres(data: list[np.ndarray], cfg: dict) -> list[Tyre]:

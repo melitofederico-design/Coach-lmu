@@ -2,6 +2,10 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.29.0
+- «Assetto»: temperatura della carcassa delle quattro gomme, giro per giro, con la finestra indicativa della tua categoria.
+- «Gomme troppo calde» e «Gomme fredde» ora guardano la carcassa: quale gomma è la più calda, se sale ancora e dopo quanti giri sono pronte.
+
 ## 0.28.0
 - «Assetto»: scegli tra 25 problemi divisi per tema, dalla frenata alle gomme, compresi fine stint e bagnato.
 - Ogni consiglio dice perché aiuta, cosa può peggiorare e da dove viene. Sotto trovi le alternative, nell'ordine in cui provarle.

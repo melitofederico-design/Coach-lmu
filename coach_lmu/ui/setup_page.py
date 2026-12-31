@@ -12,7 +12,7 @@ from coach_lmu.core import balance as B
 from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
-from coach_lmu.core.setup import Facts, Tyre, car_data
+from coach_lmu.core.setup import Facts, Tyre, car_data, carcass_window
 from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.charts import EmptyState
@@ -30,7 +30,8 @@ class SetupView:
     used: CarSetup | None = None
     trials: list[Trial] = field(default_factory=list)            # oldest first
     tyres: list[Tyre] = field(default_factory=list)
-    facts: Facts | None = None                                   # ABS, traction control, wear, heights
+    facts: Facts | None = None                                   # ABS, traction control, wear, carcass, heights
+    window: tuple[float, float] | None = None                    # indicative carcass temperature, dry only
     measured: bool = False                                       # the laps of that session follow the formula
     seen: list[B.Finding] = field(default_factory=list)          # the problems in them, the car's own first
     small_effect: float = 0.0
@@ -66,6 +67,9 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
     if v.best and v.best.session_id in rows:
         v.best.raw = rows[v.best.session_id]["raw"]
     v.cfg, v.track = cfg["setup"], track.typical(sessions[-1][2])
+    ref = RefKey.from_id(key_id)
+    if ref.conditions != "bagnato":
+        v.window = carcass_window(f"{db.session(last)['vehicle_class']} {ref.vehicle}", cfg["setup"])
     laps = track.alike(sessions[-1][2], v.track, v.cfg)
     v.laps_used = len(laps), len(sessions[-1][2])
     laps = counted(laps)
@@ -233,12 +237,20 @@ class SetupPage(QWidget):
         todo.addStretch(1)
 
         self.tyre_card, yl = card()
+        self.heat_title = label("Temperatura delle gomme, giro per giro", "h2")
+        self.heat_text = label("", wrap=True)
+        self.heat = table(["Giro dello stint", "Ant. sinistra", "Ant. destra", "Post. sinistra", "Post. destra"], (0,))
+        self.heat.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.heat_note = label("", "muted", wrap=True)
+        for w in (self.heat_title, self.heat_text, self.heat, self.heat_note):
+            yl.addWidget(w)
+        yl.addSpacing(8)
         yl.addWidget(label("Gomme, medie dell'ultima sessione", "h2"))
         self.table = table(["Gomma", "Interno", "Centro", "Esterno", "Pressione", "Usura al giro"], (0,))
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setMinimumHeight(190)
         yl.addWidget(self.table)
-        yl.addWidget(label("Valori letti da LMU. L'app li usa per controllare quello che senti: non conosce la temperatura giusta di ogni gomma.",
+        yl.addWidget(label("Interno, centro ed esterno sono la superficie, che cambia in pochi metri. Per capire se la gomma è pronta guarda la carcassa.",
                            "muted", wrap=True))
         lay.addWidget(self.tyre_card)
         lay.addStretch(1)
@@ -383,6 +395,34 @@ class SetupPage(QWidget):
             for i, text in enumerate(cells):
                 self.table.setItem(r, i, item(text, i > 0))
 
+        self._heat()
+
+    def _heat(self) -> None:
+        """The carcass on each lap of the longest stint, against the window of the class."""
+        from coach_lmu.ui import theme
+        from coach_lmu.ui.pages import item
+        v = self.view
+        stint = v.facts.carcass if v.facts else ()
+        for w in (self.heat_title, self.heat_text, self.heat, self.heat_note):
+            w.setVisible(bool(stint))
+        if not stint:
+            return
+        self.heat_text.setText(A.carcass_text("", stint, v.window))
+        self.heat_note.setText("È la carcassa, l'interno della gomma. Il giro 1 è quello di uscita." + (
+            " Blu ↓: sotto la finestra. Verde: dentro. Rosso ↑: sopra. La finestra è indicativa, LMU non la pubblica." if v.window else ""))
+        most = v.cfg["carcass_rows"]
+        rows = range(len(stint)) if len(stint) <= most else sorted({round(i * (len(stint) - 1) / (most - 1)) for i in range(most)})
+        self.heat.setRowCount(len(rows))
+        for r, n in enumerate(rows):
+            self.heat.setItem(r, 0, item(str(n + 1), False))
+            for c, t in enumerate(stint[n], 1):
+                side = 0 if v.window is None else -1 if t < v.window[0] else 1 if t > v.window[1] else 0
+                cell = item(f"{t:.0f} °C" + {-1: " ↓", 1: " ↑"}.get(side, ""), True)
+                if v.window:
+                    cell.setForeground({-1: theme.REF, 0: theme.GAIN, 1: theme.LOSS}[side])
+                self.heat.setItem(r, c, cell)
+        self.heat.setFixedHeight(self.heat.horizontalHeader().sizeHint().height() + 36 * len(rows) + 4)
+
     def _seen(self) -> None:
         clear(self.seen_rows)
         for f in self.view.seen:
@@ -421,7 +461,7 @@ class SetupPage(QWidget):
         v = self.view
         self.offer = None
         others: list[A.Change] = []
-        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0))
+        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0), v.window)
         waiting = bool(v.trials) and v.trials[-1].verdict.kind == "waiting"
         go = waiting or sensible or self.anyway
         self.judge.setText(said)

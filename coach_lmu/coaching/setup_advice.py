@@ -274,7 +274,36 @@ def _pct(x: float, digits: int = 0) -> str:
     return f"{100 * x:.{digits}f}%".replace(".", ",")
 
 
-def _facts(behaviour: str, f: Facts | None, small_wear: float) -> tuple[str, bool]:
+_WHEELS = ("l'anteriore sinistra", "l'anteriore destra", "la posteriore sinistra", "la posteriore destra")
+_SMALL_RISE = 0.5                # Celsius per lap: below it the temperature has settled
+
+
+def carcass_text(behaviour: str, stint: tuple[tuple[float, ...], ...], window: tuple[float, float] | None) -> str:
+    """What the carcass did in the longest stint, for tyres that feel too hot or cold ("" for both)."""
+    out = []
+    if behaviour != "cold":
+        top, w = max((t, i) for lap in stint for i, t in enumerate(lap))
+        rise = stint[-1][w] - stint[-2][w] if len(stint) > 1 and top == stint[-1][w] else 0.0
+        text = f"Nello stint più lungo ({len(stint)} giri) la più calda è stata {_WHEELS[w]}: carcassa a {top:.0f} °C"
+        if window:
+            text += (f", sopra la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if top > window[1] else
+                     f", sotto la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C" if top < window[0] else
+                     f", dentro la finestra indicativa di {window[0]:.0f}-{window[1]:.0f} °C")
+        out.append(text + (f", e saliva ancora di {rise:.1f} °C a giro.".replace(".", ",", 1) if rise > _SMALL_RISE else "."))
+    if behaviour != "hot" and window:
+        warm = next((n for n, lap in enumerate(stint, 1) if min(lap) >= window[0]), None)
+        last, w = min((t, i) for i, t in enumerate(stint[-1]))
+        out.append(f"Tutte e quattro sono arrivate a {window[0]:.0f} °C al giro {warm} dello stint: prima è riscaldamento." if warm else
+                   f"In {len(stint)} giri non sono arrivate tutte a {window[0]:.0f} °C: {_WHEELS[w]} ha finito a {last:.0f} °C.")
+    elif behaviour == "cold":
+        last, w = min((t, i) for i, t in enumerate(stint[-1]))
+        out.append(f"A fine stint ({len(stint)} giri) la più fredda era {_WHEELS[w]}: carcassa a {last:.0f} °C.")
+    if not window:
+        out.append("Per questa categoria, o sul bagnato, non ho una temperatura di riferimento.")
+    return " ".join(out)
+
+
+def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[float, float] | None) -> tuple[str, bool]:
     trust = "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
     if f is None:
         return trust
@@ -283,9 +312,8 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float) -> tuple[str, boo
         return f"Nell'ultima sessione l'ABS è intervenuto nel {_pct(f.abs_share)} del tempo in cui frenavi forte.{again}", True
     if behaviour in ("spin", "tc_cuts") and f.tc_share is not None:
         return f"Nell'ultima sessione il controllo di trazione è intervenuto nel {_pct(f.tc_share)} del tempo in cui acceleravi nel lento.{again}", True
-    if behaviour in ("hot", "cold") and f.temps is not None:
-        return (f"Nell'ultima sessione, in media: davanti {f.temps[0]:.0f} °C, dietro {f.temps[1]:.0f} °C. "
-                "Non conosco la temperatura giusta per queste gomme: LMU non la pubblica, quindi mi fido di quello che senti."), True
+    if behaviour in ("hot", "cold") and f.carcass:
+        return carcass_text(behaviour, f.carcass, window), True          # the window is indicative: it informs, it does not forbid
     if behaviour in ("wear_front", "wear_rear") and f.wear is not None:
         front, rear = f.wear
         text = f"Nell'ultima sessione hai consumato a giro {_pct(front, 2)} davanti e {_pct(rear, 2)} dietro."
@@ -300,10 +328,10 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float) -> tuple[str, boo
 
 
 def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding], facts: Facts | None = None,
-              small_wear: float = 0.1) -> tuple[str, bool]:
+              small_wear: float = 0.1, window: tuple[float, float] | None = None) -> tuple[str, bool]:
     """(what the laps say about this symptom, whether a setup change makes sense)."""
     if not needs_phase(behaviour):
-        return _facts(behaviour, facts, small_wear)
+        return _facts(behaviour, facts, small_wear, window)
     if not measured:
         return ("Nei giri dell'ultima sessione non riesco a misurarlo (pochi giri, o pista bagnata): "
                 "mi fido di quello che senti."), True

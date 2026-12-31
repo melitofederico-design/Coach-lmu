@@ -7,7 +7,7 @@ from test_setup import svm
 from coach_lmu.coaching import setup_advice as A
 from coach_lmu.config import load_config
 from coach_lmu.core.carsetup import NAMES, parse
-from coach_lmu.core.setup import Facts, car_data
+from coach_lmu.core.setup import Facts, car_data, carcass_window, longest_stint
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState
 
 CFG = load_config()["setup"]
@@ -68,7 +68,6 @@ def test_the_sensors_of_the_car_are_summed_up():
     assert len(wheels) == 4
     assert f.abs_share == pytest.approx(0.5, abs=0.02) and f.tc_share == pytest.approx(0.25, abs=0.02)
     assert f.wear[0] == pytest.approx(2 * f.wear[1], rel=0.05) and f.lowest == (pytest.approx(0.03), pytest.approx(0.04))
-    assert f.temps[0] == pytest.approx(76.85, abs=0.1)
 
 
 def test_a_car_without_abs_or_unpublished_heights_says_nothing():
@@ -77,11 +76,43 @@ def test_a_car_without_abs_or_unpublished_heights_says_nothing():
     assert car_data([], CFG) == ([], None)
 
 
+# the driver's stint at Indianapolis on 30/12/2026, Mustang GT3, lap means
+REAL = ((30.3, 28.5, 31.4, 30.4), (48.7, 42.2, 49.1, 45.0), (59.7, 50.2, 59.5, 53.2), (67.5, 57.0, 66.4, 59.5),
+        (73.6, 62.3, 71.6, 64.3), (79.4, 67.8, 75.9, 68.5), (83.8, 71.9, 79.6, 71.7), (86.5, 74.3, 81.6, 73.7),
+        (87.8, 75.7, 82.1, 74.5), (89.1, 76.9, 83.0, 75.2))
+
+
+def test_the_longest_stint_starts_again_with_cold_tyres():
+    earlier = REAL[:4]
+    laps = list(enumerate((*earlier, *REAL), 32))
+    assert longest_stint(laps, CFG["new_tyres_drop_c"]) == REAL
+    assert longest_stint([], 10.0) == () and longest_stint([(3, REAL[0])], 10.0) == REAL[:1]
+    assert longest_stint([(1, REAL[4]), (2, REAL[5]), (9, REAL[6])], 10.0) == REAL[4:6]      # laps missing in between
+
+
+def test_the_window_follows_the_class():
+    w = lambda car: carcass_window(car, CFG)
+    assert w("GT3 Ford Mustang LMGT3") == (70, 90) and w("LMP2 Oreca 07") == (75, 90) and w("Hypercar") == (80, 90)
+    assert w("GTE") == (75, 90) and w("LMP3 Ligier") is None and w(" ") is None
+
+
+def test_hot_and_cold_are_read_from_the_carcass():
+    gt3 = (70.0, 90.0)
+    hot = A.carcass_text("hot", REAL, gt3)
+    assert "l'anteriore sinistra: carcassa a 89 °C, dentro la finestra indicativa di 70-90 °C, e saliva ancora di 1,3 °C a giro." in hot
+    assert "al giro 7 dello stint" in A.carcass_text("cold", REAL, gt3)
+    assert "non sono arrivate tutte" in A.carcass_text("cold", REAL[:5], gt3) and "l'anteriore destra ha finito a 62 °C" in A.carcass_text("cold", REAL[:5], gt3)
+    assert "sopra la finestra" in A.carcass_text("hot", REAL, (70.0, 85.0)) and "sotto la finestra" in A.carcass_text("hot", REAL[:3], gt3)
+    for b in ("hot", "cold", ""):
+        assert "non ho una temperatura" in A.carcass_text(b, REAL, None)
+        assert A.carcass_text(b, REAL[:1], gt3)
+
+
 def test_what_the_sensors_say_about_what_the_driver_feels():
-    f = Facts(0.4, 0.1, (0.010, 0.007), (70.0, 65.0), (0.015, 0.02))
+    f = Facts(0.4, 0.1, (0.010, 0.007), REAL, (0.015, 0.02))
     said = {b: A.judgement(b, "", True, [], f, 0.1) for b, _ in A.BEHAVIOURS if not A.needs_phase(b)}
     assert "ABS" in said["lock_front"][0] and "40%" in said["lock_front"][0]
-    assert "10%" in said["spin"][0] and "70 °C" in said["hot"][0] and "15 mm" in said["bottoms"][0]
+    assert "10%" in said["spin"][0] and "89 °C" in said["hot"][0] and "15 mm" in said["bottoms"][0]
     assert said["wear_front"][1] is True and said["wear_rear"][1] is False       # the laps say the opposite
     assert "1,00%" in said["wear_front"][0]
     assert all("mi fido" in A.judgement(b, "", True, [], None)[0] for b in said)
