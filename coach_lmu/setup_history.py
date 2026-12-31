@@ -9,7 +9,7 @@ from pathlib import Path
 
 from coach_lmu.core.laps import counted
 from coach_lmu.core import balance as B
-from coach_lmu.core import track
+from coach_lmu.core import heat, track
 from coach_lmu.core.carsetup import CarSetup, Difference, differences, same_car, same_track
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Verdict, verdict
@@ -57,12 +57,16 @@ class Trial:
     changes: list[Difference]
     verdict: Verdict
     effect: list[tuple[str, float, float]] = field(default_factory=list)     # phase, extra steering before, after
+    before_session: int = 0
+    after_sessions: list[int] = field(default_factory=list)
+    heat: tuple[float, ...] | None = None                # Celsius per wheel, after minus before
 
 
 @dataclass
 class _Run:
     setup: CarSetup
     laps: list = field(default_factory=list)             # valid laps of each session, in order
+    sids: list[int] = field(default_factory=list)        # those sessions
 
 
 def effect(before: list, after: list, corners: list, cfg: dict) -> list[tuple[str, float, float]]:
@@ -124,6 +128,13 @@ def best_lap(sessions: list[tuple], setups: dict[int, CarSetup], refs: dict[int,
     return out
 
 
+def add_heat(found: list[Trial], stint_of, cfg: dict) -> None:
+    """What each change did to the tyres. ``stint_of(session id)`` gives a stint, () if there is none."""
+    for tr in reversed(found):                           # the latest first: reading old recordings is rationed
+        if tr.verdict.kind != "track":                   # another track temperature warms the tyres by itself
+            tr.heat = heat.change(stint_of(tr.before_session), max((stint_of(s) for s in tr.after_sessions), key=len), cfg)
+
+
 def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corners: list = (),
            balance_cfg: dict | None = None) -> list[Trial]:
     """One trial per setup not driven before, against the most similar one driven earlier (the latest, if equal).
@@ -138,6 +149,7 @@ def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corner
         if not runs or differences(runs[-1].setup, s):
             runs.append(_Run(s))
         runs[-1].laps.append(laps)
+        runs[-1].sids.append(sid)
     out = []
     for i, run in enumerate(runs):
         earlier = [(len(differences(r.setup, run.setup)), -j) for j, r in enumerate(runs[:i])]
@@ -146,6 +158,9 @@ def trials(sessions: list[tuple], setups: dict[int, CarSetup], cfg: dict, corner
         base = runs[-min(earlier)[1]]
         after = [t for x in run.laps for t in x]
         # the latest session with that setup on a track like this one, if there is one
-        before = next((x for x in reversed(base.laps) if len(track.matched(x, after, cfg)[0]) >= cfg["min_laps"]), base.laps[-1])
-        out.append(_compare(base.setup, run.setup, before, after, cfg, corners, balance_cfg))
+        n = next((n for n in reversed(range(len(base.laps))) if len(track.matched(base.laps[n], after, cfg)[0]) >= cfg["min_laps"]),
+                 len(base.laps) - 1)
+        tr = _compare(base.setup, run.setup, base.laps[n], after, cfg, corners, balance_cfg)
+        tr.before_session, tr.after_sessions = base.sids[n], list(run.sids)
+        out.append(tr)
     return out

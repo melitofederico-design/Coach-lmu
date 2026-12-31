@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from coach_lmu.core import track
+from coach_lmu.core import heat, track
 from coach_lmu.core.laps import LapTrace
 from coach_lmu.sources.base import CAR_FIELDS, WHEEL_FIELDS, CarState, Event, TelemetrySample
 
@@ -56,6 +56,7 @@ class Facts:
     carcass: tuple[tuple[float, ...], ...] = ()      # Celsius, mean of each lap of the longest stint, per wheel
     lowest: tuple[float, float] | None = None        # metres, front and rear
     by_lap: dict[int, tuple[float, ...]] = field(default_factory=dict)       # lap number -> carcass per wheel
+    balance: heat.HeatBalance | None = None
     own: OwnWindow | None = None                     # filled in by who knows the lap times
 
 
@@ -82,9 +83,10 @@ def car_data(events: Iterable[Event], cfg: dict) -> tuple[list[Tyre], Facts | No
     rows = [shaped(n) for n in laps]
     wheels = _tyres([r[:, head:].reshape(-1, 4, len(WHEEL_FIELDS)) for r in rows], cfg)
     facts = _facts(np.concatenate([r[:, :head] for r in rows]), wheels, cfg)
-    heat = [(n, _carcass(shaped(n), head, cfg)) for n in sorted(states)[:-1]]       # the first lap warms the tyres up: it counts
-    heat = [x for x in heat if x[1] is not None]
-    return wheels, replace(facts, by_lap=dict(heat), carcass=longest_stint(heat, cfg["new_tyres_drop_c"]))
+    warm = [(n, _carcass(shaped(n), head, cfg)) for n in sorted(states)[:-1]]       # the first lap warms the tyres up: it counts
+    warm = [x for x in warm if x[1] is not None]
+    stint = longest_stint(warm, cfg["new_tyres_drop_c"])
+    return wheels, replace(facts, by_lap=dict(warm), carcass=stint, balance=heat.balance(stint, cfg))
 
 
 def _carcass(rows: np.ndarray, head: int, cfg: dict) -> tuple[float, ...] | None:

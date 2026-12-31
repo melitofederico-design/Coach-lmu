@@ -13,10 +13,13 @@ from coach_lmu.core import track
 from coach_lmu.core.carsetup import NAMES, CarSetup, uneven
 from coach_lmu.core.reference import RefKey
 from coach_lmu.core.setup import Facts, Tyre, car_data, carcass_window, own_window
-from coach_lmu.setup_history import BestLap, Trial, best_lap, for_car, keep_files, trials
+from coach_lmu.setup_history import BestLap, Trial, add_heat, best_lap, for_car, keep_files, trials
 from coach_lmu.sources.lmu_setups import SavedSetup, saved_setups, setups_dir
 from coach_lmu.ui.charts import EmptyState
 from coach_lmu.ui.widgets import ChipChoice, card, clear, label
+
+
+_OLD_READS = 2                   # older recordings read at each visit of the page: each takes seconds
 
 
 @dataclass
@@ -92,8 +95,25 @@ def load_view(db, cfg: dict, key_id: str = "", with_tyres: bool = True) -> Setup
         if v.facts:
             times = {t.meta["lap_number"]: t.lap_time for t in sessions[-1][2]}
             v.facts = replace(v.facts, own=own_window(times, v.facts.by_lap, cfg["setup"]))
+        db.save_heat(last, v.facts.carcass if v.facts else ())
     except (OSError, RecordingError):
         pass                                             # the recording was moved or deleted
+    left = [_OLD_READS]
+
+    def stint_of(sid: int):
+        stint = db.heat(sid)
+        if stint is None and left[0] > 0:
+            left[0] -= 1
+            try:
+                with RecordingReader(Path(db.session(sid)["recording_path"])) as events:
+                    facts = car_data(events, cfg["setup"])[1]
+                stint = facts.carcass if facts else ()
+            except (OSError, RecordingError):
+                stint = ()                               # gone for good: do not look for it at each visit
+            db.save_heat(sid, stint)
+        return stint or ()
+
+    add_heat(v.trials, stint_of, cfg["setup"])
     return v
 
 
@@ -247,7 +267,12 @@ class SetupPage(QWidget):
         self.heat = table(["Giro dello stint", "Ant. sinistra", "Ant. destra", "Post. sinistra", "Post. destra"], (0,))
         self.heat.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.heat_note = label("", "muted", wrap=True)
-        for w in (self.heat_title, self.heat_text, self.heat, self.heat_note):
+        self.heat_btn = QPushButton("Lavora su questo")
+        self.heat_btn.clicked.connect(self._work_on_heat)
+        for w in (self.heat_title, self.heat_text):
+            yl.addWidget(w)
+        yl.addWidget(self.heat_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        for w in (self.heat, self.heat_note):
             yl.addWidget(w)
         yl.addSpacing(8)
         yl.addWidget(label("Gomme, medie dell'ultima sessione", "h2"))
@@ -387,6 +412,8 @@ class SetupPage(QWidget):
             self.trial_rows.addWidget(label(text, "h2" if n == 0 else "muted", wrap=True))
             if tr.effect:
                 self.trial_rows.addWidget(label(A.effect_text(tr.effect, self.view.small_effect), "" if n == 0 else "muted", wrap=True))
+            if tr.heat:
+                self.trial_rows.addWidget(label(A.heat_text(tr.heat, self.view.cfg["heat_noise_c"]), "" if n == 0 else "muted", wrap=True))
             self.trial_rows.addSpacing(8)
 
     def _tyres(self) -> None:
@@ -410,9 +437,13 @@ class SetupPage(QWidget):
         stint = v.facts.carcass if v.facts else ()
         for w in (self.heat_title, self.heat_text, self.heat, self.heat_note):
             w.setVisible(bool(stint))
+        bal = v.facts.balance if v.facts else None
+        self.heat_btn.setVisible(bool(bal and v.used and abs(bal.front - bal.rear) >= v.cfg["heat_axle_c"]))
         if not stint:
             return
-        self.heat_text.setText(A.carcass_text("", stint, v.window) + (" " + A.own_text(v.facts.own) if v.facts.own else ""))
+        said = [A.carcass_text("", stint, v.window), A.balance_text(bal, v.cfg["heat_axle_c"]) if bal else "",
+                A.own_text(v.facts.own) if v.facts.own else ""]
+        self.heat_text.setText("\n".join(x for x in said if x))
         self.heat_note.setText("È la carcassa, l'interno della gomma. Il giro 1 è quello di uscita." + (
             " Blu ↓: sotto la finestra. Verde: dentro. Rosso ↑: sopra. La finestra è indicativa, LMU non la pubblica." if v.window else ""))
         most = v.cfg["carcass_rows"]
@@ -446,6 +477,11 @@ class SetupPage(QWidget):
         if not self.view.seen:
             self.seen_rows.addWidget(label("Nessun problema che si ripete: l'assetto non è la prima cosa da toccare.", wrap=True))
 
+    def _work_on_heat(self) -> None:
+        b = self.view.facts.balance
+        self.theme.buttons["tyres"].click()
+        self.symptoms["tyres"].buttons["front_hotter" if b.front > b.rear else "rear_hotter"].click()
+
     def _work_on(self, f: B.Finding) -> None:
         self.theme.buttons["balance"].click()
         self.symptoms["balance"].buttons[f.behaviour].click()
@@ -466,7 +502,7 @@ class SetupPage(QWidget):
         v = self.view
         self.offer = None
         others: list[A.Change] = []
-        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0), v.window)
+        said, sensible = A.judgement(b, ph, v.measured, v.seen, v.facts, v.cfg.get("small_wear", 0.0), v.window, v.cfg.get("heat_axle_c", 8.0))
         waiting = bool(v.trials) and v.trials[-1].verdict.kind == "waiting"
         go = waiting or sensible or self.anyway
         self.judge.setText(said)
@@ -488,7 +524,10 @@ class SetupPage(QWidget):
                                  "problema che vedo nei tuoi giri. Può dipendere dalla guida: guarda Analisi.")
             else:
                 self.title.setText(self.offer.text)
-                self.why.setText(" ".join(x for x in (self.offer.why, self.offer.caution) if x))
+                felt = next((A.heat_text(t.heat, v.cfg["heat_noise_c"]) for t in reversed(v.trials)
+                             if t.heat and [(c.field, c.step) for c in t.changes] == [self.offer.id]), "")
+                self.why.setText(" ".join(x for x in (self.offer.why, self.offer.caution,
+                                                      felt and f"L'ultima volta che l'hai provata: {felt}") if x))
                 self.risk.setText(f"Può peggiorare: {self.offer.risk}.")
                 self.source.setText(A.source_text(self.offer.source, v.car_class))
         for w in (self.risk, self.source):

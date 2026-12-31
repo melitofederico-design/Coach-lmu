@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.31.0
+- «Assetto»: equilibrio delle temperature tra davanti e dietro e tra sinistra e destra, con una stima di dove si ferma la gomma più calda.
+- Se un asse è troppo più caldo dell'altro, «Lavora su questo» ti propone cosa cambiare.
+- «Ha funzionato?» dice di quanti gradi sono cambiate le gomme dopo la modifica.
+
 ## 0.30.0
 - «Assetto»: vedi le temperature della carcassa nei tuoi giri più veloci, gomma per gomma. Valgono per la tua auto, non per tutte.
 - Ogni consiglio dice se la fonte parla di un'altra categoria. I consigli per il bagnato ora vengono da una guida per LMU.

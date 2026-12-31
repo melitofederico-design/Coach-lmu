@@ -178,6 +178,8 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE sessions ADD COLUMN rules INTEGER;",
     # v15: passages through the pit lane (JSON, core/pitstop.py); NULL: the recording was not read for them yet
     "ALTER TABLE sessions ADD COLUMN stops TEXT;",
+    # v16: carcass temperature of the longest stint (JSON, core/heat.py); NULL: the recording was not read for it yet
+    "ALTER TABLE sessions ADD COLUMN heat TEXT;",
 ]
 
 RULES = 1                # raise it when other laps count as valid: the saved sessions are analysed again (refresh.py)
@@ -426,6 +428,16 @@ class Database:
         with self.conn:
             self.conn.execute("UPDATE session_setups SET raw = ? WHERE session_id = ? AND key_id = ? AND raw IS NULL",
                               (raw, session_id, key_id))
+
+    def save_heat(self, session_id: int, stint) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE sessions SET heat = ? WHERE id = ?",
+                              (json.dumps([[round(t, 2) for t in lap] for lap in stint]), session_id))
+
+    def heat(self, session_id: int) -> tuple[tuple[float, ...], ...] | None:
+        """None: not read yet. (): read, nothing usable in it."""
+        r = self.conn.execute("SELECT heat FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        return None if r is None or r["heat"] is None else tuple(tuple(lap) for lap in json.loads(r["heat"]))
 
     def setups_used(self, key_id: str) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT u.* FROM session_setups u LEFT JOIN sessions s ON s.id = u.session_id WHERE u.key_id = ? ORDER BY s.recorded_at, u.session_id", (key_id,)).fetchall()

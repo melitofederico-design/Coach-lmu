@@ -243,6 +243,14 @@ min_states = 50                  # readings (10 per second) needed for a share
 small_wear = 0.1                 # front and rear wear closer than this are the same
 new_tyres_drop_c = 10.0          # a lap colder than the one before by this much is on other tyres
 own_window_share = 0.005         # laps within this share of the best one tell the driver's own window
+heat_min_laps = 5                # laps of a stint needed to speak of balance
+heat_axle_c = 8.0                # front and rear closer than this are balanced
+heat_noise_c = 2.0               # a change of temperature below this is noise (1.5 seen with the same setup)
+heat_start_c = 5.0               # stints that start further apart than this are not compared
+heat_skip_laps = 2               # out lap and first lap: they depend on traffic and pace
+heat_estimate_laps = 9           # laps needed to estimate where the temperature settles
+heat_max_tau_laps = 30.0
+heat_fit_error_c = 1.0
 carcass_rows = 10                # laps of the stint shown at most
 
 [setup.carcass_window_c]         # indicative, given by the driver: LMU publishes none (ADR-0035)

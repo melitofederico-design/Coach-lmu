@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from coach_lmu.core import track
 from coach_lmu.core.balance import Finding
 from coach_lmu.core.carsetup import NAMES, CarSetup, Difference
+from coach_lmu.core.heat import HeatBalance
 from coach_lmu.core.setup import Facts, OwnWindow
 
 # what the driver can feel, by theme
@@ -21,7 +22,8 @@ THEMES = (
                            ("unstable", "Si scompone appena freni"), ("long", "Frena poco"))),
     ("traction", "Trazione", (("spin", "Pattina in uscita"), ("tc_cuts", "Il controllo di trazione taglia troppo"))),
     ("bumps", "Cordoli e fondo", (("kerbs", "Salta sui cordoli"), ("bottoms", "Tocca sotto"))),
-    ("tyres", "Gomme e gara", (("hot", "Gomme troppo calde"), ("cold", "Gomme fredde"), ("wear_front", "Consuma davanti"),
+    ("tyres", "Gomme e gara", (("hot", "Gomme troppo calde"), ("cold", "Gomme fredde"),
+                               ("front_hotter", "Davanti più calde che dietro"), ("rear_hotter", "Dietro più calde che davanti"), ("wear_front", "Consuma davanti"),
                                ("wear_rear", "Consuma dietro"), ("late_under", "A fine stint non gira"),
                                ("late_over", "A fine stint scappa dietro"), ("wet", "Difficile sul bagnato"))),
 )
@@ -165,6 +167,8 @@ _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
     ("bottoms", ""): ((PACK_F, +1), (PACK3_F, +1), (HEIGHT_F, +1), (PACK_R, +1), (HEIGHT_R, +1)),
     ("hot", ""): ((TYRE_F, -1), (TYRE_R, -1), (DUCT_F, -1), (DUCT_R, -1), (TOE_F, -1)),
     ("cold", ""): ((DUCT_F, +1), (DUCT_R, +1), (TOE_F, +1)),
+    ("front_hotter", ""): ((DUCT_F, -1), (DUCT_R, +1), (TOE_F, -1)),
+    ("rear_hotter", ""): ((DUCT_R, -1), (DUCT_F, +1), (TOE_F, +1), (TOE_R, -1)),
     ("wear_front", ""): ((TYRE_F, -1), (TOE_F, -1), (ARB_F, -1), (BIAS, +1)),
     ("wear_rear", ""): ((TYRE_R, -1), (TC, +1), (CUT, +1), (ARB_R, -1), (BIAS, -1)),
     ("late_under", ""): ((BIAS, +1), (ARB_F, -1), (TOE_F, -1)),
@@ -173,7 +177,7 @@ _RULES: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {
 }
 # for these problems the source is another one, or the effect is known only as a rule of thumb
 _WET = {(TC, +1), (ARB_R, -1), (WING, +1), (SPRING_R, -1), (SPRING_F, -1), (ARB_F, -1), (HEIGHT_F, +1), (DUCT_F, +1)}
-_LOOSE = {"wet": {(CUT, +1)}, "lock_inner": {(ARB_F, -1)}, "long": {(WING, +1), (BIAS, +1)}, "wear_front": {(ARB_F, -1), (BIAS, +1)},
+_LOOSE = {"wet": {(CUT, +1)}, "rear_hotter": {(TOE_R, -1)}, "lock_inner": {(ARB_F, -1)}, "long": {(WING, +1), (BIAS, +1)}, "wear_front": {(ARB_F, -1), (BIAS, +1)},
           "wear_rear": {(TC, +1), (CUT, +1), (ARB_R, -1), (BIAS, -1)}}
 
 
@@ -311,6 +315,29 @@ def carcass_text(behaviour: str, stint: tuple[tuple[float, ...], ...], window: t
     return " ".join(out)
 
 
+def balance_text(b: HeatBalance, axle_c: float) -> str:
+    """Front against rear is the setup's; left against right is mostly the track's."""
+    d = b.front - b.rear
+    out = [f"Equilibrio all'ultimo giro: davanti {b.front:.0f} °C, dietro {b.rear:.0f} °C, " + (
+        "abbastanza vicine." if abs(d) < axle_c else f"{'davanti' if d > 0 else 'dietro'} {abs(d):.0f} °C in più.")]
+    sides = [f"{where} la {'sinistra' if x > 0 else 'destra'} ha {abs(x):.0f} °C in più"
+             for where, x in (("davanti", b.left_front), ("dietro", b.left_rear)) if abs(x) >= axle_c]
+    if sides:
+        text = " e ".join(sides)
+        out.append(text[0].upper() + text[1:] + ": di solito dipende dalle curve della pista, non cercare di annullarlo con l'assetto.")
+    if b.settles_at is not None:
+        out.append(f"Stima: {_WHEELS[b.wheel]} può fermarsi intorno a {b.settles_at:.0f} °C. Confermalo con uno stint lungo.")
+    return " ".join(out)
+
+
+def heat_text(change: tuple[float, ...], noise: float) -> str:
+    """What a setup change did to the tyres of each axle."""
+    said = []
+    for where, x in (("davanti", (change[0] + change[1]) / 2), ("dietro", (change[2] + change[3]) / 2)):
+        said.append(f"{where} quasi uguali" if abs(x) < noise else f"{where} {abs(x):.0f} °C in {'più' if x > 0 else 'meno'}")
+    return "Gomme: " + ", ".join(said) + "."
+
+
 def own_text(own: OwnWindow) -> str:
     """The carcass in the driver's own fastest laps: measured on this car, but not proof of what is best."""
     wheels = ", ".join(f"{name} {_span(lo, hi)}" for name, (lo, hi) in zip(_SHORT, own.wheels))
@@ -322,7 +349,7 @@ def _span(lo: float, hi: float) -> str:
     return f"{lo:.0f} °C" if round(lo) == round(hi) else f"{lo:.0f}-{hi:.0f} °C"
 
 
-def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[float, float] | None) -> tuple[str, bool]:
+def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[float, float] | None, axle_c: float) -> tuple[str, bool]:
     trust = "Questo non lo misuro dai tuoi giri: mi fido di quello che senti.", True
     if f is None:
         return trust
@@ -333,6 +360,12 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[flo
         return f"Nell'ultima sessione il controllo di trazione è intervenuto nel {_pct(f.tc_share)} del tempo in cui acceleravi nel lento.{again}", True
     if behaviour in ("hot", "cold") and f.carcass:
         return carcass_text(behaviour, f.carcass, window) + (" " + own_text(f.own) if f.own else ""), True          # the window is indicative: it informs, it does not forbid
+    if behaviour in ("front_hotter", "rear_hotter") and f.balance is not None:
+        d = (f.balance.front - f.balance.rear) * (1 if behaviour == "front_hotter" else -1)
+        text = f"Nell'ultimo giro dello stint più lungo: davanti {f.balance.front:.0f} °C, dietro {f.balance.rear:.0f} °C. "
+        if d >= axle_c:
+            return text + "La differenza c'è: ha senso provare.", True
+        return text + ("È il contrario di quello che senti." if d <= -axle_c else "Sono abbastanza vicine: non cambierei l'assetto per questo."), False
     if behaviour in ("wear_front", "wear_rear") and f.wear is not None:
         front, rear = f.wear
         text = f"Nell'ultima sessione hai consumato a giro {_pct(front, 2)} davanti e {_pct(rear, 2)} dietro."
@@ -347,10 +380,11 @@ def _facts(behaviour: str, f: Facts | None, small_wear: float, window: tuple[flo
 
 
 def judgement(behaviour: str, phase: str, measured: bool, seen: list[Finding], facts: Facts | None = None,
-              small_wear: float = 0.1, window: tuple[float, float] | None = None) -> tuple[str, bool]:
+              small_wear: float = 0.1, window: tuple[float, float] | None = None,
+              axle_c: float = 8.0) -> tuple[str, bool]:
     """(what the laps say about this symptom, whether a setup change makes sense)."""
     if not needs_phase(behaviour):
-        return _facts(behaviour, facts, small_wear, window)
+        return _facts(behaviour, facts, small_wear, window, axle_c)
     if not measured:
         return ("Nei giri dell'ultima sessione non riesco a misurarlo (pochi giri, o pista bagnata): "
                 "mi fido di quello che senti."), True
