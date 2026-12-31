@@ -86,6 +86,38 @@ class ChipChoice(QWidget):
         return next(k for k, b in self.buttons.items() if b.isChecked())
 
 
+class ManyChoice(QWidget):
+    """A row of chips where more than one can be on. The first one means "no choice" and is on alone."""
+
+    def __init__(self, options: list[tuple[str, str]], value: str, on_change: Callable[[str], None]) -> None:
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.none, self.on_change = options[0][0], on_change
+        self.buttons: dict[str, QPushButton] = {}
+        for key, text in options:
+            b = chip(text)
+            b.clicked.connect(lambda _=False, k=key: self._clicked(k))
+            self.buttons[key] = b
+            lay.addWidget(b)
+        lay.addStretch(1)
+        self.set_value(value)
+
+    def _clicked(self, key: str) -> None:
+        self.set_value(self.none if key == self.none else self.value())
+        self.on_change(self.value())
+
+    def set_value(self, value: str) -> None:
+        on = [k for k in value.split(",") if k in self.buttons and k != self.none] or [self.none]
+        for k, b in self.buttons.items():
+            b.setChecked(k in on)
+
+    def value(self) -> str:
+        """The keys that are on, with commas."""
+        return ",".join(k for k, b in self.buttons.items() if b.isChecked() and k != self.none) or self.none
+
+
 class NavButton(QPushButton):
     """A page of the app in the side rail: icon over name."""
 

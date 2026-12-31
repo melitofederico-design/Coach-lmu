@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from coach_lmu.coaching.messages_it import cause_text
+from coach_lmu.coaching.messages_it import cause_proof, cause_text
 from coach_lmu.coaching.session_plan import Coaching
 from coach_lmu.core.analysis import KeyAnalysis, LapResult, SessionAnalysis
 from coach_lmu.core.laps import LapTrace
@@ -291,7 +291,7 @@ def coaching_section(ka: KeyAnalysis, co: Coaching | None) -> str:
         by_no = {s.corner.number: s for s in ka.corner_summaries}
         for item in co.plan:
             s = by_no[item.corner]
-            why = f"<b>Perché:</b> {_e(cause_text(s.cause))}<br>" if s.cause is not None and item.advice is not None else ""
+            why = f"<b>Perché:</b> {_e(' '.join(t for t in (cause_text(s.cause), cause_proof(s.cause)) if t))}<br>" if s.cause is not None and item.advice is not None else ""
             out.append(f"<li><b>{_e(item.name)}</b><br>Perdi in media {_signed(s.loss_vs_ref)} a giro rispetto al "
                        f"riferimento ({_signed(s.loss_vs_ideal)} rispetto al giro ideale).<br>"
                        f"{why}<b>Esercizio:</b> {_e(item.exercise)}</li>")

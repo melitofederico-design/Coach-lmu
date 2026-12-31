@@ -377,13 +377,14 @@ class LiveWorker(threading.Thread):
 # --------------------------------------------------------------------------- analysis -> reference
 
 
-def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
-                    follow: Callable[[], bool] = lambda: False) -> AnalyzeFn:
+def make_analyze_fn(cfg: dict, db_path: Path | None, focus: Callable[[], str] = lambda: "auto",
+                    follow: Callable[[], bool] = lambda: False, top_n: Callable[[], int] | None = None) -> AnalyzeFn:
     """Full analysis of the session so far + earlier sessions in the DB -> live reference and advice.
 
     The function takes the events since the last call and remembers the laps; a ``SessionInfo`` first starts over.
 
-    ``focus`` (see ``kinds.FOCUS_KINDS``) limits the live advice to what the driver wants to work on.
+    ``focus()`` (see ``kinds.FOCUS_KINDS``) limits the live advice to what the driver wants to work on,
+    ``top_n()`` to that many corners at a time.
     ``follow()``: use the fastest lap of another car of the same model as the reference.
     """
     from coach_lmu.coaching import messages_it as M
@@ -427,12 +428,13 @@ def make_analyze_fn(cfg: dict, db_path: Path | None, focus: str = "auto",
             co = coach(ka, cfg, db.previous_advice(key_id, big) if db else None)
             history = co.history() if co.enough_laps else (db.previous_advice(key_id, big) if db else [])
             names = {c.number: c.name for c in ka.corners}
-            history, found = focus_history(history, focus)
-            advice = live_advice(history, names, cfg["coaching"]["session_plan_corners"])
+            wanted = focus()
+            history, found = focus_history(history, wanted)
+            advice = live_advice(history, names, top_n() if top_n else cfg["coaching"]["session_plan_corners"])
             m, s = divmod(ka.reference.lap_time, 60)
             text = f"Riferimento {int(m)}:{s:06.3f} ({ka.reference_source})"
             if not found:
-                text += " · " + M.FOCUS_EMPTY.format(focus=M.FOCUS_LABELS[focus])
+                text += " · " + M.FOCUS_EMPTY.format(focus=M.focus_text(wanted))
             return ReferenceBundle(live_ref, advice, text, trial=status, progress=progress, tyres=tyres)
         finally:
             if db is not None:
@@ -537,7 +539,7 @@ class LiveSession:
     def __init__(self, source: TelemetrySource, cfg: dict, on_update: Callable[[LiveUpdate], None],
                  recording_path: Path | None, db_path: Path | None, audio_only: bool = False,
                  analyze_fn: AnalyzeFn | None = None, on_error: Callable[[str], None] | None = None,
-                 focus: str = "auto", cues: bool = False, traffic: str = "classes", follow: Callable[[], bool] = lambda: False,
+                 focus: Callable[[], str] = lambda: "auto", top_n: Callable[[], int] | None = None, cues: bool = False, traffic: str = "classes", follow: Callable[[], bool] = lambda: False,
                  rival_log: Callable[[str], None] | None = None, plan: Race | None = None,
                  wall_log: Callable[[str], None] | None = None) -> None:
         from coach_lmu import __version__
@@ -565,7 +567,8 @@ class LiveSession:
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],
                                      rival_output=self.rivals.frames, race_output=live_q)
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
-        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues, radio=Radio(cfg))
+        live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues, radio=Radio(cfg),
+                               warm_laps=cfg["lap_filter"]["warmup_laps"])
         self.worker = LiveWorker(live_q, tracker, live_coach, on_update,
                                  first_analysis_after_s=cfg["hud"]["first_analysis_after_s"],
                                  race=RaceTracker(cfg["race"]),
@@ -573,7 +576,7 @@ class LiveSession:
                                  wall=PitWall(plan or Race(), cfg["pit_wall"]), wall_coach=WallCoach(cfg["pit_wall"]),
                                  rain=RainWatch(cfg["rain"], (plan or Race()).stop_s, (plan or Race()).tyre_s),
                                  wall_log=wall_log, on_error=on_error, tyre_cfg=cfg["setup"])
-        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow), self.worker.offer_reference,
+        self.analysis = AnalysisWorker(analyze_fn or make_analyze_fn(cfg, db_path, focus, follow, top_n), self.worker.offer_reference,
                                        on_error)
         self.worker.analysis = self.analysis
 

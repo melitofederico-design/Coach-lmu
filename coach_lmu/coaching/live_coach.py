@@ -9,6 +9,9 @@
 - Short cue (two or three words, optional): on the laps when the full advice of a corner
   is not spoken, just before its braking zone and never while cornering or braking.
 - While a trial of the engineer is under way (``radio``) the advice is silent: one thing at a time.
+- After a corner with an advice whose target was missed (optional): by how much, about that thing only. Not after a big
+  mistake, which is not a habit, and not while the tyres are still cold.
+- ``sentences`` off: no full advice, only the short words before the corner.
 - Audio-only mode (VR): the post-corner outcome is spoken at the next window.
 """
 
@@ -17,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from coach_lmu.coaching import messages_it as M
-from coach_lmu.coaching.kinds import FOCUS_AUTO, FOCUS_KINDS, AdviceKind as K
+from coach_lmu.coaching.kinds import FOCUS_KINDS, AdviceKind as K
 from coach_lmu.coaching.radio import Radio
 from coach_lmu.coaching.live_rules import can_deliver, message_windows
 from coach_lmu.core.live import CornerResult, HudState, LiveReference
@@ -36,7 +39,7 @@ class LiveAdvice:
 @dataclass(frozen=True)
 class Say:
     text: str
-    reason: str          # "advice" | "praise" | "outcome" | "cue" | "radio"
+    reason: str          # "advice" | "praise" | "outcome" | "cue" | "after" | "radio"
     corner: int
 
 
@@ -50,9 +53,10 @@ def live_advice(history: list[dict], names: dict[int, str], top_n: int) -> list[
 
 def focus_history(history: list[dict], focus: str) -> tuple[list[dict], bool]:
     """Only the advice about the chosen theme; everything (and False) when there is none about it."""
-    if focus == FOCUS_AUTO or focus not in FOCUS_KINDS:
+    themes = [f for f in focus.split(",") if f in FOCUS_KINDS]          # more than one: "braking,exit"
+    if not themes:
         return history, True
-    wanted = {k.value for k in FOCUS_KINDS[focus]}
+    wanted = {k.value for f in themes for k in FOCUS_KINDS[f]}
     chosen = [a for a in history if a["kind"] in wanted]
     return (chosen, True) if chosen or not history else (history, False)
 
@@ -77,10 +81,12 @@ def target_met(a: LiveAdvice, r: CornerResult) -> bool:
 
 class LiveCoach:
     def __init__(self, coach_cfg: dict, hud_cfg: dict, audio_only: bool = False,
-                 cues: bool = False, radio: Radio | None = None) -> None:
+                 cues: bool = False, radio: Radio | None = None, after: bool = False, sentences: bool = True,
+                 warm_laps: int = 0) -> None:
         self.radio = radio
         self.ccfg, self.hud = coach_cfg, hud_cfg
-        self.cues = cues
+        self.cues, self.after, self.sentences = cues, after, sentences
+        self.warm_laps = warm_laps
         self.cued: tuple[int, int] | None = None          # (lap, corner) of the last cue
         self.audio_only = audio_only
         self.ref: LiveReference | None = None
@@ -120,6 +126,11 @@ class LiveCoach:
                 if a is not None and target_met(a, e):
                     self.pending = [p for p in self.pending if p.corner != e.corner]
                     self.pending.append(Say(M.live_praise(e.name), "praise", e.corner))
+                    continue
+                text = self._after(a, e, state) if a is not None and self.after else None
+                if text is not None:                      # only the latest: an older one is no longer about now
+                    self.pending = [p for p in self.pending if p.reason != "after"]
+                    self.pending.append(Say(text, "after", e.corner))
                 elif self.audio_only:
                     self.pending.append(Say(M.flash_speech(e.name, e.brake_diff_m, e.vmin_diff_kmh),
                                             "outcome", e.corner))
@@ -143,7 +154,7 @@ class LiveCoach:
         i = next((k for k, c in enumerate(corners) if c.name == state.next_corner), None)
         if i is not None:
             for c in (corners[i], corners[(i + 1) % len(corners)]):
-                if c.number not in self.advice:
+                if c.number not in self.advice or not self.sentences:
                     continue
                 last = self.last_spoken_lap.get(c.number)
                 if last is None or state.lap - last >= self.hud["voice_repeat_laps"]:
@@ -158,6 +169,15 @@ class LiveCoach:
                 return [say]
         cue = self._cue(state, corners[i] if i is not None else None, i, v)
         return [cue] if cue is not None else []
+
+    def _after(self, a: LiveAdvice, r: CornerResult, state: HudState) -> str | None:
+        laps = state.laps
+        if next((i for i, row in enumerate(laps) if row.pit), len(laps)) < self.warm_laps:
+            return None                                  # cold tyres: braking early is right
+        if state.invalid or abs(r.brake_diff_m or 0.0) > self.ccfg["after_mistake_brake_m"] or abs(
+                r.vmin_diff_kmh) > self.ccfg["after_mistake_vmin_kmh"]:
+            return None
+        return M.after_corner(a.kind, r.name, a.target, r.brake_point, r.brake_diff_m, r.brake_peak, r.vmin_kmh, r.throttle_on)
 
     def _wall(self, state: HudState) -> Say | None:
         """A stop must be known also without a reference: then at full throttle, which is not a corner."""
@@ -176,7 +196,8 @@ class LiveCoach:
     def _cue(self, state: HudState, c, i: int | None, v: float) -> Say | None:
         if not self.cues or c is None or c.number not in self.advice or c.brake_point is None:
             return None
-        if self.cued == (state.lap, c.number) or self.last_spoken_lap.get(c.number) in (None, state.lap):
+        heard = self.last_spoken_lap.get(c.number)
+        if self.cued == (state.lap, c.number) or self.sentences and heard in (None, state.lap):
             return None                                  # said this lap, or the full advice was never heard
         if state.brake > 0.05 or v < 5.0:
             return None

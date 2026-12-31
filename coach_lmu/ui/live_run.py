@@ -38,7 +38,7 @@ class LiveRun(QObject):
         self.session = LiveSession(source, config, lambda u: self.controller.post(u), self.out,
                                    paths.database_path(), audio_only=settings.audio_only,
                                    on_error=paths.append_crash_log,
-                                   focus=settings.focus, cues=settings.voice_cues, traffic=settings.traffic,
+                                   focus=lambda: settings.focus, top_n=lambda: settings.voice_corners, cues=settings.voice_cues, traffic=settings.traffic,
                                    follow=lambda: settings.reference != "self", rival_log=paths.append_rival_log,
                                    plan=saved()[0], wall_log=paths.append_wall_log)
         self.overlay = Overlay(settings)

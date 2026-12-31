@@ -95,6 +95,16 @@ def cause_text(c: Cause) -> str:
     return text
 
 
+def cause_proof(c: Cause) -> str:
+    """How often it happens and where the time goes: what makes the explanation believable, or not."""
+    if c.kind is C.MISTAKES or not c.clean:
+        return ""
+    names = {"previous": "dalla curva prima", "entry": "in ingresso", "exit": "in uscita"}
+    parts = [f"{abs(s):.2f} s {names[o]}{' guadagnati' if s < 0 else ''}".replace(".", ",")
+             for o, s in c.shares if abs(s) >= 0.005]
+    return f"Succede in {c.seen} giri su {c.clean}. In media: {'; '.join(parts)}."
+
+
 def exercise_text(kind: K, name: str, amount: float, target: float | None, current: float | None,
                   estimate: bool = False, braking: bool = True) -> str:
     """``braking``: the reference lap brakes in this corner (else the Vmin drill is about the lift)."""
@@ -165,6 +175,32 @@ def live_praise(name: str) -> str:
     return f"{name}: bravo, così."
 
 
+def after_corner(kind: K, name: str, target: float | None, brake_point: float | None, brake_diff_m: float | None,
+                 brake_peak: float | None, vmin_kmh: float, throttle_on: float | None) -> str | None:
+    """How the thing being worked on went, when its target was not met. None: nothing measured, or nothing to add."""
+    def metres(x: float) -> str:
+        return "1 metro" if round(x) == 1 else f"{x:.0f} metri"
+
+    miss = None
+    if kind is K.BRAKE_CONSISTENCY:
+        if brake_diff_m is None or round(abs(brake_diff_m)) < 1:
+            return None
+        return f"{name}: staccata {metres(abs(brake_diff_m))} {'prima' if brake_diff_m < 0 else 'dopo'}."
+    if target is None:
+        return None
+    if kind in (K.BRAKE_LATER, K.BRAKE_EARLIER) and brake_point is not None:
+        miss, words = (target - brake_point, "ancora {} presto") if kind is K.BRAKE_LATER else (brake_point - target, "ancora {} tardi")
+    elif kind is K.THROTTLE_ON and throttle_on is not None:
+        miss, words = throttle_on - target, "gas ancora {} tardi"
+    elif kind is K.VMIN and round(target - vmin_kmh) >= 1:
+        return f"{name}: mancano {target - vmin_kmh:.0f} all'apice."
+    elif kind is K.BRAKE_PRESSURE and brake_peak is not None and brake_peak < target:
+        return f"{name}: freno al {brake_peak * 100:.0f}, cerca {target * 100:.0f}."
+    if miss is None or round(miss) < 1:
+        return None
+    return f"{name}: {words.format(metres(miss))}."
+
+
 def flash_speech(name: str, brake_diff_m: float | None, vmin_diff_kmh: float) -> str:
     """Post-corner outcome read aloud (audio-only mode), with units spelled out."""
     parts = [name]
@@ -218,6 +254,12 @@ def side_calls() -> list[str]:
 
 FOCUS_LABELS = {"auto": "Automatico", "braking": "Frenata", "vmin": "Velocità in curva", "exit": "Uscita e gas",
                 "consistency": "Costanza"}
+
+
+def focus_text(focus: str) -> str:
+    return ", ".join(FOCUS_LABELS[f] for f in focus.split(",") if f in FOCUS_LABELS)
+
+
 FOCUS_EMPTY = "nessun consiglio su «{focus}»: uso l'automatico"
 
 

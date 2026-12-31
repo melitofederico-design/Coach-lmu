@@ -47,6 +47,9 @@ class OverlaySettings:
     scale: float = 1.0
     voice: bool = True
     voice_cues: bool = True          # two or three words just before a corner, besides the full sentences
+    voice_sentences: bool = True     # the full advice on the straights; off: only those few words
+    voice_after: bool = True         # after a corner you are working on: how far from its target
+    voice_corners: int = 3           # how many corners at a time
     audio_only: bool = False
     reaction_time_s: float = 0.2
     voice_name: str = ""             # "engine/name"; empty: the most natural Italian voice
@@ -57,7 +60,7 @@ class OverlaySettings:
     reference: str = "fastest"       # "fastest": the fastest driver with your car; "self": only your laps
     traffic: str = "classes"         # spoken traffic: "off", "classes" (faster ones behind), "all" (+ cars alongside)
     pit_wall: bool = True            # in a race: when to stop and whether to save, spoken and on the HUD
-    focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS)
+    focus: str = "auto"              # what to work on (coaching.kinds.FOCUS_KINDS), one or more: "braking,exit"
     elements: list = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
     positions: dict = field(default_factory=dict)       # element id -> [x, y]; missing: default place
     opacities: dict = field(default_factory=dict)       # element id -> 0.2..1; missing: ``opacity``
@@ -96,6 +99,7 @@ class OverlaySettings:
                                                           if hasattr(defaults, k)}})
             s.beep_volume, s.voice_volume = (min(1.0, max(0.0, v)) for v in (s.beep_volume, s.voice_volume))
             mine = OverlaySettings._hud(asdict(s))
+            s.voice_corners = min(5, max(1, s.voice_corners))
             s.elements, s.positions, s.opacities = mine["elements"], mine["positions"], mine["opacities"]
             s.profile = s.profile if s.profile in PROFILES else "training"
             s.profiles = {k: OverlaySettings._hud(v) for k, v in s.profiles.items() if k in PROFILES and k != s.profile}

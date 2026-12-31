@@ -135,6 +135,7 @@ class LiveController(QObject):
         self.audio.set_volumes(s.beep_volume, s.voice_volume)
         self.session.worker.coach.audio_only = s.audio_only
         self.session.worker.coach.cues = s.voice_cues
+        self.session.worker.coach.after, self.session.worker.coach.sentences = s.voice_after, s.voice_sentences
         self.session.worker.race_coach.mode = s.traffic
         self.session.worker.wall_voice = s.pit_wall
         if self.panel is not None:

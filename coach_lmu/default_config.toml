@@ -97,6 +97,8 @@ throttle_min_diff_m = 3.0
 max_vmin_step_kmh = 5.0          # one change at a time: cap of each step
 max_throttle_step_m = 10.0
 message_gap_before_brake_m = 100.0   # live: no long message from here to the braking point ...
+after_mistake_brake_m = 25.0     # live comment after a corner: farther than this from the target is a mistake ...
+after_mistake_vmin_kmh = 15.0    # ... not a habit to correct: nothing is said
 message_gap_after_exit_m = 20.0      # ... until this far after full throttle
 
 [causes]

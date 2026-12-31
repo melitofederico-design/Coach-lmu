@@ -20,7 +20,7 @@ from coach_lmu.ui.charts import (BrakeRuler, Charts, Compared, CornerRow, EmptyC
 from coach_lmu.ui.live_panel import LivePanel
 from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, PROFILES, OverlaySettings
 from coach_lmu.ui.theme import GAIN, LOSS
-from coach_lmu.ui.widgets import ChipChoice, card, chip, clear, label, restyle
+from coach_lmu.ui.widgets import ChipChoice, ManyChoice, card, chip, clear, label, restyle
 
 
 def key_text(ka: KeyAnalysis) -> str:
@@ -142,7 +142,7 @@ class HomePage(QWidget):
         head.addWidget(label("Piano per la prossima sessione", "h2"))
         head.addStretch(1)
         head.addWidget(label("Su cosa lavori oggi", "muted"))
-        self.focus = ChipChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
+        self.focus = ManyChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
         head.addWidget(self.focus)
         pl.addLayout(head)
         self.plan_note = label("Dopo almeno 3 giri validi trovi qui le 3 curve dove perdi più tempo, con un "
@@ -487,6 +487,8 @@ class AnalysisPage(QWidget):
         self.c_why = label("", wrap=True)
         dl.addWidget(self.c_why_title)
         dl.addWidget(self.c_why)
+        self.c_proof = label("", "muted", wrap=True)
+        dl.addWidget(self.c_proof)
         self.grid = QGridLayout()
         self.grid.setHorizontalSpacing(12)
         self.grid.setVerticalSpacing(5)
@@ -597,6 +599,9 @@ class AnalysisPage(QWidget):
         self.c_why.setText(why)
         self.c_why_title.setVisible(bool(why))
         self.c_why.setVisible(bool(why))
+        proof = M.cause_proof(s.cause) if why else ""
+        self.c_proof.setText(proof)
+        self.c_proof.setVisible(bool(proof))
         text = (without_name(adv.text, s.corner.name) if adv is not None
                 else co.note if not co.enough_laps else "Nessuna correzione qui: sei già vicino al tuo meglio."
                 if (s.loss_vs_ref or 0.0) < 0.05
@@ -888,9 +893,15 @@ class SettingsPage(QWidget):
         lay.addWidget(label("Impostazioni", "h1"))
 
         g = self._section(lay, "Voce")
-        self.voice_mode = ChipChoice([("cues", "Frasi e parole brevi prima delle curve"),
-                                      ("straights", "Solo sui rettilinei"), ("off", "Spenta")], "cues", self._voice)
-        self._row(g, "Consigli a voce", self.voice_mode)
+        self.voice_mode = ChipChoice([("cues", "Frasi e parole brevi"), ("words", "Solo parole brevi"),
+                                      ("straights", "Solo frasi"), ("off", "Spenta")], "cues", self._voice)
+        self._row(g, "Prima delle curve", self.voice_mode)
+        self.voice_after = ChipChoice([("on", "Quanto manca all'obiettivo"), ("off", "Solo «bravo»")], "on", self._after)
+        self._row(g, "Dopo le curve", self.voice_after)
+        self.voice_corners = ChipChoice([("1", "1"), ("3", "3"), ("5", "5")], "3", self._corners)
+        self._row(g, "Curve su cui lavorare", self.voice_corners)
+        self._row(g, "", label("Le frasi arrivano solo in rettilineo. Dopo un errore grosso o con le gomme fredde il coach tace. "
+                               "Gli argomenti li scegli in «In pista».", "muted", wrap=True))
         self.traffic = ChipChoice([("off", "No"), ("classes", "Classi più veloci in arrivo"),
                                    ("all", "Anche auto affiancate (sperimentale)")], settings.traffic, self._traffic)
         self._row(g, "Traffico", self.traffic)
@@ -1072,7 +1083,10 @@ class SettingsPage(QWidget):
         s = self.settings
         self.traffic.set_value(s.traffic)
         self.pit_wall.set_value("on" if s.pit_wall else "off")
-        self.voice_mode.set_value("off" if not s.voice else ("cues" if s.voice_cues else "straights"))
+        self.voice_mode.set_value("off" if not s.voice else "straights" if not s.voice_cues else "cues" if s.voice_sentences
+                                  else "words")
+        self.voice_after.set_value("on" if s.voice_after else "off")
+        self.voice_corners.set_value(str(s.voice_corners))
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
                  (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
                  (self.voice_volume, round(s.voice_volume * 100))]
@@ -1144,7 +1158,17 @@ class SettingsPage(QWidget):
 
     def _voice(self, key: str) -> None:
         self.settings.voice = key != "off"
-        self.settings.voice_cues = key == "cues"
+        if key != "off":
+            self.settings.voice_cues = key in ("cues", "words")
+            self.settings.voice_sentences = key != "words"
+        self.changed.emit()
+
+    def _after(self, key: str) -> None:
+        self.settings.voice_after = key == "on"
+        self.changed.emit()
+
+    def _corners(self, key: str) -> None:
+        self.settings.voice_corners = int(key)
         self.changed.emit()
 
     def _arrange(self, on: bool) -> None:

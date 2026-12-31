@@ -46,6 +46,9 @@ class Cause:
     laps: int = 0                    # laps looked at
     mistakes: int = 0                # laps left out for a big mistake
     rest_s: float = 0.0              # MISTAKES: mean seconds lost in the other laps
+    shares: tuple[tuple[str, float], ...] = ()       # mean seconds by origin, in the laps without a big mistake
+    seen: int = 0                    # of those laps, how many lose time where the cause is
+    clean: int = 0
 
     @property
     def origin(self) -> str:
@@ -178,5 +181,6 @@ def find(laps: list[LapTrace], metrics: list[list[CornerMetrics]], ref: LapTrace
         ia = _at(ref, rm.apex)
         apex_dv = float(np.median([(t.speed[ia] - ref.speed[ia]) * 3.6 for t in ts]))
         kind, amount, unit = _why(worst, lost, ts, ms, ref, rm, c, apex_dv, cfg)
-        out[i] = Cause(kind, lost, amount, unit, apex_dv, len(rows), n_wrong)
+        out[i] = Cause(kind, lost, amount, unit, apex_dv, len(rows), n_wrong, 0.0, tuple(origins.items()),
+                       sum(s[worst] > 0 for *_, s in clean), len(clean))
     return out
