@@ -27,12 +27,16 @@ class Race:
     drivers: str = "Pilota 1\nPilota 2\nPilota 3"
     double: bool = False               # two stints in a row for each driver
     start: str = ""                    # "14:00"
+    each: tuple = ()                   # (driver, fuel per lap, energy per lap, lap time); 0: like the values above
 
     @staticmethod
     def load(data: dict) -> "Race":
         """What was saved; a value that makes no sense becomes the default one."""
         base, ok = Race(), {}
         for f in fields(Race):
+            if f.name == "each":
+                ok["each"] = _each(data.get("each"))
+                continue
             try:
                 value = type(getattr(base, f.name))(data[f.name])
             except (KeyError, TypeError, ValueError, OverflowError):
@@ -44,6 +48,11 @@ class Race:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    def of(self, name: str | None) -> "Race":
+        """The same race with the numbers of that driver, for everyone."""
+        fuel, energy, lap = next((v for n, *v in self.each if n == name), (0.0, 0.0, 0.0))
+        return replace(self, fuel_l=fuel or self.fuel_l, energy_pct=energy or self.energy_pct, lap_s=lap or self.lap_s, each=())
 
     def drive_s(self, first: int, laps: int) -> float:
         rainy = max(0, first + laps - max(first, round(self.rain_from))) if self.rain_from >= 1 else 0
@@ -86,6 +95,18 @@ class Race:
     @property
     def stint_laps(self) -> int:
         return max(0, math.floor(1 / self.share - self.reserve_laps + 1e-9)) if self.share > 0 else 0
+
+
+def _each(data) -> tuple:
+    out = []
+    for row in data if isinstance(data, (list, tuple)) else ():
+        try:
+            name, values = str(row[0]), [float(v) for v in row[1:4]]
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if name and len(values) == 3 and all(math.isfinite(v) and 0 <= v <= 1000 for v in values) and any(values):
+            out.append((name, *values))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -186,26 +207,97 @@ def _distance(r: Race, stops: int, most: int, share: float, extra_s: float = 0.0
     return min(laps, new)
 
 
+def _pick(free: list[Driver], out: list[str | None], done: dict[str, float], double: bool) -> str | None:
+    """Who drives after ``out``, of those who are free."""
+    last = out[-1] if out else None
+    again = double and last and (len(out) < 2 or out[-2] != last)
+    if again and any(d.name == last for d in free):
+        return last
+    rested = [d for d in free if d.name != last] or free
+    return min(rested, key=lambda d: done[d.name]).name if rested else None
+
+
 def _assign(spans: list[tuple[float, float]], drivers: list[Driver], double: bool) -> list[str | None]:
     out: list[str | None] = []
     done = {d.name: 0.0 for d in drivers}
-    for i, (a, b) in enumerate(spans):
-        free = [d for d in drivers if d.free(a, b)]
-        last = out[-1] if out else None
-        again = double and last and (len(out) < 2 or out[-2] != last)
-        if again and any(d.name == last for d in free):
-            pick = last
-        else:
-            rested = [d for d in free if d.name != last] or free
-            pick = min(rested, key=lambda d: done[d.name]).name if rested else None
+    for a, b in spans:
+        pick = _pick([d for d in drivers if d.free(a, b)], out, done, double)
         if pick:
             done[pick] += b - a
         out.append(pick)
     return out
 
 
+def _to_the_end(q: Race, first: int, seconds: float, most: int) -> int:
+    """Laps of a stint that begins that long before the end: the lap under way is finished."""
+    k = 1
+    while k <= most and q.drive_s(first, k) <= seconds:
+        k += 1
+    return k
+
+
+def _plan_people(r: Race) -> Plan | None:
+    """Every stint as long as its own driver can make it."""
+    drivers, total = parse_drivers(r.drivers), r.hours * 3600
+    who: list[str | None] = []
+    done = {d.name: 0.0 for d in drivers}
+    parts: list[tuple[Race, int, float, float, bool]] = []    # driver's numbers, laps, begin, end, wets
+    t, lap, left, swapped = 0.0, 1, 1.0, False
+    adds: list[float] = []
+    while len(parts) < 500:
+        i = len(parts)
+        free = [d for d in drivers if d.free(t, min(total, t + r.of(d.name).drive_s(lap, max(1, r.of(d.name).stint_laps))))]
+        name = _pick(free, who, done, r.double)
+        q = r.of(name)
+        most = q.stint_laps
+        if most < 1 or q.lap_s <= 0:
+            return None
+        wet = False
+        if i:
+            wet = not swapped and r.rain_from >= 1 and lap - 1 >= round(r.rain_from) - 1
+            swapped = swapped or wet
+            t += r.stop_s + (r.tyre_s if r.new_tyres(i) or wet else 0.0)
+            for _ in range(3):                               # taking on fuel leaves less time to drive
+                k = min(most, _to_the_end(q, lap, total - t - r.refuel_s * max(0.0, (most + r.reserve_laps) * q.share - left), most))
+                add = max(0.0, min(1.0, (k + r.reserve_laps) * q.share) - left)
+                k = min(most, _to_the_end(q, lap, total - t - r.refuel_s * add, most))
+                add = max(0.0, min(1.0, (k + r.reserve_laps) * q.share) - left)
+            t += r.refuel_s * add
+            adds.append(add)
+            left += add
+        k = min(most, _to_the_end(q, lap, total - t, most))
+        end = t + q.drive_s(lap, k)
+        parts.append((q, k, t, end, wet))
+        who.append(name)
+        if name:
+            done[name] += end - t
+        t, lap, left = end, lap + k, left - k * q.share
+        if t > total:
+            break
+    else:
+        return None
+    laps, room, n = lap - 1, [q.stint_laps for q, *_ in parts], len(parts) - 1
+    stints, first = [], 1
+    for i, (q, k, a, b, wet) in enumerate(parts):
+        window = (max(1, laps - sum(room[i + 1:])), sum(room[:i + 1])) if i < n else None
+        stints.append(Stint(k, first, a, b, who[i], adds[i - 1] if i else 0.0, i > 0 and (r.new_tyres(i) or wet), window, wet))
+        first += k
+    return Plan(laps, stints, t)
+
+
+def team_average(r: Race, p: Plan) -> Race:
+    """One set of numbers for the whole race, weighted by the laps each driver does."""
+    if not r.each:
+        return r
+    q = [(r.of(s.driver), s.laps / p.laps) for s in p.stints]
+    mean = lambda name: sum(getattr(x, name) * w for x, w in q)
+    return replace(r, fuel_l=mean("fuel_l"), energy_pct=mean("energy_pct"), lap_s=mean("lap_s"), each=())
+
+
 def plan(r: Race, stops: int | None = None) -> Plan | None:
     """The fewest stops that finish the race. None: the load does not last a lap plus the reserve."""
+    if r.each and r.hours > 0:
+        return _plan_people(r)
     most = r.stint_laps
     if most < 1 or r.lap_s <= 0 or r.hours <= 0:
         return None
@@ -273,7 +365,8 @@ def with_lico(r: Race, a: LicoAdvice) -> Plan | None:
 
 def in_the_wet(r: Race) -> Race:
     """Slower laps, the same consumption per lap: on the safe side, in the wet a lap takes less."""
-    return replace(r, lap_s=r.lap_s * (1 + r.wet_pct / 100), rain_from=0.0)
+    k = 1 + r.wet_pct / 100
+    return replace(r, lap_s=r.lap_s * k, rain_from=0.0, each=tuple((n, f, e, s * k) for n, f, e, s in r.each))
 
 
 @dataclass(frozen=True)

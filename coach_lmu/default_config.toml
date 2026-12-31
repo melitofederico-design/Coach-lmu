@@ -214,6 +214,7 @@ target_met = 0.005               # saving works when the consumption is within t
 target_lost = 0.015              # ... and no longer beyond this one
 finish_sure_laps = 0.2           # without another stop only if this much is left at the finish
 later_margin_laps = 0.3          # the stop moves a lap later only with this much to spare
+fill_margin_laps = 0.1           # more than needed at the other stops: leaving with exactly enough loses a lap
 finish_margin_laps = 0.5         # more than needed at the last stop
 sure_laps = 3                    # a new stop lap or number of stops is spoken when it holds for N laps
 warn_laps = 2                    # first call this many laps before the stop, the second on the lap itself

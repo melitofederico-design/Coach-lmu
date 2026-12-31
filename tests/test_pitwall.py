@@ -155,3 +155,37 @@ def test_texts():
     assert "7 soste" in text and "dal giro 39 al 41" in text and "sale B" in text
     assert T.stop_line(replace(c, box=None)) == "Arrivi in fondo senza soste" and T.panel(None) == ""
     assert "questo" in T.stop_line(replace(c, box=36))
+
+
+#: B and C use more than A and D: their stints are shorter.
+TEAM = replace(RACE, each=(("A", 2.41, 2.38, 86.3), ("B", 2.53, 2.50, 87.0), ("C", 2.63, 2.60, 86.0)))
+AT = {"A": 2.38, "B": 2.50, "C": 2.60, "D": 2.38}
+
+
+def test_every_driver_has_his_own_stint_in_the_plan():
+    from coach_lmu.core.strategy import plan
+    p = plan(TEAM)
+    assert {s.driver: s.laps for s in p.stints[:8]} == {"A": 41, "B": 39, "C": 38, "D": 41}
+    assert sum(s.laps for s in p.stints) == p.laps
+    same = plan(replace(RACE, each=(("A", 2.41, 2.38, 86.3),)))
+    assert (same.laps, same.stops, [s.window for s in same.stints]) == (plan(RACE).laps, plan(RACE).stops, [s.window for s in plan(RACE).stints])
+    again = Race.load(TEAM.as_dict() | {"each": [["A", 2.41, 2.38, 86.3], ["B", "x", 1, 1], ["", 1, 1, 1], 3, ["C", -1, 0, 0]]})
+    assert again.each == (("A", 2.41, 2.38, 86.3),)
+
+
+def test_the_wall_follows_the_drivers():
+    """The one at the wheel changes at every other stop, and so does what a lap takes."""
+    from coach_lmu.core.strategy import plan
+    ends, t = [], 0
+    for s in plan(TEAM).stints:
+        t += s.laps
+        ends.append((t, s.driver))
+    use = lambda n: AT[next((d for e, d in ends if n <= e), "D")]
+    end, laps, stops, said, calls = drive(r=TEAM, use=use, obey=False)
+    assert end == "finish" and stops == plan(TEAM).stops and abs(laps - plan(TEAM).laps) <= 3
+    first = [c for c in calls if c.lap == 83]
+    assert first and first[0].box == 82 + 39                                   # already B's stint, before measuring it
+    wall = PitWall(TEAM, CFG["pit_wall"])
+    assert wall.at_the_wheel == "A"
+    wall.driver = "C"                                                          # said by hand
+    assert wall.at_the_wheel == "C"
