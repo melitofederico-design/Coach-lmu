@@ -86,7 +86,8 @@ def cmd_record(args) -> int:
     recorder = RecorderThread(q, writer)
     from coach_lmu.live_pipeline import RivalWorker
     rivals = RivalWorker(config, [q], paths.append_rival_log)
-    acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"], rival_output=rivals.frames)
+    acq = AcquisitionThread(source, [q], config["acquisition"]["poll_interval_s"], rival_output=rivals.frames,
+                            give_up_s=config["acquisition"]["read_give_up_s"], on_error=paths.append_crash_log)
     recorder.start()
     rivals.start()
     acq.start()

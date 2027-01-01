@@ -28,6 +28,8 @@ class AcquisitionThread(threading.Thread):
         sleep: Callable[[float], None] = time.sleep,
         rival_output: queue.Queue | None = None,
         race_output: queue.Queue | None = None,
+        give_up_s: float = 30.0,
+        on_error: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(name=f"acquisition-{source.name}", daemon=True)
         self.source = source
@@ -36,6 +38,8 @@ class AcquisitionThread(threading.Thread):
         self.rival_output = rival_output              # frames of the other cars go only here (lossy)
         self.race_output = race_output                # the whole field, for the live worker only (lossy)
         self._sleep = sleep
+        self.give_up_s, self.on_error = give_up_s, on_error
+        self.read_errors = 0
         self._stop_event = threading.Event()
         self.dropped = [0] * len(outputs)
         self.emitted = 0
@@ -81,11 +85,38 @@ class AcquisitionThread(threading.Thread):
             except queue.Full:
                 continue
 
+    def _read(self) -> list[Event]:
+        """One read. What fails is tried again, more and more slowly, until ``give_up_s`` or ``stop()``."""
+        wait, since = 0.01, None
+        while True:
+            try:
+                return self.source.read()
+            except Exception as exc:
+                now = time.monotonic()
+                since = now if since is None else since
+                self.read_errors += 1
+                if self.read_errors == 1:
+                    self._tell(exc)
+                if now - since >= self.give_up_s:
+                    raise
+            if self._stop_event.wait(wait):
+                return []
+            wait = min(2 * wait, 0.5)
+
+    def _tell(self, exc: Exception) -> None:
+        if self.on_error is None:
+            return
+        import traceback
+        try:
+            self.on_error("".join(traceback.format_exception(exc)))
+        except Exception:                             # a log that cannot be written must not stop the reading
+            pass
+
     def run(self) -> None:
         try:
             self.source.open()
             while not self._stop_event.is_set():
-                events = self.source.read()
+                events = self._read()
                 for event in events:
                     self._publish(event)
                 if self.source.finished:

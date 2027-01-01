@@ -2,6 +2,11 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.35.1
+- Se il PC si blocca per un attimo, il beep di quel momento non suona più in ritardo: viene scartato. Gli avvisi del muretto vengono ripetuti appena possibile.
+- Un errore nella lettura di LMU non spegne più il coach: riprova da solo e si ferma solo se l'errore dura 30 secondi.
+- L'avvio automatico non si disattiva più dopo un errore. Se non riesce a leggere LMU te lo dice, e riparte appena può.
+
 ## 0.35.0
 - «In pista» è una schermata sola: comandi a sinistra, pista al centro, riquadri dell'HUD a destra.
 - Mentre guidi la pagina mostra delta, posizione in pista, la curva su cui lavori con gli ultimi passaggi, gomme, autonomia e ultimi giri.

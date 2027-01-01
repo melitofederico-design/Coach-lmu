@@ -39,6 +39,8 @@ class LiveController(QObject):
         self.bridge.update.connect(self.on_update, Qt.ConnectionType.QueuedConnection)
         self.hud_latency_ns: deque[int] = deque(maxlen=100_000)
         self.beeps = 0
+        self.late = 0                                    # beeps and sentences left out because their moment had passed
+        self._drawn_at = 0.0
         self.spoken: list[str] = []
         self._ended = False
         self._wall = None
@@ -65,11 +67,20 @@ class LiveController(QObject):
                 self.panel.status.setText(u.alert)
         if self._ended:
             return                                       # late updates: the HUD may already be closed
+        hud = self.session.cfg["hud"]
+        age = (time.perf_counter_ns() - u.born_ns) / 1e9 if u.born_ns else 0.0      # the window may have been frozen
         for b in u.beeps:
+            if age > hud["late_beep_s"]:
+                self.late += 1
+                continue
             self.audio.beep(b.kind)
             self.beeps += 1
         if self.settings.voice:
             for say in u.says:
+                if age > hud["late_say_s"]:
+                    self.late += 1
+                    self.session.worker.give_back(say)
+                    continue
                 self.audio.say(say.text)
                 self.spoken.append(say.text)
         if u.reference and self.panel is not None:
@@ -105,7 +116,10 @@ class LiveController(QObject):
                 self._end()
         if u.state is not None:
             if self.overlay is not None and not self.settings.audio_only:
-                self.overlay.show_state(u.state)
+                now = time.perf_counter()
+                if age <= hud["hud_catch_up_s"] or now - self._drawn_at >= hud["hud_catch_up_s"]:
+                    self._drawn_at = now
+                    self.overlay.show_state(u.state)
             if u.state.host_ns:
                 self.hud_latency_ns.append(time.perf_counter_ns() - u.state.host_ns)
         if self.panel is not None:
@@ -125,7 +139,8 @@ class LiveController(QObject):
         lat = self.latency_ms()
         if lat and self.panel is not None:
             self.panel.latency.setText(f"Latenza campione→HUD: mediana {lat['p50']:.1f} ms, "
-                                       f"99% sotto {lat['p99']:.1f} ms")
+                                       f"99% sotto {lat['p99']:.1f} ms"
+                                       + (f" · segnali scartati perché in ritardo: {self.late}" if self.late else ""))
 
     def on_settings(self) -> None:
         if self._ended:

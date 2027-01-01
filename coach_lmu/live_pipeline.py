@@ -59,6 +59,7 @@ class LiveUpdate:
     progress: str | None = None         # what the engineer still needs, when it changes
     alert: str = ""                     # something stopped working: shown until the end of the run
     advice: tuple[LiveAdvice, ...] | None = None        # what the driver is working on now, with ``live_ref``
+    born_ns: int = 0                    # when the sample behind it was read; 0: not known
 
 
 @dataclass
@@ -201,6 +202,7 @@ class LiveWorker(threading.Thread):
         self.tyre_cfg, self._tyres = tyre_cfg, None
         self._state: HudState | None = None
         self._pending_ref: queue.Queue = queue.Queue()
+        self._unsaid: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
         self.history: list[Event] = []               # since the last analysis
         self.wall_voice = True
@@ -215,6 +217,22 @@ class LiveWorker(threading.Thread):
 
     def offer_reference(self, bundle: ReferenceBundle) -> None:
         self._pending_ref.put(bundle)                # swapped by the live thread, between samples
+
+    def give_back(self, say: Say) -> None:
+        """Called by the UI: it was too late to say it. What still matters is said at the next good moment."""
+        if say.reason in ("wall", "race"):
+            self._unsaid.put(say)
+
+    def _take_back(self) -> None:
+        while True:
+            try:
+                say = self._unsaid.get_nowait()
+            except queue.Empty:
+                return
+            if say.reason == "wall":
+                self.coach.wall = [say.text, *self.coach.wall]
+            else:
+                self.coach.pending.append(say)
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -270,6 +288,7 @@ class LiveWorker(threading.Thread):
 
     def _event(self, ev: Event) -> None:
         ref_text = self._swap_reference()
+        self._take_back()
         if isinstance(ev, TelemetrySample):
             self._sample(ev, ref_text)
             return
@@ -341,7 +360,8 @@ class LiveWorker(threading.Thread):
                 self.coach.busy_until = st.game_t + len(text) / self.coach.hud["voice_chars_per_s"]
                 says.append(Say(text, "traffic", 0))
         self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), advice=self._take_advice(), race=info, wall=call,
-                                  processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
+                                  processed_ns=time.perf_counter_ns(), progress=self._take_progress(),
+                                  born_ns=self._state.host_ns if self._state is not None else 0))
 
     def _wall_call(self, call: Call | None) -> None:
         if self.rain is not None:
@@ -367,7 +387,7 @@ class LiveWorker(threading.Thread):
         if s.host_ns:
             self.latencies_ns.append(now - s.host_ns)
         self.on_update(LiveUpdate(state, beeps, says, results, None, ref_text, self._take_ref(), now,
-                                  progress=self._take_progress()))
+                                  progress=self._take_progress(), born_ns=s.host_ns))
         if self.analysis is not None:
             if self._session_t0 is None:
                 self._session_t0 = s.elapsed_time
@@ -573,7 +593,8 @@ class LiveSession:
             outputs.append(rec_q)
         self.rivals = RivalWorker(cfg, outputs, rival_log)
         self.acq = AcquisitionThread(source, outputs, cfg["acquisition"]["poll_interval_s"],
-                                     rival_output=self.rivals.frames, race_output=live_q)
+                                     rival_output=self.rivals.frames, race_output=live_q,
+                                     give_up_s=cfg["acquisition"]["read_give_up_s"], on_error=on_error)
         tracker = LiveTracker(cfg["hud"], cfg["metrics"])
         live_coach = LiveCoach(cfg["coaching"], cfg["hud"], audio_only=audio_only, cues=cues, radio=Radio(cfg),
                                warm_laps=cfg["lap_filter"]["warmup_laps"])

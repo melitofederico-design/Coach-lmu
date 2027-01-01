@@ -246,7 +246,7 @@ def test_live_beep_settings_reach_the_tracker():
     _app = QApplication.instance() or QApplication([])
     t = LiveTracker(dict(HUD), MCFG)
     s = OverlaySettings(beep_brake=False, beep_gas=True, beep_where="custom", beep_corners={"p|1": [3]})
-    ctl = LiveController(N(worker=N(coach=N(), race_coach=N(), tracker=t)), None, None, NullAudio(), s, None)
+    ctl = LiveController(N(cfg={"hud": dict(HUD)}, worker=N(coach=N(), race_coach=N(), tracker=t)), None, None, NullAudio(), s, None)
     assert (t.beep_kinds, t.beep_where, t.beep_custom) == ({"gas"}, "custom", {"p|1": [3]})
     ctl.on_update(LiveUpdate(None, beeps=[Beep(3, 1.0, 1.0, 0, "gas")]))
     assert ctl.audio.beeps == ["gas"]

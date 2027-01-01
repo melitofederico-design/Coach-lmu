@@ -47,7 +47,7 @@ def test_source_exception_is_reported_not_swallowed():
         def read(self):
             raise OSError("buffer vanished")
     q = queue.Queue()
-    acq = AcquisitionThread(Boom(SyntheticScenario(laps=("flying",))), [q])
+    acq = AcquisitionThread(Boom(SyntheticScenario(laps=("flying",))), [q], give_up_s=0.3)
     acq.start(); acq.join(30)
     assert isinstance(acq.error, OSError)
     assert drain(q)[-1].state == SourceState.ERROR

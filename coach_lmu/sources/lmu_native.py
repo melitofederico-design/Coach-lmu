@@ -178,6 +178,7 @@ class LmuNativeSource(TelemetrySource):
         self._last_et: float | None = None
         self._last_scoring_et: float | None = None
         self._session_key: tuple | None = None
+        self._announced = True                  # the SessionInfo of ``_session_key`` has left with its events
         self._last_message = ""
         self.rival_max_cars, self.rival_period = rival_max_cars, 1.0 / rival_hz
         self._rivals: list[tuple[int, int, int]] = []
@@ -248,7 +249,10 @@ class LmuNativeSource(TelemetrySource):
         snap = self.reader.snapshot(host_ns)
         got_sample = False
         if snap is not None:
+            if not self._announced:             # the read that had it failed: say it again
+                self._session_key = None
             got_sample = self._emit(snap, host_ns, out)
+            self._announced = True
         if got_sample:
             self._last_new_sample = now
             if self.state == SourceState.STALE:
@@ -283,7 +287,7 @@ class LmuNativeSource(TelemetrySource):
         key = (L.cstr(si.mTrackName), si.mSession,
                L.cstr(t.mVehicleName) if t is not None else (L.cstr(v.mVehicleName) if v else ""))
         if (t is not None or v is not None) and (key != self._session_key or restarted):
-            self._session_key = key
+            self._session_key, self._announced = key, False
             self._last_et = None
             self._last_scoring_et = None
             self._rivals, self._last_rival_et, self._last_fuel = [], -1e9, None

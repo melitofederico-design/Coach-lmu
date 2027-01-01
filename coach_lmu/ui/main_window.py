@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
     engineer_ready = Signal(object)                 # EngineerView | None
     progress_ready = Signal(object, object)         # keys | None, Progress | None
     presence = Signal(object)                       # autopilot.Presence, once a second
+    watch_failing = Signal(bool)                    # the game cannot be looked at: the coach cannot start by itself
     archive_step = Signal(int, int)                 # session being analysed again, how many
     archive_ready = Signal(object)                  # refresh.Refreshed | None
     lost_found = Signal(object)                     # list[recovery.Lost] | None
@@ -63,6 +64,7 @@ class MainWindow(QMainWindow):
         self.source_factory = source_factory
         self.rule = AutoRule(load_config()["auto"])
         self._watching = False
+        self._watch_failing, self.watch_every_s = False, 1.0
         self._stopped_alone = False                 # the last run ended because the driver came back
         self._lost: list = []
         self.run = None
@@ -144,6 +146,7 @@ class MainWindow(QMainWindow):
         self.strategy.team.load_typed.connect(lambda x: self._team is not None and self._team.set_load(x))
         self.strategy.team.car_chosen.connect(self._team_car)
         self.team_seen.connect(self._on_team, queued)
+        self.watch_failing.connect(self._on_watch_failing, queued)
         self.engineer.trial_requested.connect(self._start_trial)
         self.engineer.trial_stopped.connect(self._stop_trial)
         self.trials.key_requested.connect(self.load_setup)
@@ -508,28 +511,38 @@ class MainWindow(QMainWindow):
         self._watching = True
         self._idle_text()
 
+        failed = {"game": 0, "team": 0}                      # reads in a row
+
+        def look(what: str, read: Callable[[], object]) -> object | None:
+            """An error is written once until it goes away, and the next second it is tried again."""
+            try:
+                seen = read()
+            except Exception:
+                failed[what] += 1
+                if failed[what] == 1:
+                    import traceback
+                    _log_error(traceback.format_exc())
+                return None
+            failed[what] = 0
+            return seen
+
         def body() -> None:
-            nonlocal team
             import time
+            told = False
             while True:
+                seen = look("game", reader.read)
+                mates = look("team", team.read) if team is not None and self.settings.wall_on else None
                 try:
-                    self.presence.emit(reader.read())
-                    if team is not None and self.settings.wall_on:
-                        try:
-                            seen = team.read()
-                        except Exception:                    # the coach still has to start and stop by itself
-                            import traceback
-                            _log_error(traceback.format_exc())
-                            team, seen = None, None
-                        if seen is not None:
-                            self.team_seen.emit(seen)
+                    if seen is not None:
+                        self.presence.emit(seen)
+                    if mates is not None:
+                        self.team_seen.emit(mates)
+                    if told != (failed["game"] >= _WATCH_TRIES):
+                        told = not told
+                        self.watch_failing.emit(told)
                 except RuntimeError:                         # the window is gone
                     return
-                except Exception:
-                    import traceback
-                    _log_error(traceback.format_exc())       # by hand it still works
-                    return
-                time.sleep(1.0)
+                time.sleep(self.watch_every_s)
 
         threading.Thread(target=body, name="autopilot", daemon=True).start()
 
@@ -578,10 +591,16 @@ class MainWindow(QMainWindow):
         if self._team_watch is not None:
             self._team_watch.wanted = name
 
+    def _on_watch_failing(self, failing: bool) -> None:
+        self._watch_failing = failing
+        self._idle_text()
+
     def _idle_text(self) -> None:
         auto = self._watching and self.settings.auto_start
         if self.run is None and not self.strategy.team.isHidden():
             self.live_state.setText("●  Muretto squadra attivo")
+        elif self.run is None and auto and self._watch_failing:
+            self.live_state.setText("○  Non parto da solo: non riesco a leggere LMU. Premi «Avvia il coach».")
         elif self.run is None:
             self.live_state.setText("○  Coach pronto: parte quando esci dai box" if auto else "○  Coach spento")
 
@@ -900,6 +919,9 @@ class MainWindow(QMainWindow):
         else:
             QApplication.instance().quit()
         super().closeEvent(event)
+
+
+_WATCH_TRIES = 5                                        # failed looks at the game in a row before it is said
 
 
 def _main_key(keys):
