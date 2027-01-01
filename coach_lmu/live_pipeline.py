@@ -58,6 +58,7 @@ class LiveUpdate:
     tyres: tuple[TyreNow, ...] | None = None    # only when something in it changes
     progress: str | None = None         # what the engineer still needs, when it changes
     alert: str = ""                     # something stopped working: shown until the end of the run
+    advice: tuple[LiveAdvice, ...] | None = None        # what the driver is working on now, with ``live_ref``
 
 
 @dataclass
@@ -209,6 +210,7 @@ class LiveWorker(threading.Thread):
         self._session_t0: float | None = None
         self._first_done = False
         self._new_ref: LiveReference | None = None
+        self._new_advice: tuple[LiveAdvice, ...] | None = None
         self._progress: str | None = None
 
     def offer_reference(self, bundle: ReferenceBundle) -> None:
@@ -232,7 +234,9 @@ class LiveWorker(threading.Thread):
             self.tracker.set_reference(b.ref)
             if self.coach.radio is not None:
                 self.coach.radio.set_status(b.trial, b.ref)
-            self.coach.set_reference(b.ref, [] if b.trial is not None else b.advice)
+            advice = [] if b.trial is not None else b.advice
+            self.coach.set_reference(b.ref, advice)
+            self._new_advice = tuple(advice)
             self._new_ref = b.ref
             self._progress = b.progress or None
             text = b.text
@@ -294,19 +298,23 @@ class LiveWorker(threading.Thread):
             if self.analysis is not None and self._first_done:
                 self._submit()
         elif isinstance(ev, SourceStatus):
-            self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(),
+            self.on_update(LiveUpdate(None, status=ev, reference=ref_text, live_ref=self._take_ref(), advice=self._take_advice(),
                                       processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _car(self, ev: CarState, ref_text: str | None) -> None:
         now = tyres_now(ev, self.tyre_cfg) if self.tyre_cfg is not None else None
         changed, self._tyres = now != self._tyres, now
         if changed or ref_text is not None:
-            self.on_update(LiveUpdate(None, reference=ref_text, live_ref=self._take_ref(), tyres=now,
+            self.on_update(LiveUpdate(None, reference=ref_text, live_ref=self._take_ref(), advice=self._take_advice(), tyres=now,
                                       processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _take_ref(self) -> LiveReference | None:
         ref, self._new_ref = self._new_ref, None
         return ref
+
+    def _take_advice(self) -> tuple[LiveAdvice, ...] | None:
+        advice, self._new_advice = self._new_advice, None
+        return advice
 
     def _take_progress(self) -> str | None:
         text, self._progress = self._progress, None
@@ -332,7 +340,7 @@ class LiveWorker(threading.Thread):
             if text:
                 self.coach.busy_until = st.game_t + len(text) / self.coach.hud["voice_chars_per_s"]
                 says.append(Say(text, "traffic", 0))
-        self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), race=info, wall=call,
+        self.on_update(LiveUpdate(None, says=says, reference=ref_text, live_ref=self._take_ref(), advice=self._take_advice(), race=info, wall=call,
                                   processed_ns=time.perf_counter_ns(), progress=self._take_progress()))
 
     def _wall_call(self, call: Call | None) -> None:

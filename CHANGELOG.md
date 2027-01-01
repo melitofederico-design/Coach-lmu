@@ -2,6 +2,13 @@
 
 Le note di ogni versione compaiono nell'app quando c'è un aggiornamento.
 
+## 0.35.0
+- «In pista» è una schermata sola: comandi a sinistra, pista al centro, riquadri dell'HUD a destra.
+- Mentre guidi la pagina mostra delta, posizione in pista, la curva su cui lavori con gli ultimi passaggi, gomme, autonomia e ultimi giri.
+- Lo schermo in miniatura fa vedere dove finisce ogni riquadro dell'HUD.
+- Voce, beep, volumi e riquadri si cambiano lì, anche con il coach acceso. In «Impostazioni» restano le regolazioni che tocchi di rado.
+- La voce si può accendere anche a sessione iniziata.
+
 ## 0.34.0
 - Dopo una curva su cui stai lavorando, il coach dice quanto manca all'obiettivo. Tace dopo un errore grosso, fuori pista o con le gomme fredde.
 - Corretto: «bravo, così» arrivava quasi a ogni curva. Ora lo senti solo quando inizia a riuscirti una cosa che ti ha chiesto.

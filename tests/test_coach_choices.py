@@ -154,18 +154,22 @@ def test_choices_are_saved_and_reach_the_coach(tmp_path):
     from coach_lmu.ui.audio import NullAudio
     from coach_lmu.ui.live_app import LiveController
     from coach_lmu.ui.overlay import OverlaySettings
-    from coach_lmu.ui.pages import SettingsPage
+    from coach_lmu.ui.track_page import Controls
     from coach_lmu.ui.widgets import ManyChoice
     _app = QApplication.instance() or QApplication([])
     s, w = OverlaySettings(), N(coach=N(), race_coach=N(), tracker=LiveTracker(dict(HUD), MCFG))
-    page = SettingsPage(s)
-    page.voice_mode.buttons["words"].click()
-    page.voice_after.buttons["off"].click()
-    page.voice_corners.buttons["1"].click()
+    page = Controls(s)
+    page.switches["voice_sentences"].click()
+    page.switches["voice_after"].click()
+    page.corners.buttons["1"].click()
     s.save(tmp_path / "o.json")
     back = OverlaySettings.load(tmp_path / "o.json", OverlaySettings())
     assert (back.voice, back.voice_cues, back.voice_sentences, back.voice_after, back.voice_corners) == (True, True, False, False, 1)
-    assert SettingsPage(back).voice_mode.value() == "words"
+    again = Controls(back)
+    assert {k for k, b in again.switches.items() if b.isChecked()} == {"voice", "voice_cues", "beep_brake"}
+    again.switches["voice"].click()
+    assert not back.voice and not again.switches["voice_cues"].isEnabled() and again.switches["beep_brake"].isEnabled()
+    again.switches["voice"].click()
     LiveController(N(worker=w), None, None, NullAudio(), back, None)
     assert (w.coach.cues, w.coach.after, w.coach.sentences) == (True, False, False)
     got = []

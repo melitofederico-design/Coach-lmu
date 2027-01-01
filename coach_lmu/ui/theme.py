@@ -63,6 +63,7 @@ QLabel { background: transparent; }
 #accent { color: $ACCENT; font-weight: 600; }
 #warn { color: $WARN; }
 #midgain { font-size: 24px; font-weight: 600; color: $GAIN; }
+#midref { font-size: 24px; font-weight: 600; color: $REF; }
 #midloss { font-size: 24px; font-weight: 600; color: $LOSS; }
 QPushButton { background: transparent; border: 1px solid $LINE; border-radius: 6px; padding: 8px 15px; font-weight: 500; }
 QPushButton:hover { background: $PANEL2; border-color: $MUTED; }

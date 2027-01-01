@@ -120,6 +120,9 @@ class NullAudio:
         self.voice_status = "voce finta (test)"
         self.volumes: tuple[float, float] | None = None
 
+    def start_voice(self, voice_name: str = "") -> None:
+        pass
+
     def set_volumes(self, beep: float, voice: float) -> None:
         self.volumes = (beep, voice)
 
@@ -152,15 +155,23 @@ class QtAudio:
         self.voice_status = "voce disattivata"
         self.voice_option: VoiceOption | None = None
         self._rate = float(h["voice_rate"])
+        self._voice_dir, self._voice_started = wav_dir / "voice", False
         if voice:
-            choice = pick_voice(italian_voices(), voice_name)
-            if choice == PAOLA:
-                self.neural = NeuralPlayer(self._rate, wav_dir / "voice", self._neural_failed)
-                self._use(choice)
-            else:
-                self._use_system(choice)
+            self.start_voice(voice_name)
         self.set_volumes(h["beep_volume"] if beep_volume is None else beep_volume,
                          h["voice_volume"] if voice_volume is None else voice_volume)
+
+    def start_voice(self, voice_name: str = "") -> None:
+        """Once: it loads the voice, which takes memory nobody wants when it is off."""
+        if self._voice_started:
+            return
+        self._voice_started = True
+        choice = pick_voice(italian_voices(), voice_name)
+        if choice == PAOLA:
+            self.neural = NeuralPlayer(self._rate, self._voice_dir, self._neural_failed)
+            self._use(choice)
+        else:
+            self._use_system(choice)
 
     def set_volumes(self, beep: float, voice: float) -> None:
         """0..1 each; also changes what is playing now."""

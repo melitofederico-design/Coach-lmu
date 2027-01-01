@@ -72,6 +72,15 @@ class OverlaySettings:
     beep_where: str = "all"          # "all" corners, the "worst" ones, or "custom"
     beep_corners: dict = field(default_factory=dict)    # track id -> corner numbers, for "custom"
 
+    def shows(self, key: str) -> bool:
+        return self.wall_box if key == "wall" else key in self.elements
+
+    def show(self, key: str, on: bool) -> None:
+        if key == "wall":
+            self.wall_box = on
+        else:
+            self.elements = [k for k in ELEMENTS if k != "wall" and (on if k == key else k in self.elements)]
+
     def use_profile(self, name: str) -> None:
         if name == self.profile or name not in PROFILES:
             return
@@ -174,19 +183,21 @@ class HudElement(QWidget):
         self.setWindowOpacity(s.opacity_of(self.id))
         w, h = int(self.base[0] * s.scale), int(self.base[1] * s.scale)
         self.resize(w, h)
-        self.move(self._place(w, h))
+        self.move(self.place(s, w, h))
         self.update()
 
-    def _place(self, w: int, h: int) -> QPoint:
-        saved = self.settings.positions.get(self.id)
+    @classmethod
+    def place(cls, settings: OverlaySettings, w: int, h: int) -> QPoint:
+        """The top left corner: where the driver put it, or its own place on the main screen."""
+        saved = settings.positions.get(cls.id)
         if saved is not None:
             centre = QPoint(saved[0] + w // 2, saved[1] + h // 2)
             if QGuiApplication.screenAt(centre) is not None:       # that monitor is still there
                 return QPoint(saved[0], saved[1])
         g = QGuiApplication.primaryScreen().geometry()
         m = 22
-        return QPoint(g.x() + m + int((g.width() - w - 2 * m) * self.anchor[0]),
-                      g.y() + m + int((g.height() - h - 2 * m) * self.anchor[1]))
+        return QPoint(g.x() + m + int((g.width() - w - 2 * m) * cls.anchor[0]),
+                      g.y() + m + int((g.height() - h - 2 * m) * cls.anchor[1]))
 
     def mousePressEvent(self, e) -> None:
         if not self.locked and e.button() == Qt.MouseButton.LeftButton:

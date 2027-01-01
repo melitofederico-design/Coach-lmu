@@ -161,6 +161,9 @@ def test_what_could_not_be_added_stays_in_the_list(app, monkeypatch):
 
 
 class _Audio:
+    def start_voice(self, *a):
+        pass
+
     def beep(self): pass
     def say(self, text): pass
     def set_volumes(self, beep, voice): pass

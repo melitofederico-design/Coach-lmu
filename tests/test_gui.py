@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import sys
 import os
 import struct
 import threading
@@ -84,13 +85,13 @@ def test_sessions_are_listed_newest_first_and_open_in_the_app(app, opened):
 def test_home_and_analysis_show_the_latest_session(app):
     _record(397, laps="5")
     w = _window()
-    assert w.home.title.text() == "Benvenuto"
+    assert w.home.last.title.text() == "Benvenuto"
     w.load_latest()
     assert _wait(app, lambda: not w.busy)
     ka = w.result[1].keys[0]
     co = w.result[3][ka.key.as_id()]
-    assert w.pages.currentIndex() == 0 and w.home.title.text() == ka.key.track
-    assert w.home.plan_row.count() == len(co.plan) > 0
+    assert w.pages.currentIndex() == 0 and w.home.last.title.text() == ka.key.track
+    assert w.home.last.plan_row.count() == len(co.plan) > 0
     assert len(w.analysis.rows) == len(ka.corners) == 6
     losses = [r.loss for r in w.analysis.rows.values()]
     assert losses == sorted(losses, reverse=True)
@@ -156,48 +157,54 @@ def test_a_session_without_valid_laps_does_not_break_the_page(app):
 def test_settings_are_saved_and_shared_between_pages(app):
     w = _window()
     w.setup.reaction.setValue(30)
-    w.setup.audio_only.setChecked(True)
+    w.home.hud.switches["map"].click()
+    w.home.controls.audio_only.click()
     w.setup.opacity.setValue(50)
-    w.setup.element_chips["map"].setChecked(True)
-    w.setup.voice_mode.buttons["straights"].click()
-    w.home.focus.buttons["vmin"].click()
+    w.home.controls.switches["voice_cues"].click()
+    w.home.controls.focus.buttons["vmin"].click()
     data = _settings_file()
     assert data["reaction_time_s"] == 0.3 and data["audio_only"] is True and data["opacity"] == 0.5
     assert data["elements"] == ["delta", "next", "count", "map"]
     assert data["voice"] is True and data["voice_cues"] is False and data["focus"] == "vmin"
-    assert w.home.mode.value() == "audio"
-    w.home.mode.buttons["hud"].click()
-    assert not w.setup.audio_only.isChecked() and _settings_file()["audio_only"] is False
+    assert not w.home.hud.switches["map"].isEnabled() and w.setup.element_opacity["map"][0].isVisibleTo(w.setup)
+    w.home.controls.audio_only.click()
+    assert w.home.hud.switches["map"].isEnabled() and _settings_file()["audio_only"] is False
+    w.home.hud.look_requested.emit()
+    assert w.pages.currentIndex() == 5
 
 
 def test_beep_and_voice_volumes_are_separate_saved_and_audible_at_once(app):
     w = _window()
-    assert (w.setup.beep_volume.value(), w.setup.voice_volume.value()) == (80, 100)
+    c = w.home.controls
+    assert (c.beep_volume.value(), c.voice_volume.value()) == (80, 100)
     w.setup.beep_test.click()
     w.setup.voice_test.click()
-    w.setup.beep_volume.setValue(30)
-    w.setup.voice_volume.setValue(0)
+    c.beep_volume.setValue(30)
+    c.voice_volume.setValue(0)
     data = _settings_file()
     assert (data["beep_volume"], data["voice_volume"]) == (0.3, 0.0)
-    assert w.setup.voice_volume_text.text() == "muto"
+    assert c.voice_text.text() == "muto"
     assert w._test_beep._beep.volume() == pytest.approx(0.3, abs=0.01)
     if w._test_audio.neural is not None:
         assert w._test_audio.neural.volume == 0.0
-    assert _window().setup.beep_volume.value() == 30         # still there at the next start
+    c.beep_volume.sliderReleased.emit()                      # the new volume is heard
+    assert w._test_beep._beep.volume() == pytest.approx(0.3, abs=0.01)
+    assert _window().home.controls.beep_volume.value() == 30         # still there at the next start
 
 
 def test_hud_can_be_arranged_without_the_game(app):
     w = _window()
-    w.setup.arrange.setChecked(True)
+    w.home.hud.arrange.setChecked(True)
     hud = w._preview
     assert hud is not None and hud.elements["delta"].isVisible() and not hud.elements["delta"].locked
     hud.elements["delta"].moved.emit("delta", 70, 80)
     assert _settings_file()["positions"] == {"delta": [70, 80]}
-    w.setup.element_chips["map"].setChecked(True)            # changes show up at once
+    assert w.home.hud.preview.boxes()["delta"].x() == pytest.approx(70 / w.screen().geometry().width())
+    w.home.hud.switches["map"].click()                       # changes show up at once
     assert hud.elements["map"].isVisible()
     w.setup.reset_requested.emit()
     assert _settings_file()["positions"] == {}
-    w.setup.arrange.setChecked(False)
+    w.home.hud.arrange.setChecked(False)
     assert w._preview is None
 
 
@@ -216,7 +223,9 @@ def test_voice_choice_is_saved_and_can_be_tried(app, monkeypatch):
     assert w.setup.voice_note.text().startswith("Voce:")
 
 
-def test_live_from_the_main_window_then_analysis(app):
+def test_live_from_the_main_window_then_analysis(app, monkeypatch):
+    errors = []                                              # Qt prints what fails in a slot and goes on
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append(e[1]))
     factory = lambda: SyntheticSource(SyntheticScenario(laps=("out", "flying", "flying", "in")), speed=60.0)
     w = _window(factory)
     w.settings.voice = False
@@ -229,15 +238,22 @@ def test_live_from_the_main_window_then_analysis(app):
             weakref.finalize(part, lambda: ended_on.append(threading.current_thread()))
         del part
         assert run is not None and w.isVisible() and not w.home.start_btn.isEnabled()
-        assert w.home.live.isVisible() and run.overlay.isVisible() and not w.home.top_box.isVisible()
+        assert w.home.live.isVisible() and run.overlay.isVisible() and not w.home.last.isVisible()
         w.setup.opacity.setValue(w.setup.opacity.value() - 5)     # applied while driving
-        w.setup.beep_volume.setValue(w.setup.beep_volume.value() - 5)
+        w.home.controls.beep_volume.setValue(w.home.controls.beep_volume.value() - 5)
+        assert w.home.controls.stop_btn.isVisible() and not w.home.start_btn.isVisible()
+        w.home.hud.arrange.click()                                # drag the boxes with the game on
+        assert not run.overlay.locked
+        w.home.hud.arrange.click()
+        assert run.overlay.locked
+        assert _wait(app, lambda: w.home.live.title.text().startswith("Giro"), timeout=20)
         assert run.audio._beep.volume() == pytest.approx(w.settings.beep_volume, abs=0.01)
         assert run.overlay.elements["delta"].windowOpacity() == pytest.approx(w.settings.opacity, abs=0.01)
         assert _wait(app, lambda: w.run is None and not w.busy, timeout=120)
         assert not run.overlay.isVisible() and w.home.start_btn.isEnabled()
         assert w.pages.currentIndex() == 1
         w.go(0)
+    assert errors == []
     assert w.sessions.table.rowCount() == 2 and w.result[0] == 2
     del run
     gc.collect()
@@ -353,8 +369,7 @@ def test_update_button(app, monkeypatch, tmp_path):
 
 def test_choice_of_whom_to_follow_is_saved(app):
     win = _window()
-    win.home.reference.set_value("self")
-    win.home._reference("self")
+    win.home.controls.reference.buttons["self"].click()
     assert json.loads((paths.data_dir() / "overlay.json").read_text(encoding="utf-8"))["reference"] == "self"
     win.hide()
 

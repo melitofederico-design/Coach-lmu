@@ -23,10 +23,11 @@ from coach_lmu.storage import paths
 from coach_lmu.ui.engineer_page import EngineerPage
 from coach_lmu.ui.gui_gc import ensure_gui_gc
 from coach_lmu.ui.overlay import Overlay, OverlaySettings
-from coach_lmu.ui.pages import AnalysisPage, HomePage, ProgressPage, SessionsPage, SettingsPage, scrolled
+from coach_lmu.ui.pages import AnalysisPage, ProgressPage, SessionsPage, SettingsPage, scrolled
 from coach_lmu.ui.setup_page import SetupPage
 from coach_lmu.ui.strategy_page import StrategyPage
 from coach_lmu.ui.theme import draw_icon
+from coach_lmu.ui.track_page import HomePage
 from coach_lmu.ui.widgets import NavButton, label
 
 SourceFactory = Callable[[], TelemetrySource | None]
@@ -130,7 +131,9 @@ class MainWindow(QMainWindow):
         self.home.reference_changed.connect(self._reference_changed)
         self.home.lost_accepted.connect(self.add_lost)
         self.home.lost_ignored.connect(self.ignore_lost)
-        self.home.live.settings_changed.connect(self._settings_changed)
+        self.home.arrange_toggled.connect(self._arrange)
+        self.home.look_requested.connect(lambda: self.go(SETTINGS))
+        self.home.sample_requested.connect(self._sample)
         self.analysis.export_requested.connect(self.export_report)
         self.analysis.corner_renamed.connect(self._rename_corner)
         self.progress.key_requested.connect(self.load_progress)
@@ -154,7 +157,6 @@ class MainWindow(QMainWindow):
         self.setup.beep_test_requested.connect(self.test_beep)
         self.setup.update_check_requested.connect(lambda: self.check_updates(asked=True))
         self.setup.update_requested.connect(self.install_update)
-        self.setup.arrange_toggled.connect(self.arrange_hud)
         self.setup.reset_requested.connect(self._reset_hud)
         self.setup.folder_requested.connect(lambda: self._open(paths.data_dir()))
         self.home_result = None
@@ -224,7 +226,6 @@ class MainWindow(QMainWindow):
         self.home.diag_btn.setEnabled(self.run is None and not self.busy)
         self.sessions.open_btn.setEnabled(self.sessions.selected() is not None and not self.busy)
         self.analysis.export_btn.setEnabled(self.result is not None and not self.busy)
-        self.setup.arrange.setEnabled(self.run is None)
 
     def _job(self, work: Callable[[], object], done: Callable[[object], None], text: str, name: str) -> None:
         """Run ``work`` off the GUI thread, one job at a time; ``done`` emits a signal with its result."""
@@ -295,7 +296,22 @@ class MainWindow(QMainWindow):
             self._preview.set_status("Trascinami dove vuoi")
             self._preview.show()
 
+    def _hud_moved(self) -> None:
+        self.home.hud.preview.update()
+
+    def _arrange(self, on: bool) -> None:
+        if self.run is not None:
+            self.home.live.lock_changed.emit(not on)
+        else:
+            self.arrange_hud(on)
+
+    def _sample(self, what: str) -> None:
+        """The volume just chosen; while driving the coach itself is heard."""
+        if self.run is None:
+            self.test_voice() if what == "voice" else self.test_beep(what)
+
     def _settings_changed_quiet(self) -> None:
+        self.home.hud.preview.update()
         if self.settings_path is not None:
             self.settings.save(self.settings_path)
 
@@ -442,7 +458,7 @@ class MainWindow(QMainWindow):
         if source is None:
             QMessageBox.warning(self, "Coach LMU", "La lettura da LMU funziona solo su Windows.")
             return
-        self.setup.arrange.setChecked(False)                 # closes the HUD preview
+        self.home.hud.arrange.setChecked(False)              # closes the HUD preview
         self._stopped_alone = False
         try:
             self.run = LiveRun(self.load_config(), source, self.settings, self.settings_path, panel=self.home.live)
@@ -457,10 +473,11 @@ class MainWindow(QMainWindow):
             return
         self.run.done.connect(self._live_done, Qt.ConnectionType.QueuedConnection)
         self.home.set_live(True)
+        self.run.overlay.moved.connect(self._hud_moved)
         self.live_state.setText("●  Coach in corso")
         self.status.setText("Torna in LMU e guida. " + (
             "Quando ti fermi ai box salvo tutto da solo." if self._watching and self.settings.auto_start else
-            "Quando hai finito, premi «Termina sessione e analizza».") )
+            "Quando hai finito, premi «Ferma e analizza».") )
         self.go(HOME)
         self._buttons()
         self.run.start()

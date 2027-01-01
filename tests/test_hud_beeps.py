@@ -183,18 +183,22 @@ def test_settings_page_drives_boxes_profiles_and_corners(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     from coach_lmu.ui.overlay import Overlay, OverlaySettings
     from coach_lmu.ui.pages import SettingsPage
+    from coach_lmu.ui.track_page import Controls, HudBoxes
     _app = QApplication.instance() or QApplication([])
     s = OverlaySettings()
-    page, o = SettingsPage(s), Overlay(s)
+    page, boxes, o = SettingsPage(s), HudBoxes(s), Overlay(s)
     page.changed.connect(o.apply_settings)
+    boxes.changed.connect(page.sync)
     page.element_opacity["delta"][0].setValue(40)
     assert s.opacities == {"delta": 0.4} and o.elements["delta"].windowOpacity() == pytest.approx(0.4, abs=0.01)
     assert not page.element_opacity["tyres"][0].isVisibleTo(page) and page.element_opacity["delta"][0].isVisibleTo(page)
-    page.profile.buttons["race"].click()
-    assert page.element_chips["tyres"].isChecked() and not page.element_chips["next"].isChecked()
+    boxes.profile.buttons["race"].click()
+    assert boxes.switches["tyres"].isChecked() and not boxes.switches["next"].isChecked()
+    assert page.element_opacity["tyres"][0].isVisibleTo(page) and "Gara" in page.profile_note.text()
+    assert set(boxes.preview.boxes()) == {*s.elements, "wall"}
     page.opacity.setValue(70)
     assert s.opacities == {} and page.element_opacity["delta"][0].value() == 70
-    page.beep_gas.click()
+    Controls(s).switches["beep_gas"].click()
     page.beep_where.buttons["custom"].click()
     assert "dopo la prima sessione" in page.corner_note.text()
     page.set_corners("pista|1", "Pista", [(1, "Curva 1"), (2, "Curva 2")])
@@ -208,10 +212,12 @@ def test_pit_wall_box_is_set_like_the_others_and_apart_from_the_voice(tmp_path):
     from PySide6.QtWidgets import QApplication
     from coach_lmu.ui.overlay import Overlay, OverlaySettings
     from coach_lmu.ui.pages import SettingsPage
+    from coach_lmu.ui.track_page import HudBoxes
     _app = QApplication.instance() or QApplication([])
     s = OverlaySettings()
-    page, o = SettingsPage(s), Overlay(s)
+    page, boxes, o = SettingsPage(s), HudBoxes(s), Overlay(s)
     page.changed.connect(o.apply_settings)
+    boxes.changed.connect(o.apply_settings)
     o.set_locked(False)                                      # arranging the HUD, without a race
     o.show()
     wall = o.elements["wall"]
@@ -221,7 +227,7 @@ def test_pit_wall_box_is_set_like_the_others_and_apart_from_the_voice(tmp_path):
     wall.moved.emit("wall", 30, 40)
     page.pit_wall.buttons["off"].click()                     # no voice, the box stays
     assert wall.isVisible() and s.wall_on and s.positions["wall"] == [30, 40]
-    page.element_chips["wall"].click()
+    boxes.switches["wall"].click()
     assert not wall.isVisible() and not s.wall_on
     s.save(tmp_path / "o.json")
     assert not OverlaySettings.load(tmp_path / "o.json", OverlaySettings()).wall_box

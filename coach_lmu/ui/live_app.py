@@ -108,6 +108,8 @@ class LiveController(QObject):
                 self.overlay.show_state(u.state)
             if u.state.host_ns:
                 self.hud_latency_ns.append(time.perf_counter_ns() - u.state.host_ns)
+        if self.panel is not None:
+            self.panel.show_live(u)
 
     def _where(self) -> str:
         return self._alert or " · ".join(t for t in (self._progress, self._ref_text) if t)
@@ -132,6 +134,8 @@ class LiveController(QObject):
         if self.overlay is not None:
             self.overlay.apply_settings()
             self.overlay.setVisible(not s.audio_only)
+        if s.voice:
+            self.audio.start_voice(s.voice_name)             # it may have been off when the coach started
         self.audio.set_volumes(s.beep_volume, s.voice_volume)
         self.session.worker.coach.audio_only = s.audio_only
         self.session.worker.coach.cues = s.voice_cues

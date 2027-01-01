@@ -88,27 +88,16 @@ def test_there_are_real_letters_to_measure(themed):
         assert theme.FAMILY in QFontDatabase.families(), QFontDatabase.families()
 
 
-def test_home_callouts_cover_neither_the_road_nor_each_other(themed):
-    w = _loaded(themed)
-    for size in (SMALLEST, (1440, 900), (1920, 1040)):
-        w.resize(*size)
-        for _ in range(5):
-            themed.processEvents()
-        m = w.home.map
-        boxes = [r for _n, r in m._places()] + m._labels()
-        assert len(m._places()) == len(m.calls) > 0
-        assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
-        _d, pts = m._points()
-        assert not any(r.contains(float(x), float(y)) for r in boxes for x, y in pts)
-        assert not m.grab().isNull()
-    seen = []
-    m.corner_clicked.connect(seen.append)
+def test_a_corner_of_the_home_map_opens_in_the_analysis(themed):
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
-    n, r = m._places()[0]
-    m.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, r.center(), QPointF(m.mapToGlobal(r.center())), Qt.MouseButton.LeftButton,
+    w = _loaded(themed)
+    m = w.home.last.map
+    c = m.ka.corners[2]
+    at = m._at(c.apex_d)
+    m.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, at, QPointF(m.mapToGlobal(at)), Qt.MouseButton.LeftButton,
                                   Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
-    assert seen == [n] and w.pages.currentIndex() == 1 and w.analysis.selected == n
+    assert w.pages.currentIndex() == 1 and w.analysis.selected == c.number
 
 
 def test_strategy_with_rain_is_not_cut(themed):
@@ -220,7 +209,7 @@ def test_the_hud_can_be_read_against_a_white_sky():
 def test_an_empty_app_says_what_to_do(themed):
     w = _window()
     w.show()
-    assert w.home.steps.isVisible() and not w.home.times.isVisible() and "riscaldamento" in w.home.steps.accessibleName()
+    assert w.home.last.steps.isVisible() and not w.home.last.times.isVisible() and "riscaldamento" in w.home.last.steps.accessibleName()
     w.go(1)
     assert w.analysis.empty.isVisible() and "Sessioni" in w.analysis.empty.accessibleName()
     w.go(6)

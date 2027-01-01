@@ -163,7 +163,7 @@ def test_the_window_drives_itself(app):
     assert _wait(app, lambda: w.run is None and not w.busy and w.pages.currentIndex() == 6, timeout=60)
     assert _wait(app, lambda: w.engineer.view is not None and w.engineer.view.report is not None, timeout=30)
     assert w.engineer.view.report.enough                                                # the answer is already there
-    w.home.auto.click()
+    w.home.controls.auto.click()
     assert _settings_file()["auto_start"] is False
     game.state = LANE
     _wait(app, lambda: False, timeout=2.5)

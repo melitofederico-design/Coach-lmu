@@ -197,6 +197,17 @@ class RoadMap(QWidget):
         for n, q in self._numbers(without):
             p.drawText(QRectF(q.x() - 18, q.y() - 12, 36, 24), Qt.AlignmentFlag.AlignCenter, str(n))
 
+    def _draw_selected(self, p: QPainter, number: int) -> None:
+        for c in self.ka.corners:
+            if c.number == number:
+                q, r = self._at(c.apex_d), self._road() / 2 + 7
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(ACCENT)
+                p.drawEllipse(q, r, r)
+                p.setPen(ON_ACCENT)
+                p.setFont(px_font(min(22.0, r * 1.1), 700))
+                p.drawText(QRectF(q.x() - 20, q.y() - 14, 40, 28), Qt.AlignmentFlag.AlignCenter, str(c.number))
+
     def mousePressEvent(self, e) -> None:
         if self.ka is None or self.ka.reference is None or not self.ka.corners:
             return
@@ -247,15 +258,7 @@ class TrackMap(RoadMap):
                     self._stretch(p, ds[i], ds[i + 1], LOSS if g > 0 else GAIN, road * float(np.clip(abs(g) / self.FULL_S, 0.25, 0.85)))
         self._draw_start(p)
         self._draw_numbers(p, {self.selected})
-        for c in self.ka.corners:
-            if c.number == self.selected:
-                q, r = self._at(c.apex_d), road / 2 + 7
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(ACCENT)
-                p.drawEllipse(q, r, r)
-                p.setPen(ON_ACCENT)
-                p.setFont(px_font(min(22.0, r * 1.1), 700))
-                p.drawText(QRectF(q.x() - 20, q.y() - 14, 40, 28), Qt.AlignmentFlag.AlignCenter, str(c.number))
+        self._draw_selected(p, self.selected)
         if self.cursor_d is not None:
             p.setPen(QPen(KERB, 2))
             p.setBrush(TEXT)
@@ -264,99 +267,17 @@ class TrackMap(RoadMap):
 
 
 class HeroMap(RoadMap):
-    """The whole home page behind the numbers: the track with the corners to work on called out on it."""
-
-    BOX_W = 268.0
+    """The last session at a glance: where the driver loses and gains, on average."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(400)
-        self.calls: list[tuple[int, str, str, str]] = []        # corner, name, loss, what to do
+        self.setMinimumHeight(250)
         self.losses: dict[int, float] = {}
-        self.keep_clear: list[QWidget] = []                     # labels laid over the map
-        self._spots: tuple | None = None
 
-    def set_data(self, ka: KeyAnalysis | None, losses: dict[int, float], calls: list[tuple[int, str, str, str]]) -> None:
+    def set_data(self, ka: KeyAnalysis | None, losses: dict[int, float]) -> None:
         self.ka = ka if ka is not None and ka.reference is not None else None
-        self.losses, self.calls, self._spots = losses, calls, None
+        self.losses = losses
         self.update()
-
-    def _box(self) -> QRectF:
-        return QRectF(self.rect()).adjusted(64, 46, -64, -64)
-
-    def _labels(self) -> list[QRectF]:
-        return [QRectF(w.geometry()).adjusted(-10, -10, 10, 10) for w in self.keep_clear if w.isVisibleTo(self)]
-
-    def _points(self) -> tuple[np.ndarray, np.ndarray]:
-        """The largest drawing that does not run under the labels."""
-        ref, labels, full = self.ka.reference, self._labels(), self._box()
-        key = (id(ref), self.width(), self.height(), tuple((r.x(), r.y(), r.width(), r.height()) for r in labels))
-        if self._cache is None or self._cache[0] != key:
-            idx = np.linspace(0, len(ref.d) - 1, max(2, int(ref.d[-1] / self.BIN_M) + 1)).astype(int)
-            m, pts = self._road() / 2 + 6, None
-            for share in np.arange(1.0, 0.44, -0.05):
-                w, h = full.width() * share, full.height() * share
-                for left in (0.5, 0.25, 0.0):
-                    box = QRectF(full.left() + (full.width() - w) * left, full.bottom() - h, w, h)
-                    pts = fit_wide(ref.x[idx], ref.z[idx], box)
-                    if not any(((pts[:, 0] > r.left() - m) & (pts[:, 0] < r.right() + m) & (pts[:, 1] > r.top() - m)
-                                & (pts[:, 1] < r.bottom() + m)).any() for r in labels):
-                        break
-                else:
-                    continue
-                break
-            self._cache = (key, ref.d[idx], pts)
-        return self._cache[1:]
-
-    def mousePressEvent(self, e) -> None:
-        hit = next((n for n, r in self._places() if r.contains(e.position())), None) if self.ka is not None else None
-        if hit is not None:
-            self.corner_clicked.emit(hit)
-        else:
-            super().mousePressEvent(e)
-
-    def _text_height(self, text: str) -> float:
-        from PySide6.QtGui import QFontMetricsF
-        r = QFontMetricsF(px_font(16)).boundingRect(QRectF(0, 0, self.BOX_W - 28, 400), int(Qt.TextFlag.TextWordWrap), text)
-        return r.height()
-
-    def _places(self) -> list[tuple[int, QRectF]]:
-        """A free spot for every callout: off the road, off the labels, as near its corner as possible."""
-        taken = self._labels()
-        key = (id(self.ka), self.width(), self.height(), tuple((r.x(), r.y(), r.width(), r.height()) for r in taken), len(self.calls))
-        if self._spots is not None and self._spots[0] == key:
-            return self._spots[1]
-        _ds, pts = self._points()
-        pts = pts[np.isfinite(pts).all(axis=1)]
-        half, out = self._road() / 2 + 8, []
-        numbers = np.array([(q.x(), q.y()) for _n, q in self._numbers({c[0] for c in self.calls})]).reshape(-1, 2)
-        corner = {c.number: c for c in self.ka.corners}
-        for n, _name, _loss, text in self.calls:
-            if n not in corner:
-                continue
-            w, h, q = self.BOX_W, 46.0 + self._text_height(text), self._at(corner[n].apex_d)
-            gx, gy = np.meshgrid(np.arange(32.0, max(33.0, self.width() - w - 32), 14), np.arange(20.0, max(21.0, self.height() - h - 20), 14))
-            gx, gy = gx.ravel(), gy.ravel()
-            hidden = ((pts[:, 0] > gx[:, None] - half) & (pts[:, 0] < gx[:, None] + w + half)
-                      & (pts[:, 1] > gy[:, None] - half) & (pts[:, 1] < gy[:, None] + h + half)).sum(axis=1)
-            dx = np.maximum(np.maximum(gx - q.x(), q.x() - gx - w), 0.0)
-            dy = np.maximum(np.maximum(gy - q.y(), q.y() - gy - h), 0.0)
-            covered = ((numbers[:, 0] > gx[:, None] - 12) & (numbers[:, 0] < gx[:, None] + w + 12)
-                       & (numbers[:, 1] > gy[:, None] - 12) & (numbers[:, 1] < gy[:, None] + h + 12)).sum(axis=1)
-            cost = np.hypot(dx, dy) + 400.0 * hidden + 150.0 * covered
-            for r in taken + [r.adjusted(-12, -12, 12, 12) for _n, r in out]:
-                cost += 1e6 * ((gx < r.right()) & (gx + w > r.left()) & (gy < r.bottom()) & (gy + h > r.top()))
-            for k in np.argsort(cost)[:400]:                          # among the good ones, a line that crosses no road
-                end = np.array([np.clip(q.x(), gx[k] + 16, gx[k] + w - 16), np.clip(q.y(), gy[k] + 6, gy[k] + h - 6)])
-                along = np.linspace([q.x(), q.y()], end, 14)
-                along = along[np.hypot(*(along - [q.x(), q.y()]).T) > 2.2 * half]
-                if len(along):
-                    near = np.hypot(pts[:, 0] - along[:, :1], pts[:, 1] - along[:, 1:]).min(axis=1) < half
-                    cost[k] += 200.0 * near.any()
-            k = int(np.argmin(cost))
-            out.append((n, QRectF(float(gx[k]), float(gy[k]), w, h)))
-        self._spots = (key, out)
-        return out
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -367,40 +288,13 @@ class HeroMap(RoadMap):
             return
         self._draw_road(p)
         road, most = self._road(), max([abs(v) for v in self.losses.values()], default=0.0) or 1.0
-        places = self._places()
-        called = {n for n, _r in places}
         for c in self.ka.corners:
             v = self.losses.get(c.number)
             if v is not None and abs(v) >= 0.02:
                 self._stretch(p, max(c.seg_start, c.apex_d - 130), min(c.seg_end, c.apex_d + 130), LOSS if v > 0 else GAIN,
                               road * (0.22 + 0.58 * abs(v) / most))
         self._draw_start(p)
-        corner = {c.number: c for c in self.ka.corners}
-        self._draw_numbers(p, called)
-        for n, r in places:
-            q = self._at(corner[n].apex_d)
-            near = QPointF(min(max(q.x(), r.left() + 16), r.right() - 16), min(max(q.y(), r.top() + 6), r.bottom() - 6))
-            p.setPen(QPen(TEXT, 2))
-            p.drawLine(q, near)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(TEXT)
-            p.drawEllipse(q, 7, 7)
-        for (n, r), (_n, name, loss, text) in zip(places, [c for c in self.calls if c[0] in called]):
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(PANEL2)
-            p.drawRoundedRect(r, 6, 6)
-            head = QRectF(r.left() + 14, r.top() + 9, r.width() - 28, 26)
-            p.setFont(px_font(20, 600))
-            p.setPen(LOSS)
-            p.drawText(head, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, loss)
-            free = head.width() - p.fontMetrics().horizontalAdvance(loss) - 12
-            p.setPen(TEXT)
-            p.drawText(head, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(free)))
-            p.setFont(px_font(16))
-            p.setPen(MUTED)
-            p.drawText(QRectF(r.left() + 14, r.top() + 36, r.width() - 28, r.height() - 40),
-                       int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop), text)
+        self._draw_numbers(p, set())
         p.end()
 
 

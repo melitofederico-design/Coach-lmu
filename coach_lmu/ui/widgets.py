@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from coach_lmu.ui.theme import ACCENT, MUTED, PANEL2, TEXT, draw_glyph, px_font
+from coach_lmu.ui.theme import ACCENT, LINE, MUTED, ON_ACCENT, PANEL2, SIDE, TEXT, draw_glyph, px_font
 
 
 def label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
@@ -22,6 +22,8 @@ def label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
 
 def restyle(w: QWidget, name: str) -> None:
     """Change the style name of a widget that is already shown."""
+    if w.objectName() == name:
+        return
     w.setObjectName(name)
     w.style().unpolish(w)
     w.style().polish(w)
@@ -89,19 +91,29 @@ class ChipChoice(QWidget):
 class ManyChoice(QWidget):
     """A row of chips where more than one can be on. The first one means "no choice" and is on alone."""
 
-    def __init__(self, options: list[tuple[str, str]], value: str, on_change: Callable[[str], None]) -> None:
+    def __init__(self, options: list[tuple[str, str]], value: str, on_change: Callable[[str], None], width: int = 0) -> None:
+        """``width``: go to a new row when the chips do not fit in it."""
         super().__init__()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(4)
+        lay, used = None, 0
         self.none, self.on_change = options[0][0], on_change
         self.buttons: dict[str, QPushButton] = {}
         for key, text in options:
             b = chip(text)
             b.clicked.connect(lambda _=False, k=key: self._clicked(k))
             self.buttons[key] = b
+            b.ensurePolished()
+            need = b.sizeHint().width() + 4
+            if lay is None or width and used + need > width:
+                lay, used = QHBoxLayout(), 0
+                lay.setSpacing(4)
+                rows.addLayout(lay)
             lay.addWidget(b)
-        lay.addStretch(1)
+            used += need
+        for i in range(rows.count()):
+            rows.itemAt(i).layout().addStretch(1)
         self.set_value(value)
 
     def _clicked(self, key: str) -> None:
@@ -116,6 +128,41 @@ class ManyChoice(QWidget):
     def value(self) -> str:
         """The keys that are on, with commas."""
         return ",".join(k for k, b in self.buttons.items() if b.isChecked() and k != self.none) or self.none
+
+
+class Switch(QPushButton):
+    """A line with its name and an on/off switch."""
+
+    def __init__(self, text: str, on: bool = False) -> None:
+        super().__init__(text)
+        self.setObjectName("switch")
+        self.setCheckable(True)
+        self.setChecked(on)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(29)
+
+    def sizeHint(self) -> QSize:
+        return QSize(QFontMetrics(px_font(16, 500)).horizontalAdvance(self.text()) + 48, 29)
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
+        on, w, h = self.isChecked(), self.width(), self.height()
+        p.setPen(TEXT if on or self.underMouse() else MUTED)
+        p.setFont(px_font(16, 500))
+        p.drawText(QRectF(0, 0, w - 40, h), Qt.AlignmentFlag.AlignVCenter, self.text())
+        r = QRectF(w - 36, h / 2 - 9, 34, 18)
+        p.setPen(QPen(TEXT if self.hasFocus() else ACCENT if on else LINE, 1.5))
+        p.setBrush(ACCENT if on else SIDE)
+        p.drawRoundedRect(r, 9, 9)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(ON_ACCENT if on else MUTED)
+        p.drawEllipse(QPointF(r.right() - 9 if on else r.left() + 9, r.center().y()), 5.5, 5.5)
+        p.end()
 
 
 class NavButton(QPushButton):

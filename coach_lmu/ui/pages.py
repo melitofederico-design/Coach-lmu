@@ -5,9 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
-                               QLabel, QPushButton, QScrollArea, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QPushButton,
+            QScrollArea, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from coach_lmu import __version__
 from coach_lmu.coaching import messages_it as M
@@ -15,12 +14,10 @@ from coach_lmu.coaching.session_plan import Coaching
 from coach_lmu.core.analysis import KeyAnalysis
 from coach_lmu.core.progress import Progress
 from coach_lmu.storage import paths
-from coach_lmu.ui.charts import (BrakeRuler, Charts, Compared, CornerRow, EmptyCard, EmptyState, HeroMap, LapBars, LineView,
-                                 TrackMap, TrendChart, fmt_lap, signed)
-from coach_lmu.ui.live_panel import LivePanel
+from coach_lmu.ui.charts import (BrakeRuler, Charts, Compared, CornerRow, EmptyState, LapBars, LineView, TrackMap, TrendChart, fmt_lap, signed)
 from coach_lmu.ui.overlay import ELEMENTS, FULLSCREEN_NOTE, PROFILES, OverlaySettings
 from coach_lmu.ui.theme import GAIN, LOSS
-from coach_lmu.ui.widgets import ChipChoice, ManyChoice, card, chip, clear, label, restyle
+from coach_lmu.ui.widgets import ChipChoice, card, chip, clear, label, restyle
 
 
 def key_text(ka: KeyAnalysis) -> str:
@@ -76,294 +73,6 @@ def table(columns: list[str], stretch: tuple[int, ...]) -> QTableWidget:
     for c in stretch:
         hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
     return t
-
-
-# --------------------------------------------------------------------------- home
-
-
-class HomePage(QWidget):
-    """The track with the corners to work on; the commands stay in the bar below, whatever is scrolled."""
-
-    lost_accepted = Signal()
-    lost_ignored = Signal()
-    start_requested = Signal()
-    diagnose_requested = Signal()
-    corner_opened = Signal(int)
-    settings_changed = Signal()
-    reference_changed = Signal()
-
-    STEPS = ["Avvia LMU ed entra in pista con la tua auto.",
-             "Esci dai box e fai 4 giri di riscaldamento.",
-             "Il primo giro valido diventa il tuo riferimento: qui vedrai la pista con le curve dove perdi tempo."]
-
-    def __init__(self, settings: OverlaySettings) -> None:
-        super().__init__()
-        self.settings = settings
-        self._blocks: list[tuple[QWidget, QHBoxLayout, int]] = []
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        content = QWidget()
-        self.scroll = scrolled(content)
-        outer.addWidget(self.scroll, 1)
-        lay = QVBoxLayout(content)
-        lay.setContentsMargins(0, 0, 0, 24)
-        lay.setSpacing(18)
-
-        self.live = LivePanel(settings)
-        self.live.hide()
-        self._add(lay, self.live, top=24)
-
-        self.lost_card, bl = card()
-        br = QHBoxLayout()
-        self.lost_note = label("", wrap=True)
-        br.addWidget(self.lost_note, 1)
-        self.lost_add = QPushButton("Aggiungi alle sessioni")
-        self.lost_add.clicked.connect(self.lost_accepted.emit)
-        self.lost_skip = QPushButton("Non chiedermelo più")
-        self.lost_skip.clicked.connect(self.lost_ignored.emit)
-        for b in (self.lost_add, self.lost_skip):
-            br.addWidget(b)
-        bl.addLayout(br)
-        self.lost_card.hide()
-        self._add(lay, self.lost_card, top=18)
-
-        self.top_box = QWidget()
-        tb = QVBoxLayout(self.top_box)
-        tb.setContentsMargins(0, 0, 0, 0)
-        self.map = HeroMap()
-        self.map.corner_clicked.connect(self.corner_opened.emit)
-        tb.addWidget(self.map)
-        self._labels_on_map()
-        lay.addWidget(self.top_box)
-
-        self.plan_card, pl = card("page", (32, 0, 32, 0), 10)
-        head = QHBoxLayout()
-        head.addWidget(label("Piano per la prossima sessione", "h2"))
-        head.addStretch(1)
-        head.addWidget(label("Su cosa lavori oggi", "muted"))
-        self.focus = ManyChoice(list(M.FOCUS_LABELS.items()), settings.focus, self._focus)
-        head.addWidget(self.focus)
-        pl.addLayout(head)
-        self.plan_note = label("Dopo almeno 3 giri validi trovi qui le 3 curve dove perdi più tempo, con un "
-                               "esercizio ciascuna.", "muted", wrap=True)
-        pl.addWidget(self.plan_note)
-        self.improved = label("", "gain", wrap=True)
-        self.improved.hide()
-        pl.addWidget(self.improved)
-        self.plan_row = QHBoxLayout()
-        self.plan_row.setSpacing(14)
-        pl.addLayout(self.plan_row)
-        lay.addWidget(self.plan_card)
-
-        self.laps_card, ll = card("page", (32, 6, 32, 0))
-        head = QHBoxLayout()
-        head.addWidget(label("Ultima sessione", "h2"))
-        head.addStretch(1)
-        self.laps_note = label("", "muted")
-        head.addWidget(self.laps_note)
-        ll.addLayout(head)
-        self.bars = LapBars()
-        ll.addWidget(self.bars)
-        self.laps_card.hide()
-        lay.addWidget(self.laps_card)
-        lay.addStretch(1)
-        outer.addWidget(self._bar())
-        self.sync()
-
-    def _add(self, lay: QVBoxLayout, w: QWidget, top: int) -> None:
-        """A block with the page margins, which must leave no gap when it is hidden (see ``_place``)."""
-        box = QHBoxLayout()
-        box.addWidget(w)
-        lay.addLayout(box)
-        self._blocks.append((w, box, top))
-
-    def _labels_on_map(self) -> None:
-        self.title = label("Benvenuto", "title", wrap=True)
-        self.subtitle = label("Coach LMU impara dai tuoi giri migliori e ti dice curva per curva dove perdi tempo.", "muted", wrap=True)
-        self.ref_title = label("Il tuo riferimento", "muted")
-        self.ref_time = label("–", "huge")
-        self.ref_note = label("ancora nessun giro valido", "muted", wrap=True)
-        self.margin = label("–", "gain")
-        self.margin_note = label("già dimostrato da te", "")
-        self.ideal_time = label("", "muted")
-        self.names = QWidget(self.map)
-        nl = QVBoxLayout(self.names)
-        nl.setContentsMargins(0, 0, 0, 0)
-        nl.setSpacing(2)
-        nl.addWidget(self.title)
-        nl.addWidget(self.subtitle)
-        nl.addStretch(1)
-        self.times = QWidget(self.map)
-        self.times.setObjectName("clear")
-        rl = QVBoxLayout(self.times)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(0)
-        for w in (self.ref_title, self.ref_time, self.ref_note):
-            w.setAlignment(Qt.AlignmentFlag.AlignRight)
-            rl.addWidget(w)
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        row.addStretch(1)
-        for w in (self.margin, self.margin_note):
-            row.addWidget(w)
-        self.margin_row = QWidget()
-        self.margin_row.setLayout(row)
-        row.setContentsMargins(0, 6, 0, 0)
-        rl.addWidget(self.margin_row)
-        self.ideal_time.setAlignment(Qt.AlignmentFlag.AlignRight)
-        rl.addWidget(self.ideal_time)
-        self.caption = label("", "muted")
-        self.caption.setParent(self.map)
-        self.steps = EmptyCard("Per cominciare", self.STEPS)
-        self.steps.setParent(self.map)
-        self.times.hide()
-        self.map.keep_clear = [self.names, self.times, self.caption]
-
-    def _bar(self) -> QWidget:
-        self.bar, bl = card("bar", (32, 14, 32, 14))
-        row = QHBoxLayout()
-        row.setSpacing(20)
-        self.start_btn = QPushButton("▶  Avvia il coach")
-        self.start_btn.setObjectName("primary")
-        self.start_btn.clicked.connect(self.start_requested.emit)
-        row.addWidget(self.start_btn)
-        self.auto = chip("Avvio automatico", self.settings.auto_start)
-        self.auto.setToolTip("Parte quando esci dai box e si ferma quando torni: Coach LMU deve restare aperto.")
-        self.auto.clicked.connect(self._auto)
-        self.reference = ChipChoice([("fastest", "Il più veloce"), ("self", "Me stesso")],
-                                    self.settings.reference, self._reference)
-        self.mode = ChipChoice([("hud", "HUD e audio"), ("audio", "Solo audio")], "hud", self._mode)
-        self.diag_btn = QPushButton("Verifica")
-        self.diag_btn.setToolTip("Controlla per 15 secondi se Coach LMU riceve i dati dal gioco.")
-        self.diag_btn.clicked.connect(self.diagnose_requested.emit)
-        for text, w in (("Quando esci dai box", self.auto), ("Chi vuoi seguire, con la tua auto", self.reference), ("In gioco", self.mode),
-                        ("LMU non risponde?", self.diag_btn)):
-            col = QVBoxLayout()
-            col.setSpacing(4)
-            col.addWidget(label(text, "kicker"))
-            col.addWidget(w)
-            row.addLayout(col)
-            if w in (self.auto, self.mode):
-                row.addStretch(1)
-        bl.addLayout(row)
-        return self.bar
-
-    def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)
-        self._place()
-
-    def showEvent(self, e) -> None:
-        super().showEvent(e)
-        self._place()
-
-    def _place(self) -> None:
-        """The map fills the page but for the title of what comes below; its labels follow it."""
-        for w, box, top in self._blocks:
-            box.setContentsMargins(*((0, 0, 0, 0) if w.isHidden() else (32, top, 32, 0)))
-        room = self.scroll.viewport().height()
-        self.map.setFixedHeight(max(430, room - (64 if self.map.ka is not None else 96)))
-        w, h = self.scroll.viewport().width(), self.map.height()
-        side = min(460, max(380, w // 3))
-        self.names.setGeometry(32, 24, w - 96 - (side if self.times.isVisibleTo(self.map) else 0), 0)
-        self.names.resize(self.names.width(), max(self.names.heightForWidth(self.names.width()), self.names.sizeHint().height() if self.names.width() > 600 else 0))
-        width = min(self.names.width(), max(self.title.fontMetrics().horizontalAdvance(self.title.text()),
-                                            self.subtitle.fontMetrics().horizontalAdvance(self.subtitle.text())) + 8)
-        self.names.resize(width, self.names.heightForWidth(width))
-        self.times.setGeometry(w - 32 - side, 18, side, max(self.times.heightForWidth(side), 1))
-        self.caption.adjustSize()
-        self.caption.move(32, h - self.caption.height() - 14)
-        self.steps.setGeometry(0, 60, w, h - 60)
-
-    def _focus(self, key: str) -> None:
-        self.settings.focus = key
-        self.settings_changed.emit()
-
-    def _reference(self, key: str) -> None:
-        self.settings.reference = key
-        self.settings_changed.emit()
-        self.reference_changed.emit()
-
-    def _auto(self, *_a) -> None:
-        self.settings.auto_start = self.auto.isChecked()
-        self.settings_changed.emit()
-
-    def show_lost(self, lost: list) -> None:
-        rows = [f"{x.when:%d/%m %H:%M} · {x.track} · {x.laps} {'giro' if x.laps == 1 else 'giri'}" for x in lost]
-        self.lost_note.setText("Ho trovato uscite con giri che mancano dalle tue sessioni o dai progressi:\n" + "\n".join(rows))
-        self.lost_note.setMinimumHeight(self.lost_note.fontMetrics().lineSpacing() * (len(rows) + 1) + 4)
-        self.lost_card.setVisible(bool(lost))
-        self._place()
-
-    def _mode(self, key: str) -> None:
-        self.settings.audio_only = key == "audio"
-        self.settings_changed.emit()
-
-    def sync(self) -> None:
-        self.reference.set_value(self.settings.reference)
-        self.focus.set_value(self.settings.focus)
-        self.mode.set_value("audio" if self.settings.audio_only else "hud")
-        self.auto.setChecked(self.settings.auto_start)
-        self.live.sync()
-
-    def set_live(self, on: bool) -> None:
-        self.live.setVisible(on)
-        self.top_box.setVisible(not on)
-        self.bar.setVisible(not on)
-        self._place()
-
-    def show_session(self, ka: KeyAnalysis, co: Coaching) -> None:
-        self.title.setText(ka.key.track)
-        self.subtitle.setText(key_text(ka))
-        ref = ka.reference
-        self.ref_time.setText(fmt_lap(ref.lap_time) if ref else "–")
-        self.ref_title.setText("Il più veloce con la tua auto" if ka.rival else "Il tuo riferimento")
-        alone = ("" if self.settings.reference == "self" else
-                 f" · {fmt_lap(ka.lighter.lap_time)} di un altro pilota escluso: era più scarico di te" if ka.lighter else
-                 " · con la tua auto non ho ancora visto nessuno più veloce")
-        if ka.own_lighter is not None:
-            alone = f" · il tuo {fmt_lap(ka.own_lighter.lap_time)} era più da scarico di ora" + ("" if not ka.lighter else alone)
-        self.ref_note.setText("ancora nessun giro valido" if ref is None
-                              else f"il tuo migliore: {fmt_lap(ka.own_best.lap_time)} · {ka.reference_source.rpartition(' · ')[2]}"
-                              + (alone if ka.lighter or ka.own_lighter else "") if ka.rival
-                              else f"il tuo miglior giro valido · {ka.reference_source}{alone}")
-        self.ideal_time.setText(f"giro ideale {fmt_lap(ka.ideal.time)}" if ka.ideal else "")
-        goal = ref.lap_time if ka.rival else ka.ideal.time if ka.ideal else None
-        self.margin.setText(f"{signed(goal - ka.own_best.lap_time, 3)} s" if ref and goal is not None else "–")
-        self.margin_note.setText("dal più veloce" if ka.rival else "con i tuoi tratti migliori")
-        there = ref is not None
-        self.times.setVisible(there)
-        self.margin_row.setVisible(there and goal is not None)
-        self.steps.setVisible(not there)
-        losses = {s.corner.number: s.loss_vs_ref for s in ka.corner_summaries if s.loss_vs_ref is not None}
-        self.map.set_data(ka, losses, [(it.corner, it.name, f"{signed(it.loss_s)} s",
-                                        without_name(it.advice.text, it.name).replace(" km/h", "\u00a0km/h") if it.advice is not None else "Guarda la curva in «Analisi».")
-                                       for it in co.plan])
-        self.caption.setText("Più la traccia rossa è larga, più tempo perdi, in media nei tuoi giri validi. Verde: guadagni." if there else "")
-        clear(self.plan_row)
-        for it in co.plan:
-            f, fl = card("card", (18, 14, 18, 16), 8)
-            r = QHBoxLayout()
-            r.addWidget(label(it.name, "h2"))
-            r.addStretch(1)
-            r.addWidget(label(f"{signed(it.loss_s)} s a giro", "loss"))
-            fl.addLayout(r)
-            if it.advice is not None:
-                fl.addWidget(label(without_name(it.advice.text, it.name), "strong", wrap=True))
-            fl.addWidget(label(f"Esercizio: {it.exercise}", "muted", wrap=True))
-            fl.addStretch(1)
-            b = QPushButton("Vedi la curva")
-            b.clicked.connect(lambda _=False, n=it.corner: self.corner_opened.emit(n))
-            fl.addWidget(b)
-            self.plan_row.addWidget(f, 1)
-        self.plan_note.setText("Le curve dove perdi più tempo, un esercizio ciascuna." if co.plan
-                               else co.note or "Nessuna curva dove perdi tempo rispetto al riferimento.")
-        self.improved.setVisible(bool(co.reinforcements))
-        self.improved.setText("\n".join(f"✓ {r.text}" for r in co.reinforcements))
-        self.laps_card.show()
-        self.bars.set_laps([(str(lap.raw.lap_number), lap.lap_time, lap.valid, lap.is_reference) for lap in ka.laps])
-        self.laps_note.setText(f"{len(ka.laps)} giri, {ka.n_valid_session} validi")
-        self._place()
 
 
 # --------------------------------------------------------------------------- analysis
@@ -880,7 +589,6 @@ class SettingsPage(QWidget):
     beep_test_requested = Signal(str)
     update_check_requested = Signal()
     update_requested = Signal()
-    arrange_toggled = Signal(bool)
     reset_requested = Signal()
     folder_requested = Signal()
 
@@ -893,15 +601,8 @@ class SettingsPage(QWidget):
         lay.addWidget(label("Impostazioni", "h1"))
 
         g = self._section(lay, "Voce")
-        self.voice_mode = ChipChoice([("cues", "Frasi e parole brevi"), ("words", "Solo parole brevi"),
-                                      ("straights", "Solo frasi"), ("off", "Spenta")], "cues", self._voice)
-        self._row(g, "Prima delle curve", self.voice_mode)
-        self.voice_after = ChipChoice([("on", "Quanto manca all'obiettivo"), ("off", "Solo «bravo»")], "on", self._after)
-        self._row(g, "Dopo le curve", self.voice_after)
-        self.voice_corners = ChipChoice([("1", "1"), ("3", "3"), ("5", "5")], "3", self._corners)
-        self._row(g, "Curve su cui lavorare", self.voice_corners)
-        self._row(g, "", label("Le frasi arrivano solo in rettilineo. Dopo un errore grosso o con le gomme fredde il coach tace. "
-                               "Gli argomenti li scegli in «In pista».", "muted", wrap=True))
+        self._row(g, "", label("Cosa dice il coach, su quali curve e a che volume lo scegli in «In pista». Le frasi arrivano solo in "
+                               "rettilineo. Dopo un errore grosso o con le gomme fredde il coach tace.", "muted", wrap=True))
         self.traffic = ChipChoice([("off", "No"), ("classes", "Classi più veloci in arrivo"),
                                    ("all", "Anche auto affiancate (sperimentale)")], settings.traffic, self._traffic)
         self._row(g, "Traffico", self.traffic)
@@ -911,18 +612,12 @@ class SettingsPage(QWidget):
         self.voice_test = QPushButton("▶  Prova la voce")
         self.voice_test.clicked.connect(self.voice_test_requested.emit)
         self._row(g, "Voce", self.voice_combo, self.voice_test)
-        self.voice_volume, self.voice_volume_text = self._slider(0, 100)
-        self._row(g, "Volume della voce", self.voice_volume, self.voice_volume_text)
         self.voice_note = label("", "muted", wrap=True)
         self.voice_note.hide()
         self._row(g, "", self.voice_note)
         self.fill_voices()
 
         g = self._section(lay, "Segnali acustici")
-        self.beep_brake, self.beep_gas = chip("Frenata", settings.beep_brake), chip("Ritorno sul gas", settings.beep_gas)
-        for b in (self.beep_brake, self.beep_gas):
-            b.toggled.connect(self._changed)
-        self._row(g, "Suona per", self.beep_brake, self.beep_gas)
         self.beep_where = ChipChoice([("all", "Tutte le curve"), ("worst", "Le 5 dove perdi di più"),
                                       ("custom", "Le scelgo io")], settings.beep_where, self._beep_where)
         self._row(g, "In quali curve", self.beep_where)
@@ -934,31 +629,25 @@ class SettingsPage(QWidget):
         self.corner_note = label("", "muted", wrap=True)
         self._row(g, "", self.corner_note)
         self._row(g, "", self.corner_box)
-        self.beep_volume, self.beep_volume_text = self._slider(0, 100)
         self.beep_test, self.gas_test = QPushButton("▶  Frenata"), QPushButton("▶  Gas")
         self.beep_test.clicked.connect(lambda: self.beep_test_requested.emit("brake"))
         self.gas_test.clicked.connect(lambda: self.beep_test_requested.emit("gas"))
-        self._row(g, "Volume dei beep", self.beep_volume, self.beep_volume_text, self.beep_test, self.gas_test)
+        self._row(g, "Ascoltali", self.beep_test, self.gas_test)
         self.reaction, self.reaction_text = self._slider(0, 60)
         self._row(g, "Anticipo (tempo di reazione)", self.reaction, self.reaction_text)
         self._row(g, "", label("I beep arrivano questo tempo prima del punto del riferimento. Quello del gas è più acuto e breve, "
                                "e tace se stai già accelerando.", "muted", wrap=True))
 
         g = self._section(lay, "HUD in gioco")
-        self.profile = ChipChoice(list(PROFILES.items()), settings.profile, self._profile)
-        self._row(g, "Profilo", self.profile)
-        self._row(g, "", label("Ogni profilo ricorda i suoi riquadri, le posizioni e l'opacità. Puoi cambiarlo anche con il coach acceso.",
-                               "muted", wrap=True))
-        self.element_chips, self.element_opacity = {}, {}
+        self.profile_note = label("", "muted", wrap=True)
+        self._row(g, "", self.profile_note)
+        self.element_names, self.element_opacity = {}, {}
         box = QWidget()
         bl = QGridLayout(box)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(8)
         for i, (key, cls) in enumerate((k, c) for k, c in ELEMENTS.items()):
-            b = chip("Muretto, solo in gara" if key == "wall" else cls.label, self._is_on(key))
-            b.toggled.connect(self._changed)
-            b.setMinimumHeight(36)                           # thirteen rows: they must not be squeezed
-            self.element_chips[key] = b
+            b = self.element_names[key] = label(cls.label)
             s, t = self._slider(20, 100)
             s.setAccessibleName(f"Opacità di {cls.label}")
             s.valueChanged.connect(self._changed)
@@ -968,19 +657,14 @@ class SettingsPage(QWidget):
             bl.addWidget(t, i, 2)
         bl.setColumnStretch(1, 1)
         box.setProperty("wide", True)
-        self._row(g, "Riquadri e opacità", box)
+        self._row(g, "Opacità dei riquadri", box)
         self.opacity, self.opacity_text = self._slider(20, 100)
         self._row(g, "Opacità di tutti", self.opacity, self.opacity_text)
         self.scale, self.scale_text = self._slider(60, 200)
         self._row(g, "Dimensione", self.scale, self.scale_text)
-        self.audio_only = chip("Solo audio, per la VR (niente HUD)", settings.audio_only)
-        self.audio_only.toggled.connect(self._changed)
-        self._row(g, "Visore", self.audio_only)
-        self.arrange = chip("Sposta gli elementi…")
-        self.arrange.toggled.connect(self._arrange)
         reset = QPushButton("Rimetti al loro posto")
         reset.clicked.connect(self.reset_requested.emit)
-        self._row(g, "Posizione", self.arrange, reset)
+        self._row(g, "Posizione", reset)
         self._row(g, "", label(FULLSCREEN_NOTE, "warn", wrap=True))
 
         g = self._section(lay, "Aggiornamenti")
@@ -1003,7 +687,7 @@ class SettingsPage(QWidget):
         self.sync()
         self.voice_combo.currentIndexChanged.connect(self._changed)
         self.opacity.valueChanged.connect(self._all_opacity)
-        for s in (self.reaction, self.scale, self.beep_volume, self.voice_volume):
+        for s in (self.reaction, self.scale):
             s.valueChanged.connect(self._changed)
 
     def _update_clicked(self) -> None:
@@ -1072,46 +756,27 @@ class SettingsPage(QWidget):
         self.reaction_text.setText(f"{self.reaction.value() / 100:.2f} s".replace(".", ","))
         self.opacity_text.setText(f"{self.opacity.value()}%")
         self.scale_text.setText(f"{self.scale.value()}%")
-        for w, t in ((self.beep_volume, self.beep_volume_text), (self.voice_volume, self.voice_volume_text)):
-            t.setText(f"{w.value()}%" if w.value() else "muto")
         for key, (w, t) in self.element_opacity.items():
             t.setText(f"{w.value()}%")
-            for x in (w, t):
-                x.setVisible(self.element_chips[key].isChecked())
+            for x in (self.element_names[key], w, t):
+                x.setVisible(self.settings.shows(key))
 
     def sync(self) -> None:
         """Show the settings (they also change from the home page and while driving)."""
         s = self.settings
         self.traffic.set_value(s.traffic)
         self.pit_wall.set_value("on" if s.pit_wall else "off")
-        self.voice_mode.set_value("off" if not s.voice else "straights" if not s.voice_cues else "cues" if s.voice_sentences
-                                  else "words")
-        self.voice_after.set_value("on" if s.voice_after else "off")
-        self.voice_corners.set_value(str(s.voice_corners))
         pairs = [(self.reaction, round(s.reaction_time_s * 100)), (self.opacity, round(s.opacity * 100)),
-                 (self.scale, round(s.scale * 100)), (self.beep_volume, round(s.beep_volume * 100)),
-                 (self.voice_volume, round(s.voice_volume * 100))]
+                 (self.scale, round(s.scale * 100))]
         pairs += [(w, round(s.opacity_of(k) * 100)) for k, (w, _t) in self.element_opacity.items()]
         for w, v in pairs:
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
-        self.profile.set_value(s.profile)
+        self.profile_note.setText(f"Profilo «{PROFILES[s.profile]}». Il profilo, i riquadri accesi e dove stanno li scegli in «In pista».")
         self.beep_where.set_value(s.beep_where)
         self._show_corners()
-        for w, on in [(self.audio_only, s.audio_only), (self.beep_brake, s.beep_brake), (self.beep_gas, s.beep_gas)] + [(b, self._is_on(k)) for k, b in self.element_chips.items()]:
-            w.blockSignals(True)
-            w.setChecked(on)
-            w.blockSignals(False)
         self._texts()
-
-    def _is_on(self, key: str) -> bool:
-        return self.settings.wall_box if key == "wall" else key in self.settings.elements
-
-    def _profile(self, key: str) -> None:
-        self.settings.use_profile(key)
-        self.sync()
-        self.changed.emit()
 
     def _all_opacity(self, *_a) -> None:
         self.settings.opacity = self.opacity.value() / 100
@@ -1160,36 +825,12 @@ class SettingsPage(QWidget):
         self.settings.pit_wall = key == "on"
         self.changed.emit()
 
-    def _voice(self, key: str) -> None:
-        self.settings.voice = key != "off"
-        if key != "off":
-            self.settings.voice_cues = key in ("cues", "words")
-            self.settings.voice_sentences = key != "words"
-        self.changed.emit()
-
-    def _after(self, key: str) -> None:
-        self.settings.voice_after = key == "on"
-        self.changed.emit()
-
-    def _corners(self, key: str) -> None:
-        self.settings.voice_corners = int(key)
-        self.changed.emit()
-
-    def _arrange(self, on: bool) -> None:
-        self.arrange.setText("Fatto: blocca gli elementi" if on else "Sposta gli elementi…")
-        self.arrange_toggled.emit(on)
-
     def _changed(self, *_a) -> None:
         s = self.settings
         s.reaction_time_s = self.reaction.value() / 100
         s.scale = self.scale.value() / 100
         s.opacities = {k: w.value() / 100 for k, (w, _t) in self.element_opacity.items()
                        if w.value() != self.opacity.value()}
-        s.beep_brake, s.beep_gas = self.beep_brake.isChecked(), self.beep_gas.isChecked()
-        s.beep_volume, s.voice_volume = self.beep_volume.value() / 100, self.voice_volume.value() / 100
-        s.audio_only = self.audio_only.isChecked()
         s.voice_name = self.voice_combo.currentData() or ""
-        s.elements = [k for k, b in self.element_chips.items() if b.isChecked() and k != "wall"]
-        s.wall_box = self.element_chips["wall"].isChecked()
         self._texts()
         self.changed.emit()

@@ -69,6 +69,9 @@ class LivePanel(QWidget):
         self.wall.setText(text)
         self.wall.setVisible(bool(text))
 
+    def show_live(self, u) -> None:
+        """Nothing more to show here: see ``track_page.LiveView``."""
+
     def sync(self) -> None:
         self.audio_only.blockSignals(True)
         self.audio_only.setChecked(self.settings.audio_only)
